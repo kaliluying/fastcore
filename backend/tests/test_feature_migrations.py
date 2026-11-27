@@ -14,7 +14,7 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 
-from app.plugin.module_ai.agent.model import AgentEventModel, AgentRunModel
+from app.plugin.module_ai.agent.model import AgentApprovalModel, AgentEventModel, AgentRunModel
 from app.plugin.module_ai.chat.model import MemoryExtractionJobModel
 from app.plugin.module_ai.chat.usage_model import AiUsageDailyModel, AiUsageQuotaModel, AiUsageRecordModel
 from app.plugin.module_ai.knowledge.model import KnowledgeBaseModel, KnowledgeDocumentModel
@@ -91,7 +91,34 @@ class FeatureMigrationTests(unittest.TestCase):
         self.assertEqual(agent.down_revision, REVISIONS[-1])
         last_login = load_revision("20261114_last_login_naive")
         self.assertEqual(last_login.down_revision, agent.revision)
-        self.assertEqual(ScriptDirectory.from_config(config).get_heads(), [last_login.revision])
+        approvals = load_revision("20261117_agent_approvals")
+        self.assertEqual(approvals.down_revision, last_login.revision)
+        self.assertEqual(ScriptDirectory.from_config(config).get_heads(), [approvals.revision])
+
+    def test_approval_migration_matches_models_and_preserves_history(self):
+        agent = load_revision("20261024_agent_runs")
+        approvals = load_revision("20261117_agent_approvals")
+        with self.engine.begin() as connection:
+            context = MigrationContext.configure(connection)
+            with patch.object(agent, "op", Operations(context)):
+                agent.upgrade()
+            with patch.object(approvals, "op", Operations(context)):
+                approvals.upgrade()
+                approvals.upgrade()
+                with self.assertRaisesRegex(RuntimeError, "审批"):
+                    approvals.downgrade()
+        inspector = sa.inspect(self.engine)
+        actual = {column["name"]: column for column in inspector.get_columns(AgentApprovalModel.__tablename__)}
+        self.assertEqual(set(actual), set(AgentApprovalModel.__table__.columns.keys()))
+        for column in AgentApprovalModel.__table__.columns:
+            self.assertEqual(actual[column.name]["nullable"], column.nullable)
+            self.assertEqual(actual[column.name]["type"]._type_affinity, column.type._type_affinity)
+        self.assertIn(("run_id", "call_id"),
+                      [tuple(item["column_names"]) for item in inspector.get_unique_constraints(AgentApprovalModel.__tablename__)])
+        self.assertEqual(
+            [(item["referred_table"], item["options"].get("ondelete")) for item in inspector.get_foreign_keys(AgentApprovalModel.__tablename__)],
+            [("ai_agent_run", "CASCADE")],
+        )
 
     def test_agent_migration_matches_models_and_preserves_history(self):
         revision = load_revision("20261024_agent_runs")
@@ -114,6 +141,8 @@ class FeatureMigrationTests(unittest.TestCase):
         self.assertIn(("user_id", "request_id"),
                       [tuple(item["column_names"]) for item in inspector.get_unique_constraints("ai_agent_run")])
         self.assertEqual(inspector.get_pk_constraint("ai_agent_event")["constrained_columns"], ["run_id", "seq"])
+        # SQLite 忽略 VARCHAR 长度；这里守住非 SQLite 数据库上的 awaiting_approval。
+        self.assertGreaterEqual(AgentRunModel.__table__.c.status.type.length, len("awaiting_approval"))
 
     def test_upgrade_preserves_old_document_and_matches_new_models(self):
         self.migrate()
@@ -244,6 +273,23 @@ class FeatureMigrationTests(unittest.TestCase):
         self.assertIn("uq_ai_answer_feedback", ddl)
         self.assertIn("revision INTEGER NOT NULL", ddl)
         self.assertIn("CREATE INDEX ix_ai_usage_record_day", ddl)
+        self.assertNotIn("DROP TABLE", ddl)
+
+    def test_agent_migration_widens_status_and_cascades_offline(self):
+        buffer = io.StringIO()
+        context = MigrationContext.configure(dialect_name="mysql", opts={"as_sql": True, "output_buffer": buffer})
+        inspector = unittest.mock.Mock()
+        inspector.get_table_names.return_value = ["sys_user", "ai_agent_run"]
+        inspector.get_columns.return_value = [{"name": "status"}]
+        for name in ("20261024_agent_runs", "20261117_agent_approvals"):
+            migration = load_revision(name)
+            with patch.object(migration, "op", Operations(context)), patch.object(migration.sa, "inspect", return_value=inspector):
+                migration.upgrade()
+        ddl = buffer.getvalue()
+        # awaiting_approval 超出 VARCHAR(16)；只有非 SQLite 数据库会真正截断，所以必须守住这里的 DDL。
+        self.assertIn("ALTER TABLE ai_agent_run MODIFY status VARCHAR(32) NOT NULL", ddl)
+        self.assertIn("CONSTRAINT uq_ai_agent_approval_call UNIQUE (run_id, call_id)", ddl)
+        self.assertIn("FOREIGN KEY(run_id) REFERENCES ai_agent_run (run_id) ON DELETE CASCADE", ddl)
         self.assertNotIn("DROP TABLE", ddl)
 
 

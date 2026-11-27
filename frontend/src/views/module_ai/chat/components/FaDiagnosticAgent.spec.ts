@@ -4,6 +4,7 @@ import ElementPlus, { ElOption, ElSelect } from "element-plus";
 import { createI18n } from "vue-i18n";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { AgentSubmissionRejected, type AgentEvent, type AgentRun } from "@/api/module_ai/agent";
+import { HttpError } from "@/utils/http";
 import FaDiagnosticAgent from "./FaDiagnosticAgent.vue";
 
 const api = vi.hoisted(() => ({
@@ -11,6 +12,8 @@ const api = vi.hoisted(() => ({
   listRuns: vi.fn(),
   getRun: vi.fn(),
   cancelRun: vi.fn(),
+  capabilities: vi.fn(),
+  decideApproval: vi.fn(),
   knowledge: vi.fn(),
   logStatus: vi.fn(),
 }));
@@ -21,6 +24,8 @@ vi.mock("@/api/module_ai/agent", () => ({
     listRuns: api.listRuns,
     getRun: api.getRun,
     cancelRun: api.cancelRun,
+    capabilities: api.capabilities,
+    decideApproval: api.decideApproval,
   },
 }));
 vi.mock("@/api/module_ai/knowledge", () => ({
@@ -144,6 +149,7 @@ beforeEach(() => {
   api.createRun.mockResolvedValue(response(run()));
   api.getRun.mockResolvedValue(response(run()));
   api.cancelRun.mockResolvedValue(response(run({ status: "cancelled", last_seq: 2 })));
+  api.capabilities.mockResolvedValue(response({ write_tools: [] }));
 });
 afterEach(() => {
   wrappers.splice(0).forEach((wrapper) => wrapper.unmount());
@@ -152,7 +158,167 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("read-only diagnostic agent", () => {
+const approvalEvent = event(2, "approval_required", {
+  approval_id: "ap-1",
+  tool: "demo_category_create",
+  call_id: "c-1",
+  preview: {
+    title: "新增分类",
+    summary: "新建分类「新分类」",
+    changes: [{ field: "name", before: null, after: "新分类" }],
+    affected_ids: [7],
+    side_effects: ["新增 1 条记录"],
+  },
+});
+
+describe("write approvals", () => {
+  it("shows the preview and waits for an explicit decision", async () => {
+    api.capabilities.mockResolvedValue(response({ write_tools: ["demo_category_create"] }));
+    api.getRun
+      .mockResolvedValueOnce(
+        response(
+          run({ status: "awaiting_approval", last_seq: 2, events: [event(1), approvalEvent] })
+        )
+      )
+      .mockResolvedValue(
+        response(
+          run({
+            status: "awaiting_approval",
+            last_seq: 3,
+            events: [
+              event(1),
+              approvalEvent,
+              event(3, "approval_approved", { approval_id: "ap-1" }),
+            ],
+          })
+        )
+      );
+    api.decideApproval.mockResolvedValue(
+      response({ approval_id: "ap-1", status: "executed", run_status: "pending" })
+    );
+    const wrapper = await create();
+    await choose(wrapper);
+    expect(wrapper.text()).toContain("等待你的批准");
+    expect(wrapper.text()).toContain("写操作：新增分类");
+    expect(wrapper.text()).toContain("新建分类「新分类」");
+    expect(wrapper.text()).toContain("新增 1 条记录");
+    expect(wrapper.text()).toContain("未批准前不会修改任何业务数据");
+    await click(wrapper, "批准执行");
+    expect(api.decideApproval).toHaveBeenCalledWith("run-1", "ap-1", "approve");
+    expect(wrapper.text()).toContain("已批准");
+  });
+
+  it("shows the backend reason and stops re-approving a stale preview", async () => {
+    api.capabilities.mockResolvedValue(response({ write_tools: ["demo_category_create"] }));
+    api.getRun.mockResolvedValue(
+      response(run({ status: "awaiting_approval", last_seq: 2, events: [event(1), approvalEvent] }))
+    );
+    // 拦截器把业务异常统一映射成 400，这里按真实形态构造，避免用 409 测出假绿。
+    api.decideApproval.mockRejectedValue(
+      new HttpError("数据在审批期间已变化，请重新发起该操作", 1, {
+        data: { code: 1, status_code: 409 },
+      })
+    );
+    const wrapper = await create();
+    await choose(wrapper);
+    await click(wrapper, "批准执行");
+    expect(wrapper.text()).toContain("数据在审批期间已变化，请重新发起该操作");
+    expect(
+      wrapper
+        .findAll("button")
+        .find((item) => item.text() === "批准执行")!
+        .attributes("disabled")
+    ).toBeDefined();
+    await click(wrapper, "批准执行");
+    expect(api.decideApproval).toHaveBeenCalledTimes(1);
+    await click(wrapper, "拒绝");
+    expect(api.decideApproval).toHaveBeenLastCalledWith("run-1", "ap-1", "reject");
+  });
+
+  it("keeps approving available after a transient failure", async () => {
+    api.capabilities.mockResolvedValue(response({ write_tools: ["demo_category_create"] }));
+    api.getRun.mockResolvedValue(
+      response(run({ status: "awaiting_approval", last_seq: 2, events: [event(1), approvalEvent] }))
+    );
+    api.decideApproval.mockRejectedValueOnce(new Error("network"));
+    const wrapper = await create();
+    await choose(wrapper);
+    await click(wrapper, "批准执行");
+    expect(wrapper.text()).toContain("审批结果未确认，请稍后重试");
+    await click(wrapper, "批准执行");
+    expect(api.decideApproval).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps approving available after a server-side failure", async () => {
+    api.capabilities.mockResolvedValue(response({ write_tools: ["demo_category_create"] }));
+    api.getRun.mockResolvedValue(
+      response(run({ status: "awaiting_approval", last_seq: 2, events: [event(1), approvalEvent] }))
+    );
+    // 拦截器把 5xx 也映射成 400，真实状态在响应体 status_code 里，不能据此锁定批准。
+    api.decideApproval.mockRejectedValueOnce(
+      new HttpError("数据库连接失败，请稍后重试", 400, {
+        data: { code: 1, status_code: 503 },
+      })
+    );
+    const wrapper = await create();
+    await choose(wrapper);
+    await click(wrapper, "批准执行");
+    expect(wrapper.text()).toContain("数据库连接失败，请稍后重试");
+    await click(wrapper, "批准执行");
+    expect(api.decideApproval).toHaveBeenCalledTimes(2);
+  });
+
+  it("drops a stale approval failure when switching runs", async () => {
+    api.capabilities.mockResolvedValue(response({ write_tools: ["demo_category_create"] }));
+    api.listRuns.mockResolvedValue(response([run(), run({ run_id: "run-2" })]));
+    api.getRun.mockImplementation((id: string) =>
+      Promise.resolve(
+        response(
+          run({
+            run_id: id,
+            status: "awaiting_approval",
+            last_seq: 2,
+            events: [event(1), approvalEvent],
+          })
+        )
+      )
+    );
+    api.decideApproval.mockRejectedValueOnce(
+      new HttpError("数据在审批期间已变化，请重新发起该操作", 1, {
+        data: { code: 1, status_code: 409 },
+      })
+    );
+    const wrapper = await create();
+    await choose(wrapper);
+    await click(wrapper, "批准执行");
+    expect(wrapper.text()).toContain("数据在审批期间已变化，请重新发起该操作");
+
+    await choose(wrapper, "run-2");
+    expect(wrapper.text()).not.toContain("数据在审批期间已变化，请重新发起该操作");
+    expect(
+      wrapper
+        .findAll("button")
+        .find((item) => item.text() === "批准执行")!
+        .attributes("disabled")
+    ).toBeUndefined();
+  });
+
+  it("allows submitting a goal without sources when the account has write tools", async () => {
+    api.capabilities.mockResolvedValue(response({ write_tools: ["demo_category_create"] }));
+    const wrapper = await create();
+    await wrapper.get("textarea").setValue("新建一个分类");
+    await wrapper.get("form").trigger("submit");
+    await flushPromises();
+    expect(api.createRun).toHaveBeenCalledWith({
+      request_id: expect.any(String),
+      goal: "新建一个分类",
+      knowledge_base_ids: [],
+      use_runtime_logs: false,
+    });
+  });
+});
+
+describe("diagnostic agent", () => {
   it("copies the diagnostic result as complete Markdown", async () => {
     const writeText = vi.fn().mockResolvedValue(undefined);
     vi.stubGlobal("navigator", { clipboard: { writeText } });
@@ -185,7 +351,7 @@ describe("read-only diagnostic agent", () => {
       knowledge_base_ids: [1],
       use_runtime_logs: false,
     });
-    expect(wrapper.text()).toContain("仅做只读诊断，不修改业务数据");
+    expect(wrapper.text()).toContain("必须由你逐项批准后才会执行");
   });
 
   it("validates goal and knowledge limits, and requires both runtime-log status flags", async () => {

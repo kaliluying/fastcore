@@ -352,7 +352,7 @@ describe("built-in runtime log tool", () => {
   });
 
   it("opens diagnostics from a visible entry without sending ordinary chat messages", async () => {
-    const button = wrapper.findAll("button").find((item) => item.text().includes("只读诊断 Agent"));
+    const button = wrapper.findAll("button").find((item) => item.text().includes("诊断 Agent"));
     expect(button).toBeDefined();
     await button!.trigger("click");
     await flushPromises();

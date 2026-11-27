@@ -6,31 +6,32 @@
 
 ## 从哪里开始读
 
-| 文件 | 职责 |
-| --- | --- |
-| `backend/app/api/v1/module_demo/category/model.py` | 业务字段、数据库约束、通用审计和软删除字段 |
-| `backend/app/api/v1/module_demo/category/schema.py` | 输入校验、查询条件、输出字段 |
-| `backend/app/api/v1/module_demo/category/service.py` | 业务用例、数据范围、名称冲突、批量删除校验 |
-| `backend/app/api/v1/module_demo/category/controller.py` | HTTP 请求、权限声明、响应和操作日志接入 |
-| `backend/app/api/v1/module_demo/__init__.py` | 功能组的路由导出 |
-| `backend/app/core/permission_catalog.py` | 统一权限代码目录，检查后端与菜单声明是否遗漏 |
-| `frontend/src/api/module_demo/category.ts` | 前端请求与业务类型 |
-| `frontend/src/views/module_demo/category/index.vue` | 筛选、分页、排序、新增、编辑、删除和失败反馈 |
-| `backend/app/alembic/versions/20261004_demo_category.py` | 已有数据库的增量建表迁移 |
-| `backend/tests/test_standard_category.py` | 接口行为、校验、权限、事务及迁移回归 |
-| `frontend/tests/category-e2e.cjs` | 真实浏览器、HTTP、SQLite、操作日志和响应式验收 |
+| 文件                                                     | 职责                                                  |
+| -------------------------------------------------------- | ----------------------------------------------------- |
+| `backend/app/api/v1/module_demo/category/model.py`       | 业务字段、数据库约束、通用审计和软删除字段            |
+| `backend/app/api/v1/module_demo/category/schema.py`      | 输入校验、查询条件、输出字段                          |
+| `backend/app/api/v1/module_demo/category/service.py`     | 业务用例、数据范围、名称冲突、批量删除校验            |
+| `backend/app/api/v1/module_demo/category/controller.py`  | HTTP 请求、权限声明、响应和操作日志接入               |
+| `backend/app/api/v1/module_demo/category/ai_tools.py`    | 供诊断 Agent 调用的查询与写工具，写工具只生成审批预览 |
+| `backend/app/api/v1/module_demo/__init__.py`             | 功能组的路由导出                                      |
+| `backend/app/core/permission_catalog.py`                 | 统一权限代码目录，检查后端与菜单声明是否遗漏          |
+| `frontend/src/api/module_demo/category.ts`               | 前端请求与业务类型                                    |
+| `frontend/src/views/module_demo/category/index.vue`      | 筛选、分页、排序、新增、编辑、删除和失败反馈          |
+| `backend/app/alembic/versions/20261004_demo_category.py` | 已有数据库的增量建表迁移                              |
+| `backend/tests/test_standard_category.py`                | 接口行为、校验、权限、事务及迁移回归                  |
+| `frontend/tests/category-e2e.cjs`                        | 真实浏览器、HTTP、SQLite、操作日志和响应式验收        |
 
 沿「页面 → 前端请求 → Controller → CategoryService → 数据库」阅读。通用读取、分页和软删除直接复用 `CRUDBase`；没有额外的 `crud.py` 转发层。只有出现专属查询或存储职责时才拆出数据层。
 
 ## 接口契约
 
-| 方法与路径 | 权限 | 行为 |
-| --- | --- | --- |
-| `GET /demo/category/list` | `module_demo:category:query` | 分页查询、名称筛选、状态筛选与排序 |
-| `GET /demo/category/detail/{id}` | `module_demo:category:detail` | 查询一条可访问记录 |
-| `POST /demo/category/create` | `module_demo:category:create` | 创建分类 |
-| `PUT /demo/category/update/{id}` | `module_demo:category:update` | 提交完整业务字段，修改分类 |
-| `DELETE /demo/category/delete` | `module_demo:category:delete` | 请求体为 ID 数组，最多 100 条 |
+| 方法与路径                       | 权限                          | 行为                               |
+| -------------------------------- | ----------------------------- | ---------------------------------- |
+| `GET /demo/category/list`        | `module_demo:category:query`  | 分页查询、名称筛选、状态筛选与排序 |
+| `GET /demo/category/detail/{id}` | `module_demo:category:detail` | 查询一条可访问记录                 |
+| `POST /demo/category/create`     | `module_demo:category:create` | 创建分类                           |
+| `PUT /demo/category/update/{id}` | `module_demo:category:update` | 提交完整业务字段，修改分类         |
+| `DELETE /demo/category/delete`   | `module_demo:category:delete` | 请求体为 ID 数组，最多 100 条      |
 
 创建和更新的业务字段：
 

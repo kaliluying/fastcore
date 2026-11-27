@@ -1,4 +1,4 @@
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
@@ -19,8 +19,12 @@ class AgentRunCreateSchema(BaseModel):
         return value.strip()
 
     @model_validator(mode="after")
-    def require_source(self):
+    def dedupe_sources(self):
         self.knowledge_base_ids = list(dict.fromkeys(self.knowledge_base_ids))
-        if not self.use_runtime_logs and not self.knowledge_base_ids:
-            raise ValueError("请启用运行日志或选择知识库")
         return self
+
+
+class AgentApprovalDecisionSchema(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["approve", "reject"]

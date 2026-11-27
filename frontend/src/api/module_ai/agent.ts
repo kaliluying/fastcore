@@ -14,7 +14,7 @@ export interface AgentEvent {
 export interface AgentRun {
   run_id: string;
   goal: string;
-  status: "pending" | "running" | "succeeded" | "failed" | "cancelled";
+  status: "pending" | "running" | "awaiting_approval" | "succeeded" | "failed" | "cancelled";
   created_at: string;
   updated_at: string;
   result: string | null;
@@ -34,6 +34,18 @@ export interface AgentRunCreate {
   goal: string;
   knowledge_base_ids: number[];
   use_runtime_logs: boolean;
+}
+
+export type AgentApprovalDecision = "approve" | "reject";
+
+export interface AgentApprovalResult {
+  approval_id: string;
+  status: "pending" | "executed" | "rejected" | "cancelled";
+  run_status: AgentRun["status"];
+}
+
+export interface AgentCapabilities {
+  write_tools: string[];
 }
 
 export class AgentSubmissionRejected extends Error {}
@@ -95,6 +107,23 @@ const AiAgentAPI = {
       method: "get",
       params: { after_seq: afterSeq },
       signal,
+      showErrorMessage: false,
+    });
+  },
+  capabilities(signal?: AbortSignal) {
+    return request<ApiResponse<AgentCapabilities>>({
+      url: `${API_PATH}/capabilities`,
+      method: "get",
+      signal,
+      showErrorMessage: false,
+    });
+  },
+  decideApproval(runId: string, approvalId: string, decision: AgentApprovalDecision) {
+    return request<ApiResponse<AgentApprovalResult>>({
+      url: `${API_PATH}/runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}`,
+      method: "post",
+      data: { decision },
+      showSuccessMessage: false,
       showErrorMessage: false,
     });
   },

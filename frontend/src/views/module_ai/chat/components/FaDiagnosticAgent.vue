@@ -2,13 +2,13 @@
   <ElDrawer
     :model-value="visible"
     append-to-body
-    title="只读诊断 Agent"
+    title="诊断 Agent"
     size="min(100vw, 860px)"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="diagnostic-agent">
       <p class="agent-notice">
-        根据目标查询所选知识库与运行日志，展示执行过程和诊断依据。仅做只读诊断，不修改业务数据。
+        根据目标查询所选知识库与运行日志，展示执行过程和诊断依据。修改业务数据的操作会先给出变更预览，必须由你逐项批准后才会执行。
         关闭面板或离开页面后任务继续，可从最近任务重新查看；停止任务请点击“取消任务”。
       </p>
 
@@ -174,7 +174,7 @@
                   @click="toggleTool(item.key)"
                 >
                   <span class="agent-tool-heading">
-                    <strong>工具：{{ toolNames[item.name] || "只读查询" }}</strong>
+                    <strong>工具：{{ toolNames[item.name] || item.name }}</strong>
                     <ElTag
                       :type="
                         item.completed ? 'success' : item.interruptedAt ? 'warning' : 'primary'
@@ -236,6 +236,52 @@
                 </p>
                 <p class="agent-analysis-text">{{ item.text || "等待公开摘要…" }}</p>
               </article>
+              <article
+                v-else-if="item.kind === 'approval'"
+                class="agent-approval"
+                aria-label="待批准的写操作"
+              >
+                <div class="agent-event-heading">
+                  <strong
+                    >写操作：{{ item.preview.title || toolNames[item.tool] || item.tool }}</strong
+                  >
+                  <ElTag :type="approvalState(item).type" size="small">
+                    {{ approvalState(item).text }}
+                  </ElTag>
+                </div>
+                <p>{{ item.preview.summary || "未提供变更说明。" }}</p>
+                <ul v-if="item.preview.changes.length" class="agent-approval-changes">
+                  <li
+                    v-for="(change, index) in item.preview.changes"
+                    :key="`${index}-${change.field}`"
+                  >
+                    <strong>{{ change.field }}</strong>
+                    <span>{{ change.before }} → {{ change.after }}</span>
+                  </li>
+                </ul>
+                <p v-if="item.preview.affected_ids.length" class="agent-muted">
+                  影响对象：{{ item.preview.affected_ids.join("、") }}
+                </p>
+                <ul v-if="item.preview.side_effects.length" class="agent-approval-effects">
+                  <li v-for="effect in item.preview.side_effects" :key="effect">{{ effect }}</li>
+                </ul>
+                <div v-if="canDecide(item)" class="agent-actions">
+                  <ElButton
+                    type="primary"
+                    :disabled="!canApprove(item)"
+                    :loading="decidingApproval === item.approvalId"
+                    @click="decide(item, 'approve')"
+                  >
+                    批准执行
+                  </ElButton>
+                  <ElButton :disabled="!!decidingApproval" @click="decide(item, 'reject')">
+                    拒绝
+                  </ElButton>
+                </div>
+                <p v-if="item.decidedAt" class="agent-muted">
+                  审批时间：{{ formatTime(item.decidedAt) }}
+                </p>
+              </article>
               <template v-else>
                 <div class="agent-event-heading">
                   <strong>{{ eventLabels[item.event.type] || "任务进展" }}</strong>
@@ -248,11 +294,19 @@
             </li>
           </ol>
           <p v-else class="agent-muted">暂无执行记录{{ isActive ? "，等待任务进展…" : "。" }}</p>
+          <p v-if="approvalError" role="alert" class="agent-error">{{ approvalError }}</p>
           <p v-if="run.status === 'failed'" role="alert" class="agent-error">
             {{ run.error || "诊断未完成，请检查数据来源后重新发起任务。" }}
           </p>
           <p v-if="run.status === 'cancelled'" role="status" class="agent-muted">
-            任务已取消；已进入调用的只读请求可能继续至返回，但不会发布新的结果。
+            任务已取消；待批准的写操作已作废，已进入调用的只读请求可能继续至返回，已执行的修改不会被回滚。
+          </p>
+          <p
+            v-if="run.status === 'awaiting_approval' && !detailError"
+            role="status"
+            class="agent-muted"
+          >
+            任务等待你批准写操作；未批准前不会修改任何业务数据。
           </p>
           <section v-if="run.result !== null" aria-label="诊断结果" class="agent-result">
             <div class="agent-row agent-detail-heading">
@@ -299,6 +353,7 @@ import AiAgentAPI, {
   type AgentRunCreate,
 } from "@/api/module_ai/agent";
 import AiChatAPI from "@/api/module_ai/chat";
+import { isHttpError } from "@/utils/http";
 import KnowledgeAPI, { type KnowledgeBase } from "@/api/module_ai/knowledge";
 import FaCitationList from "@/views/module_ai/components/FaCitationList.vue";
 import FaMarkdownRenderer from "@/components/others/fa-markdown-renderer/index.vue";
@@ -310,6 +365,7 @@ import {
   agentTimestamp,
   toolArguments,
   toolCitations,
+  type AgentApprovalCard,
   type AgentToolCard,
 } from "./diagnosticAgentTimeline";
 
@@ -322,6 +378,7 @@ const knowledgeBaseIds = ref<number[]>([]);
 const useRuntimeLogs = ref(false);
 const knowledgeBases = ref<KnowledgeBase[]>([]);
 const canUseRuntimeLogs = ref(false);
+const writeTools = ref<string[]>([]);
 const logAvailabilityText = ref("正在检查运行日志是否可用…");
 const loadingSources = ref(false);
 const sourceError = ref("");
@@ -338,14 +395,23 @@ const pendingSubmission = ref<AgentRunCreate | null>(null);
 const submitError = ref("");
 const cancelling = ref(false);
 const cancelError = ref("");
+const decidingApproval = ref("");
+const approvalError = ref("");
+// 只有确定性的业务拒绝（4xx）才锁定批准；网络或服务端故障应当允许重试。
+const approvalConflict = ref(false);
 const mutating = computed(() => submitting.value || cancelling.value);
-const isActive = computed(() => run.value && ["pending", "running"].includes(run.value.status));
+const isActive = computed(
+  () => run.value && ["pending", "running", "awaiting_approval"].includes(run.value.status)
+);
 const eventCursor = computed(() => run.value?.events.at(-1)?.seq || 0);
 const needsPolling = computed(
   () => isActive.value || (run.value && run.value.last_seq > eventCursor.value)
 );
 const hasTools = computed(
-  () => knowledgeBaseIds.value.length > 0 || (useRuntimeLogs.value && canUseRuntimeLogs.value)
+  () =>
+    knowledgeBaseIds.value.length > 0 ||
+    (useRuntimeLogs.value && canUseRuntimeLogs.value) ||
+    writeTools.value.length > 0
 );
 const canSubmit = computed(
   () =>
@@ -364,6 +430,7 @@ const canSubmit = computed(
 const statusLabels: Record<AgentRun["status"], string> = {
   pending: "等待执行",
   running: "诊断中",
+  awaiting_approval: "等待批准",
   succeeded: "已完成",
   failed: "诊断失败",
   cancelled: "已取消",
@@ -374,6 +441,10 @@ const eventLabels: Record<string, string> = {
   tool_started: "开始查询",
   tool_completed: "查询完成",
   recovering: "恢复执行",
+  approval_required: "等待批准",
+  approval_approved: "已批准",
+  approval_rejected: "已拒绝",
+  approval_executed: "修改已执行",
   succeeded: "诊断完成",
   failed: "诊断失败",
   cancelled: "任务取消",
@@ -401,6 +472,7 @@ const currentStage = computed(() => {
     model_call: "模型分析",
     tool_started: "查询证据",
     tool_completed: "整理查询结果",
+    approval_required: "等待批准写操作",
   };
   const event = run.value?.events.findLast((item) => stages[item.type]);
   return {
@@ -496,9 +568,10 @@ async function loadSources() {
   const sourceRequest = ++sourceGeneration;
   loadingSources.value = true;
   sourceError.value = "";
-  const [knowledge, logs] = await Promise.allSettled([
+  const [knowledge, logs, capabilities] = await Promise.allSettled([
     KnowledgeAPI.optionselect(),
     AiChatAPI.getRuntimeLogStatus(),
+    AiAgentAPI.capabilities(),
   ]);
   if (
     disposed ||
@@ -517,6 +590,13 @@ async function loadSources() {
     knowledgeBases.value = [];
     knowledgeBaseIds.value = [];
     sourceError.value = "知识库加载失败，可重试；运行日志可用时仍可单独使用。";
+  }
+  writeTools.value =
+    capabilities.status === "fulfilled" ? capabilities.value.data.data.write_tools : [];
+  if (capabilities.status === "rejected") {
+    sourceError.value = [sourceError.value, "写工具权限加载失败，可重试。"]
+      .filter(Boolean)
+      .join(" ");
   }
   canUseRuntimeLogs.value =
     logs.status === "fulfilled" && logs.value.data.data.can_query && logs.value.data.data.enabled;
@@ -563,6 +643,8 @@ async function selectRun(id: string) {
   expandedTools.value = new Set();
   selectedCitation.value = null;
   cancelError.value = "";
+  approvalError.value = "";
+  approvalConflict.value = false;
   await refreshRun();
 }
 
@@ -579,6 +661,11 @@ async function refreshRun() {
     const response = await AiAgentAPI.getRun(id, eventCursor.value, controller.signal);
     if (disposed || !visible.value || generation !== detailGeneration) return;
     mergeRun(response.data.data);
+    // 审批失败的原因要留到任务状态真正变化为止，否则用户会反复撞同一个 409。
+    if (response.data.data.status !== "awaiting_approval") {
+      approvalError.value = "";
+      approvalConflict.value = false;
+    }
   } catch {
     if (disposed || !visible.value || generation !== detailGeneration) return;
     clearEvidence();
@@ -637,6 +724,63 @@ async function submit() {
     if (!disposed) {
       submitting.value = false;
       if (visible.value && needsPolling.value) await refreshRun();
+    }
+  }
+}
+
+function approvalState(item: AgentApprovalCard) {
+  if (item.status === "rejected") return { text: "已拒绝，未修改数据", type: "info" as const };
+  if (item.status === "executed") return { text: "修改已执行", type: "success" as const };
+  if (item.status === "approved") return { text: "已批准，等待执行", type: "primary" as const };
+  if (run.value?.status === "cancelled")
+    return { text: "任务已取消，未执行", type: "info" as const };
+  if (run.value?.status === "awaiting_approval")
+    return { text: "等待你的批准", type: "warning" as const };
+  return { text: "未执行", type: "info" as const };
+}
+
+function canDecide(item: AgentApprovalCard) {
+  return (
+    visible.value &&
+    !!run.value &&
+    run.value.status === "awaiting_approval" &&
+    item.status === "pending" &&
+    !mutating.value &&
+    !decidingApproval.value
+  );
+}
+
+// 批准失败后只拦住批准：拒绝是跳出失效预览最轻的出口，不能被一起禁用。
+function canApprove(item: AgentApprovalCard) {
+  return canDecide(item) && !approvalConflict.value;
+}
+
+async function decide(item: AgentApprovalCard, decision: "approve" | "reject") {
+  if (!canDecide(item) || !run.value) return;
+  if (decision === "approve" && !canApprove(item)) return;
+  const id = run.value.run_id;
+  decidingApproval.value = item.approvalId;
+  approvalError.value = "";
+  approvalConflict.value = false;
+  stopPolling();
+  try {
+    await AiAgentAPI.decideApproval(id, item.approvalId, decision);
+  } catch (error) {
+    if (!disposed && selectedRunId.value === id) {
+      approvalError.value =
+        (isHttpError(error) && error.message) ||
+        "审批结果未确认，请稍后重试；未确认的批准不会重复执行。";
+      // 拦截器把业务码放进 error.code（默认是 1），真实 HTTP 状态在响应体 status_code 里。
+      // 只有确定性的 4xx 才锁定批准；拿不到真实状态时保持可重试。
+      const status = isHttpError(error)
+        ? (error.data as { status_code?: number } | undefined)?.status_code
+        : undefined;
+      approvalConflict.value = typeof status === "number" && status >= 400 && status < 500;
+    }
+  } finally {
+    if (!disposed) {
+      decidingApproval.value = "";
+      if (visible.value && selectedRunId.value === id) await refreshRun();
     }
   }
 }
@@ -817,7 +961,8 @@ onUnmounted(() => {
 }
 
 .agent-tool-card,
-.agent-analysis {
+.agent-analysis,
+.agent-approval {
   min-width: 0;
   background: var(--fa-color-surface);
   border: 1px solid var(--fa-color-border);
@@ -856,11 +1001,24 @@ onUnmounted(() => {
 }
 
 .agent-tool-body,
-.agent-analysis {
+.agent-analysis,
+.agent-approval {
   display: grid;
   gap: 8px;
   padding: 12px;
   font-size: 13px;
+}
+
+.agent-approval {
+  border-color: var(--el-color-warning-light-5);
+}
+
+.agent-approval-changes,
+.agent-approval-effects {
+  display: grid;
+  gap: 4px;
+  padding-left: 18px;
+  margin: 0;
 }
 
 .agent-tool-body {

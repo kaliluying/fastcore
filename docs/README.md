@@ -24,7 +24,7 @@ FastCore 是单组织企业后端项目骨架，配套管理端并内置 AI 能�
 | [知识库文档检查与维护](DOCUMENT_MANAGEMENT.md)        | 文档状态、版本编辑、重建、解析与 OCR |
 | [AI 用量与模型能力验证](AI_USAGE_AND_MODEL_CHECKS.md) | 用量账本、调用额度与手动能力检查     |
 | [AI 对话流协议](AI_CHAT_STREAMING.md) | SSE 请求、取消、持久化与验收边界 |
-| [只读诊断 Agent](DIAGNOSTIC_AGENT.md) | 聊天页诊断任务、受限工具与租约恢复 |
+| [诊断 Agent 与写操作审批](DIAGNOSTIC_AGENT.md) | 聊天页诊断任务、受限工具、写操作审批与租约恢复 |
 | [AI 后台任务与上传恢复](AI_BACKGROUND_RELIABILITY.md) | 记忆提取、知识索引认领与孤儿文件回收 |
 | [回答反馈与检索质量评测](AI_QUALITY.md)               | 反馈闭环、数据集、指标与历史比较     |
 | [AI 运行日志分析](AI_RUNTIME_LOG_ANALYSIS.md)         | 日志权限、工具调用、追问与证据安全   |

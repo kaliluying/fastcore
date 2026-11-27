@@ -19,6 +19,7 @@ def get_module() -> ModuleSpec:
         routers=(f"{package}.module:get_http_router",),
         model_modules=tuple(f"{package}.{path}" for path in manifest.model_modules),
         permissions=frozenset(manifest.permissions),
+        ai_tools=(f"{package}.agent.tools:TOOLS",),
         seed_dir=Path(__file__).parent / "data",
         startup_hooks=tuple(f"{package}.{entry}" for entry in manifest.startup_hooks),
         shutdown_hooks=(

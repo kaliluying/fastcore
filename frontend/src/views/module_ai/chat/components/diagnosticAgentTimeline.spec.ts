@@ -122,4 +122,47 @@ describe("diagnostic event presentation", () => {
     expect(agentDuration(start, agentTimestamp(start)! - 1000)).toBe("00:00");
     expect(agentDuration(start, agentTimestamp(start)! + 3661000)).toBe("1:01:01");
   });
+
+  it("shows an approval preview once and follows its decision events", () => {
+    const items = timeline([
+      tool(1, "approval_required", {
+        approval_id: "ap-1",
+        tool: "demo_category_create",
+        call_id: "c-1",
+        preview: {
+          title: "新增分类",
+          summary: "新建分类",
+          changes: [{ field: "name", before: null, after: "新分类" }],
+          affected_ids: [7, "x"],
+          side_effects: ["新增 1 条记录"],
+        },
+      }),
+      tool(2, "approval_approved", { approval_id: "ap-1", tool: "demo_category_create" }),
+      tool(3, "approval_executed", { approval_id: "ap-1", tool: "demo_category_create" }),
+      tool(4, "approval_rejected", { approval_id: "unknown" }),
+    ]);
+    expect(items).toHaveLength(2);
+    expect(items[0]).toMatchObject({
+      kind: "approval",
+      approvalId: "ap-1",
+      status: "executed",
+      decidedAt: "2026-10-24T12:00:03",
+      preview: {
+        title: "新增分类",
+        summary: "新建分类",
+        changes: [{ field: "name", before: "空", after: "新分类" }],
+        affected_ids: [7],
+        side_effects: ["新增 1 条记录"],
+      },
+    });
+    expect(items[1]).toMatchObject({ kind: "event", event: { type: "approval_rejected" } });
+    expect(
+      timeline([
+        tool(1, "approval_required", { approval_id: "", preview: "bad" }),
+        tool(2, "approval_required", { approval_id: "ap-2" }),
+      ])
+    ).toMatchObject([
+      { approvalId: "ap-2", status: "pending", preview: { summary: "", changes: [] } },
+    ]);
+  });
 });

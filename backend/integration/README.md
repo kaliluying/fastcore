@@ -33,6 +33,12 @@ INTEGRATION_POSTGRESQL_PASSWORD="$TEMP_POSTGRESQL_PASSWORD" \
   --database-type postgresql --database-port 15432 \
   --redis-port 16379 --disposable-services
 
+# 写操作审批：dev 环境 + 脚本化模型，验证预览、批准、拒绝、幂等与真实 Chrome 批准交互。
+.venv/bin/python integration/approval_acceptance.py both
+
+# 经真实 Magpie 供应商验证模型配置、能力检查、对话与用量落库（需本机 3425 端口）。
+.venv/bin/python integration/magpie_acceptance.py mysql
+
 # 不连接任何服务的安全检查。
 .venv/bin/python -m unittest discover -s integration -p 'test_*.py'
 ```

@@ -32,7 +32,7 @@
               @show-evidence="isEvidenceDrawerOpen = true"
               @show-usage="usageOpen = true"
             >
-              <ElButton text @click="diagnosticAgentOpen = true">只读诊断 Agent</ElButton>
+              <ElButton text @click="diagnosticAgentOpen = true">诊断 Agent</ElButton>
             </FaChatNavbar>
           </ElHeader>
           <ElMain class="chat-main" :aria-busy="switchingSession">

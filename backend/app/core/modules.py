@@ -29,6 +29,7 @@ class ModuleSpec:
     development_only: bool = False
     menu_roots: tuple[str, ...] = ()
     permission_prefixes: tuple[str, ...] = ()
+    ai_tools: tuple[str, ...] = ()
 
     @property
     def active(self) -> bool:

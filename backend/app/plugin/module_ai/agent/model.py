@@ -1,4 +1,4 @@
-"""Read-only diagnostic runs and their ordered, durable progress."""
+"""Diagnostic runs, their ordered progress and human-approved write actions."""
 
 from datetime import datetime
 from typing import Any
@@ -24,7 +24,7 @@ class AgentRunModel(MappedBase):
     goal: Mapped[str] = mapped_column(Text, nullable=False)
     knowledge_base_ids: Mapped[list[int]] = mapped_column(JSON, nullable=False)
     use_runtime_logs: Mapped[bool] = mapped_column(Boolean, nullable=False)
-    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+    status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
     result: Mapped[str | None] = mapped_column(Text, nullable=True)
@@ -48,3 +48,22 @@ class AgentEventModel(MappedBase):
     message: Mapped[str] = mapped_column(String(300), nullable=False)
     data: Mapped[dict[str, Any]] = mapped_column(JSON, default=dict, nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
+
+
+class AgentApprovalModel(MappedBase):
+    """一次写工具调用的预览与人工决定；同一调用只允许一条审批。"""
+
+    __tablename__ = "ai_agent_approval"
+    __table_args__ = (UniqueConstraint("run_id", "call_id", name="uq_ai_agent_approval_call"),)
+
+    approval_id: Mapped[str] = mapped_column(String(32), primary_key=True)
+    run_id: Mapped[str] = mapped_column(String(32), ForeignKey("ai_agent_run.run_id", ondelete="CASCADE"), nullable=False)
+    call_id: Mapped[str] = mapped_column(String(128), nullable=False)
+    tool_name: Mapped[str] = mapped_column(String(64), nullable=False)
+    arguments: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    preview: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)
+    revision: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
+    decided_at: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
+    decided_id: Mapped[int | None] = mapped_column(Integer, nullable=True)

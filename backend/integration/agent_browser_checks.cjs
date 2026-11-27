@@ -98,11 +98,11 @@ export default (env) => {
     if (!(await menu.isVisible()))
       await page.locator(".el-sub-menu__title").filter({ hasText: "AI 知识库" }).click();
     await menu.click();
-    const entry = page.getByRole("button", { name: /只读诊断 Agent|诊断任务/ });
+    const entry = page.getByRole("button", { name: /诊断 Agent|诊断任务/ });
     await entry.click();
-    let drawer = page.getByRole("dialog", { name: "只读诊断 Agent", exact: true });
+    let drawer = page.getByRole("dialog", { name: "诊断 Agent", exact: true });
     await drawer.waitFor();
-    assert.match(await drawer.innerText(), /不修改业务数据/);
+    assert.match(await drawer.innerText(), /逐项批准后才会执行/);
     await drawer.screenshot({ path: path.join(root, "agent-browser-entry.png"), animations: "disabled" });
     const blocked = process.env.FASTCORE_AGENT_BROWSER_BARRIER === "1";
     await drawer.getByRole("textbox", { name: "诊断目标", exact: true }).fill(
@@ -132,7 +132,7 @@ export default (env) => {
       await drawer.locator(".el-drawer__close-btn").click();
       await page.reload();
       await entry.click();
-      drawer = page.getByRole("dialog", { name: "只读诊断 Agent", exact: true });
+      drawer = page.getByRole("dialog", { name: "诊断 Agent", exact: true });
       await drawer.locator(".el-select").filter({
         has: page.getByRole("combobox", { name: "最近诊断任务", exact: true }),
       }).click();
@@ -193,7 +193,7 @@ export default (env) => {
     await drawer.screenshot({ path: path.join(root, "agent-browser-result.png"), animations: "disabled" });
     await page.reload();
     await entry.click();
-    drawer = page.getByRole("dialog", { name: "只读诊断 Agent", exact: true });
+    drawer = page.getByRole("dialog", { name: "诊断 Agent", exact: true });
     await drawer.locator(".el-select").filter({
       has: page.getByRole("combobox", { name: "最近诊断任务", exact: true }),
     }).click();
@@ -232,7 +232,7 @@ export default (env) => {
         "src/views/module_ai/chat/index.vue", "src/api/module_ai/agent.ts",
       ].map((name) => [name, createHash("sha256").update(fs.readFileSync(path.join(frontend, name))).digest("hex")])),
       checks: ["UI login", "authorized menu -> AI chat -> diagnostic drawer",
-        "visible readonly/continue-after-close instructions", "UI selects KB and runtime logs",
+        "visible approval and continue-after-close instructions", "UI selects KB and runtime logs",
         "one task created", "durable steps and final report", "real evidence citation preview",
         ...(blocked ? ["close drawer + refresh while provider blocked -> task still running -> resume"] : []),
         ...(blocked ? ["two live summary snapshots before completion", "continuous total and stage timers"] : []),

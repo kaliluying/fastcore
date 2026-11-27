@@ -11,6 +11,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.api.v1.module_system.user.model import UserModel
+from app.core.ai_tools import tool_spec
 from app.core.base_model import MappedBase
 from app.core.base_schema import AuthSchema
 from app.core.exceptions import CustomException
@@ -22,6 +23,13 @@ from app.plugin.module_ai.knowledge import retrieval
 from app.plugin.module_ai.knowledge.bm25_index import BM25KnowledgeIndex
 from app.plugin.module_ai.knowledge.model import KnowledgeBaseModel, KnowledgeChunkModel, KnowledgeDocumentModel
 from app.plugin.module_ai.knowledge.public import KnowledgeSearchResult
+
+
+def patch_registry(monkeypatch):
+    monkeypatch.setattr(tools, "get_ai_tools", lambda: {
+        "query_runtime_logs": tool_spec(tools.query_logs),
+        "search_knowledge": tool_spec(tools.search_knowledge),
+    })
 
 
 @pytest.fixture
@@ -40,11 +48,19 @@ def auth(monkeypatch):
         check_data_scope=False,
     )
     monkeypatch.setattr(public, "_load_authenticated_user", AsyncMock(return_value=user))
+    patch_registry(monkeypatch)
     return auth
 
 
+def scope(*, logs=True, ids=None):
+    return SimpleNamespace(use_runtime_logs=logs, knowledge_base_ids=[4] if ids is None else ids)
+
+
 async def execute(auth, name, arguments=None, *, logs=True, ids=None):
-    return await tools.execute_tool(auth, name, {} if arguments is None else arguments, use_runtime_logs=logs, knowledge_base_ids=[4] if ids is None else ids)
+    spec = tools.available_tools(scope(logs=logs, ids=ids), auth).get(name)
+    if spec is None:
+        raise CustomException(msg="工具未启用或权限已失效", status_code=403)
+    return await spec.handler(auth, tools.validate_tool_arguments(spec, {} if arguments is None else arguments))
 
 
 def assert_bounded_result(result, maximum):
@@ -64,9 +80,9 @@ def assert_bounded_result(result, maximum):
         assert secret not in serialized
 
 
-def test_definitions_only_offer_enabled_tools_and_no_model_selected_scope():
-    assert tools.tool_definitions(use_runtime_logs=False, knowledge_base_ids=[]) == []
-    definitions = tools.tool_definitions(use_runtime_logs=True, knowledge_base_ids=[4])
+def test_definitions_only_offer_enabled_tools_and_no_model_selected_scope(auth):
+    assert tools.tool_definitions(tools.available_tools(scope(logs=False, ids=[]), auth)) == []
+    definitions = tools.tool_definitions(tools.available_tools(scope(), auth))
     assert [item["function"]["name"] for item in definitions] == ["query_runtime_logs", "search_knowledge"]
     for definition in definitions:
         parameters = definition["function"]["parameters"]
@@ -77,47 +93,52 @@ def test_definitions_only_offer_enabled_tools_and_no_model_selected_scope():
     assert parameters["top_k"]["maximum"] == 5
     assert parameters["top_k"]["default"] == 4
     definitions[0]["function"]["parameters"]["properties"]["minutes"]["default"] = 1
-    assert tools.tool_definitions(use_runtime_logs=True, knowledge_base_ids=[])[0]["function"]["parameters"]["properties"]["minutes"]["default"] == 60
+    again = tools.tool_definitions(tools.available_tools(scope(ids=[]), auth))[0]
+    assert again["function"]["parameters"]["properties"]["minutes"]["default"] == 60
+
+
+def test_tools_require_permission_and_enabled_sources(auth):
+    assert set(tools.available_tools(scope(), auth)) == {"query_runtime_logs", "search_knowledge"}
+    assert set(tools.available_tools(scope(logs=False), auth)) == {"search_knowledge"}
+    auth.permission_map.clear()
+    assert tools.available_tools(scope(), auth) == {}
+    auth.user.is_superuser = True
+    assert set(tools.available_tools(scope(), auth)) == {"query_runtime_logs", "search_knowledge"}
 
 
 @pytest.mark.parametrize(
-    ("name", "arguments", "logs", "ids", "error_code"),
+    ("name", "arguments"),
     [
-        ("run_shell", {}, True, [4], "invalid_tool_call"),
-        ("query_runtime_logs", {}, False, [4], "tool_disabled"),
-        ("search_knowledge", {"query": "x"}, True, [], "tool_disabled"),
-        ("query_runtime_logs", {"path": "/etc/passwd"}, True, [4], "invalid_tool_args"),
-        ("query_runtime_logs", {"sql": "select 1"}, True, [4], "invalid_tool_args"),
-        ("query_runtime_logs", {"minutes": True}, True, [4], "invalid_tool_args"),
-        ("query_runtime_logs", {"minutes": "5"}, True, [4], "invalid_tool_args"),
-        ("query_runtime_logs", {"minutes": 0}, True, [4], "invalid_tool_args"),
-        ("query_runtime_logs", {"levels": ["UNKNOWN"]}, True, [4], "invalid_tool_args"),
-        ("query_runtime_logs", {"levels": ["ERROR"] * 7}, True, [4], "invalid_tool_args"),
-        ("query_runtime_logs", {"keyword": "x" * 2_001}, True, [4], "invalid_tool_args"),
-        ("search_knowledge", {"query": "x", "knowledge_base_ids": [99]}, True, [4], "invalid_tool_args"),
-        ("search_knowledge", {"query": "x", "shell": "id"}, True, [4], "invalid_tool_args"),
-        ("search_knowledge", {"query": "x", "top_k": True}, True, [4], "invalid_tool_args"),
-        ("search_knowledge", {"query": "x", "top_k": "4"}, True, [4], "invalid_tool_args"),
-        ("search_knowledge", {"query": "x", "top_k": 0}, True, [4], "invalid_tool_args"),
-        ("search_knowledge", {"query": "x", "top_k": 6}, True, [4], "invalid_tool_args"),
-        ("search_knowledge", {"query": "x" * 2_001}, True, [4], "invalid_tool_args"),
-        ("search_knowledge", {"query": ""}, True, [4], "invalid_tool_args"),
-        ("search_knowledge", {"query": "   "}, True, [4], "invalid_tool_args"),
-        ("search_knowledge", {"query": 123}, True, [4], "invalid_tool_args"),
-        ("search_knowledge", [], True, [4], "invalid_tool_args"),
+        ("query_runtime_logs", {"path": "/etc/passwd"}),
+        ("query_runtime_logs", {"sql": "select 1"}),
+        ("query_runtime_logs", {"minutes": True}),
+        ("query_runtime_logs", {"minutes": "5"}),
+        ("query_runtime_logs", {"minutes": 0}),
+        ("query_runtime_logs", {"levels": ["UNKNOWN"]}),
+        ("query_runtime_logs", {"levels": ["ERROR"] * 7}),
+        ("query_runtime_logs", {"keyword": "x" * 2_001}),
+        ("search_knowledge", {"query": "x", "knowledge_base_ids": [99]}),
+        ("search_knowledge", {"query": "x", "shell": "id"}),
+        ("search_knowledge", {"query": "x", "top_k": True}),
+        ("search_knowledge", {"query": "x", "top_k": "4"}),
+        ("search_knowledge", {"query": "x", "top_k": 0}),
+        ("search_knowledge", {"query": "x", "top_k": 6}),
+        ("search_knowledge", {"query": "x" * 2_001}),
+        ("search_knowledge", {"query": ""}),
+        ("search_knowledge", {"query": "   "}),
+        ("search_knowledge", {"query": 123}),
+        ("search_knowledge", []),
     ],
 )
-async def test_invalid_and_disabled_calls_never_query(auth, monkeypatch, name, arguments, logs, ids, error_code):
+async def test_invalid_arguments_never_reach_the_reader(auth, monkeypatch, name, arguments):
     reader, retriever, access = AsyncMock(), Mock(), AsyncMock()
     monkeypatch.setattr(tools, "query_runtime_logs", reader)
     monkeypatch.setattr(tools, "KnowledgeRetriever", retriever)
     monkeypatch.setattr(tools, "accessible_knowledge_base_ids", access)
+    spec = tools.available_tools(scope(), auth)[name]
     with pytest.raises(CustomException) as exc:
-        tools.validate_tool_arguments(name, arguments, use_runtime_logs=logs, knowledge_base_ids=ids)
-    assert exc.value.data["error_code"] == error_code
-    with pytest.raises(CustomException) as exc:
-        await execute(auth, name, arguments, logs=logs, ids=ids)
-    assert exc.value.data["error_code"] == error_code
+        tools.validate_tool_arguments(spec, arguments)
+    assert exc.value.data["error_code"] == "invalid_tool_args"
     reader.assert_not_called()
     retriever.assert_not_called()
     access.assert_not_called()
@@ -128,13 +149,14 @@ async def test_invalid_and_disabled_calls_never_query(auth, monkeypatch, name, a
     [("search_knowledge", {"query": "recovery password=fixture-secret"}, "query"),
      ("query_runtime_logs", {"keyword": "timeout token=fixture-secret"}, "keyword")],
 )
-def test_sync_validation_redacts_before_checkpoint_and_does_not_mutate_input(name, arguments, key):
+def test_sync_validation_redacts_before_checkpoint_and_does_not_mutate_input(auth, name, arguments, key):
+    spec = tools.available_tools(scope(), auth)[name]
     original = dict(arguments)
-    result = tools.validate_tool_arguments(name, arguments, use_runtime_logs=True, knowledge_base_ids=[4])
+    result = tools.sanitized_arguments(spec, tools.validate_tool_arguments(spec, arguments))
     assert arguments == original
     assert "fixture-secret" not in json.dumps(result)
     assert "[REDACTED]" in result[key]
-    assert tools.validate_tool_arguments(name, result, use_runtime_logs=True, knowledge_base_ids=[4]) == result
+    assert tools.sanitized_arguments(spec, tools.validate_tool_arguments(spec, result)) == result
     if name == "search_knowledge":
         assert result["top_k"] == 4
     else:
@@ -142,15 +164,23 @@ def test_sync_validation_redacts_before_checkpoint_and_does_not_mutate_input(nam
         assert len(result["levels"]) == 6
 
 
-async def test_execute_reuses_sync_validation_before_any_read(auth, monkeypatch):
-    validator = Mock(side_effect=CustomException(msg="invalid batch"))
-    reader = AsyncMock()
-    monkeypatch.setattr(tools, "validate_tool_arguments", validator)
-    monkeypatch.setattr(tools, "query_runtime_logs", reader)
-    with pytest.raises(CustomException, match="invalid batch"):
-        await execute(auth, "query_runtime_logs")
-    validator.assert_called_once_with("query_runtime_logs", {}, use_runtime_logs=True, knowledge_base_ids=[4])
-    reader.assert_not_called()
+async def test_write_arguments_are_kept_verbatim_for_execution(auth, monkeypatch):
+    from dataclasses import replace
+
+    from pydantic import BaseModel
+
+    from app.core.ai_tools import AIToolSpec
+
+    class WriteArgs(BaseModel):
+        name: str
+
+    read = AIToolSpec(name="demo_category_create", description="d", permission="module_demo:category:create",
+                      args_model=WriteArgs, handler=AsyncMock())
+    write = replace(read, write=True, preview=AsyncMock())
+    assert tools.sanitized_arguments(read, tools.validate_tool_arguments(read, {"name": "token=fixture-secret"})) == {
+        "name": "token=[REDACTED]"}
+    assert tools.sanitized_arguments(write, tools.validate_tool_arguments(write, {"name": "token=fixture-secret"})) == {
+        "name": "token=fixture-secret"}
 
 
 @pytest.mark.parametrize("scenario", ["no-user", "no-db", "no-permission", "foreign-base"])
@@ -380,6 +410,7 @@ async def test_real_bm25_and_database_scope_recheck_without_external_transaction
             user = await identity_db.scalar(select(UserModel).where(UserModel.id == 7))
         index = BM25KnowledgeIndex(index_dir=str(tmp_path / "bm25"), tokenizer="char")
         await index.add_chunks([{"id": "tool-chunk", "knowledge_base_id": 4, "document_id": 9, "content": "recovery password=fixture-secret", "file_name": "guide.md"}])
+        patch_registry(monkeypatch)
         monkeypatch.setattr(tools.settings, "RETRIEVAL_MODE", "bm25")
         monkeypatch.setattr(retrieval, "async_db_session", sessions)
         monkeypatch.setattr(retrieval.KnowledgeRetriever, "_get_bm25_index", lambda _self: index)
@@ -413,3 +444,125 @@ async def test_real_bm25_and_database_scope_recheck_without_external_transaction
             assert user.id == 7
     finally:
         await engine.dispose()
+
+
+def test_registered_tools_include_builtin_readers():
+    # 读工具必须真的挂在模块注册表上，否则模型请求会缺少工具定义。
+    from app.core.ai_tools import get_ai_tools
+
+    get_ai_tools.cache_clear()
+    try:
+        names = set(get_ai_tools())
+    finally:
+        get_ai_tools.cache_clear()
+    assert {"query_runtime_logs", "search_knowledge"} <= names
+
+
+async def test_category_query_returns_bounded_evidence(monkeypatch):
+    from app.api.v1.module_demo.category import ai_tools as category_tools
+
+    class Page:
+        def model_dump(self, mode="json"):
+            return {
+                "data": [
+                    {"id": index, "name": f"分类{index}", "status": 0, "order": index, "description": "x" * 600}
+                    for index in range(1, 26)
+                ],
+                "total": 25,
+            }
+
+    class Service:
+        def __init__(self, auth):
+            pass
+
+        async def page(self, *args):
+            return Page()
+
+    monkeypatch.setattr(category_tools, "CategoryService", Service)
+    result = await category_tools.query_categories(
+        AuthSchema.model_construct(), category_tools.CategoryQueryToolSchema(page_size=50))
+    # 运行器只把 evidence/citations 写入模型可读的工具消息，查询结果不能只放在 data 里。
+    assert set(result) == {"summary", "evidence", "citations"}
+    assert len(result["evidence"]) == len(result["citations"]) == 20
+    assert result["evidence"][0]["citation"] == "1"
+    assert "分类1" in result["evidence"][0]["content"]
+    assert len(result["citations"][0]["snippet"]) <= category_tools.MAX_SNIPPET_CHARS
+    assert all(len(item["content"]) <= category_tools.MAX_EVIDENCE_CHARS for item in result["evidence"])
+
+
+async def test_update_preview_revision_tracks_business_fields(monkeypatch):
+    from app.api.v1.module_demo.category import ai_tools as category_tools
+
+    current = SimpleNamespace(
+        id=3, name="旧名称", order=1, status=0, description="旧说明",
+        updated_time=datetime(2026, 1, 1, 0, 0, 0),
+    )
+
+    class Service:
+        def __init__(self, auth):
+            pass
+
+        async def detail(self, identifier):
+            return current
+
+    monkeypatch.setattr(category_tools, "CategoryService", Service)
+    data = category_tools.CategoryUpdateToolSchema(
+        id=3, name="新名称", order=1, status=0, description="旧说明")
+    first = await category_tools.preview_update(AuthSchema.model_construct(), data)
+    # 同一秒内 updated_time 不变，但业务字段变化必须改变 revision。
+    current.name = "并发修改"
+    second = await category_tools.preview_update(AuthSchema.model_construct(), data)
+    assert first["revision"] != second["revision"]
+    assert len(first["revision"]) <= 255
+
+
+async def test_batch_delete_preview_keeps_revision_short_and_deduplicates(monkeypatch):
+    from app.api.v1.module_demo.category import ai_tools as category_tools
+
+    records = {
+        index: SimpleNamespace(id=index, name=f"分类{index}", updated_time=datetime(2026, 1, 1, 0, 0, index))
+        for index in range(1, 21)
+    }
+
+    class Service:
+        def __init__(self, auth):
+            pass
+
+        async def detail(self, identifier):
+            return records[identifier]
+
+    monkeypatch.setattr(category_tools, "CategoryService", Service)
+    preview = await category_tools.preview_delete(
+        AuthSchema.model_construct(), category_tools.CategoryDeleteToolSchema(ids=list(range(1, 21))))
+    # 20 条记录的完整时间戳拼接会超过审批表 revision 的 255 字符上限，摘要必须定长。
+    assert len(preview["affected_ids"]) == 20
+    assert len(preview["revision"]) <= 255
+    duplicate = await category_tools.preview_delete(
+        AuthSchema.model_construct(), category_tools.CategoryDeleteToolSchema(ids=[1, 1, 2]))
+    # 重复 ID 不能让预览虚报条数。
+    assert duplicate["affected_ids"] == [1, 2]
+    # 同一秒内业务字段变化也必须改变 revision，否则旧预览会删除已变化的记录。
+    records[1].name = "并发改名"
+    changed = await category_tools.preview_delete(
+        AuthSchema.model_construct(), category_tools.CategoryDeleteToolSchema(ids=[1, 2]))
+    assert changed["revision"] != duplicate["revision"]
+
+
+async def test_delete_execution_reports_deduplicated_ids(monkeypatch):
+    from app.api.v1.module_demo.category import ai_tools as category_tools
+
+    deleted = []
+
+    class Service:
+        def __init__(self, auth):
+            pass
+
+        async def delete(self, ids):
+            deleted.append(ids)
+
+    monkeypatch.setattr(category_tools, "CategoryService", Service)
+    result = await category_tools.delete_categories(
+        AuthSchema.model_construct(), category_tools.CategoryDeleteToolSchema(ids=[1, 1, 2]))
+    assert deleted == [[1, 2]]
+    assert result["summary"] == "已软删除 2 个分类。"
+    assert result["data"]["deleted_ids"] == [1, 2]

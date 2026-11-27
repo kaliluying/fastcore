@@ -18,8 +18,35 @@ export interface AgentAnalysisCard {
   state: "streaming" | "complete" | "interrupted";
 }
 
+export interface AgentApprovalChange {
+  field: string;
+  before: string;
+  after: string;
+}
+
+export interface AgentApprovalPreview {
+  title: string;
+  summary: string;
+  changes: AgentApprovalChange[];
+  affected_ids: number[];
+  side_effects: string[];
+}
+
+export interface AgentApprovalCard {
+  kind: "approval";
+  key: string;
+  approvalId: string;
+  tool: string;
+  preview: AgentApprovalPreview;
+  status: "pending" | "approved" | "rejected" | "executed";
+  decidedAt?: string;
+}
+
 type TimelineItem =
-  AgentToolCard | AgentAnalysisCard | { kind: "event"; key: string; event: AgentEvent };
+  | AgentToolCard
+  | AgentAnalysisCard
+  | AgentApprovalCard
+  | { kind: "event"; key: string; event: AgentEvent };
 
 export function agentTimestamp(value: string): number | null {
   // 无时区的服务端日期保持本地时间语义，不能补 Z。
@@ -45,8 +72,43 @@ function toolIdentity(event: AgentEvent): string | undefined {
     : undefined;
 }
 
+function display(value: unknown): string {
+  if (value === undefined || value === null) return "空";
+  return typeof value === "string" ? value : JSON.stringify(value);
+}
+
+// 预览来自服务端 JSON，逐字段校验后再渲染。
+function approvalPreview(value: unknown): AgentApprovalPreview {
+  const source = value && typeof value === "object" ? (value as Record<string, unknown>) : {};
+  const changes = Array.isArray(source.changes)
+    ? source.changes.flatMap((item) => {
+        if (!item || typeof item !== "object") return [];
+        const { field, before, after } = item as Record<string, unknown>;
+        return [
+          {
+            field: typeof field === "string" ? field : "字段",
+            before: display(before),
+            after: display(after),
+          },
+        ];
+      })
+    : [];
+  return {
+    title: typeof source.title === "string" ? source.title : "",
+    summary: typeof source.summary === "string" ? source.summary : "",
+    changes,
+    affected_ids: Array.isArray(source.affected_ids)
+      ? source.affected_ids.filter((id): id is number => typeof id === "number")
+      : [],
+    side_effects: Array.isArray(source.side_effects)
+      ? source.side_effects.filter((item): item is string => typeof item === "string")
+      : [],
+  };
+}
+
 export function agentTimeline(run: AgentRun): TimelineItem[] {
   const items: TimelineItem[] = [];
+  const approvals = new Map<string, AgentApprovalCard>();
   let pending: AgentToolCard[] = [];
   let analyses = new Map<number, AgentAnalysisCard>();
   const interrupt = (at: string) => {
@@ -111,6 +173,34 @@ export function agentTimeline(run: AgentRun): TimelineItem[] {
       } else {
         card.completed = event;
         pending = pending.filter((item) => item !== card);
+      }
+    } else if (event.type === "approval_required") {
+      const approvalId = typeof event.data.approval_id === "string" ? event.data.approval_id : "";
+      if (!approvalId) continue;
+      const card: AgentApprovalCard = {
+        kind: "approval",
+        key: `approval-${event.seq}`,
+        approvalId,
+        tool: typeof event.data.tool === "string" ? event.data.tool : "",
+        preview: approvalPreview(event.data.preview),
+        status: "pending",
+      };
+      approvals.set(approvalId, card);
+      items.push(card);
+    } else if (
+      ["approval_approved", "approval_rejected", "approval_executed"].includes(event.type)
+    ) {
+      const card = approvals.get(String(event.data.approval_id));
+      if (card) {
+        card.status =
+          event.type === "approval_rejected"
+            ? "rejected"
+            : event.type === "approval_executed"
+              ? "executed"
+              : "approved";
+        card.decidedAt = event.created_at;
+      } else {
+        items.push({ kind: "event", key: `event-${event.seq}`, event });
       }
     } else {
       items.push({ kind: "event", key: `event-${event.seq}`, event });

@@ -24,19 +24,33 @@ def get_module() -> ModuleSpec:
 
 菜单种子放在模块的 `data/platform_menu.json`，页面 `component_path` 对应真实 Vue 文件。普通角色由管理员明确授权；需要默认授权时，本模块提供 `data/sys_role_menus.json`。种子只补齐，不覆盖管理员修改，不自动删除旧数据。
 
+需要让 AI 诊断 Agent 调用本模块的增删改查时，在模块目录新增 `ai_tools.py`，用 `@ai_tool` 声明工具并在 `ModuleSpec.ai_tools` 中显式引用（范例见 `app/api/v1/module_demo/category/ai_tools.py`）：
+
+```python
+from app.core.ai_tools import AIToolSpec, ai_tool
+
+@ai_tool(name="business_supplier_delete", description="软删除供应商", permission="module_business:supplier:delete",
+         args_model=DeleteSchema, write=True, preview=preview_delete)
+async def delete_suppliers(auth, data) -> dict: ...
+
+TOOLS = (delete_suppliers,)  # 装饰器返回原函数，这里放函数引用
+```
+
+读工具直接返回证据；写工具必须提供 `preview`，只生成变更预览，真正的修改由审批接口在用户批准后调用同一个执行函数完成。权限码必须属于本模块，工具名全局唯一。
+
 共享认证、事务、分页、审计与 HTTP 客户端沿用现有入口。新模块应使用自己的表名、权限前缀和路由名；先定义数据归属、唯一性、软删除语义和错误反馈，再扩展功能。
 
 `development_only` 只控制路由、种子、钩子和用户菜单；仍安装的模块模型跨环境加载，保留现有迁移行为。正式业务不设置此标志。真正裁剪应移除注册项和源码。
 
 ## 修改功能
 
-| 修改 | 同步位置 |
-| --- | --- |
-| 新增或调整字段 | ORM、Schema、前端 API 类型、表单默认值／编辑回填／校验、列表展示、相关检查 |
-| 调整持久化结构 | 在目标开发库生成新迁移，审查升级／降级与已有数据影响；保留已应用迁移 |
-| 修改权限 | Controller、模块权限目录、页面按钮、菜单种子；已有角色授权另行迁移或管理 |
+| 修改           | 同步位置                                                                       |
+| -------------- | ------------------------------------------------------------------------------ |
+| 新增或调整字段 | ORM、Schema、前端 API 类型、表单默认值／编辑回填／校验、列表展示、相关检查     |
+| 调整持久化结构 | 在目标开发库生成新迁移，审查升级／降级与已有数据影响；保留已应用迁移           |
+| 修改权限       | Controller、模块权限目录、页面按钮、菜单种子；已有角色授权另行迁移或管理       |
 | 修改路径或名称 | Router、前端 API、菜单路径／组件／路由名、引用方与检查；已有菜单不会由种子覆盖 |
-| 更换内部实现 | 保持跨模块公开用例；避免调用方直接访问其他模块内部存储 |
+| 更换内部实现   | 保持跨模块公开用例；避免调用方直接访问其他模块内部存储                         |
 
 请求事务由共享依赖负责，业务 Service 使用 `flush`，失败不留下半成品。增添字段后，不能只改表单或类型声明，应证明服务端校验和刷新、重启后的读取行为。
 

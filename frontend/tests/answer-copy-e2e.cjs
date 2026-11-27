@@ -191,7 +191,7 @@ async function run() {
         },
       })
     );
-    await page.getByRole("button", { name: "只读诊断 Agent", exact: true }).click();
+    await page.getByRole("button", { name: "诊断 Agent", exact: true }).click();
     await page.locator(".agent-history .el-select__wrapper").click();
     await page.getByRole("option").filter({ hasText: "复制报告验收" }).click();
     await page.getByRole("button", { name: "复制诊断结果", exact: true }).click();
