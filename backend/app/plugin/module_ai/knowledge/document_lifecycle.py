@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 import uuid
+from collections.abc import Sequence
 from contextlib import suppress
 from datetime import datetime, timedelta
 from functools import partial
@@ -19,6 +20,7 @@ from app.core.base_schema import AuthSchema
 from app.core.database import async_db_session
 from app.core.exceptions import CustomException
 from app.core.logger import logger
+from app.core.permission import Permission
 from app.plugin.module_ai.config import settings
 
 from ._upload_recovery import recover_orphan_uploads as _recover_orphan_uploads
@@ -375,6 +377,11 @@ class KnowledgeDocumentLifecycle:
                 if original_file_path:
                     cleanup_paths.append(original_file_path)
                 file_changes = {**pending_file, "pending_file": None, "file_cleanup_paths": cleanup_paths or None}
+            # MySQL 的分块外键会锁父库；在文档行之前取得同方向的锁。
+            if self.auth.db.get_bind().dialect.name == "mysql":
+                await self.auth.db.scalar(select(KnowledgeBaseModel.id).where(
+                    KnowledgeBaseModel.id == knowledge_base_id,
+                ).with_for_update(read=True))
             await self._update_index_claim(document_id, token, index_cleanup_ids=old_ids or None, index_token=None, index_lease_until=None, **file_changes)
             await KnowledgeChunkCRUD(self.auth).replace_chunks(
                 knowledge_base_id=knowledge_base_id,
@@ -551,17 +558,44 @@ class KnowledgeDocumentLifecycle:
             bm25_index = await anyio.to_thread.run_sync(self._get_bm25_index)
             await bm25_index.delete_chunks(ids)
 
-    async def delete_document(self, ids: list[int], *, knowledge_base_ids: list[int] | None = None) -> None:
+    async def delete_knowledge_base(self, ids: list[int]) -> None:
+        if not ids:
+            raise CustomException(msg="knowledge base ids cannot be empty")
+        base_crud = KnowledgeBaseCRUD(self.auth)
+        bases = await base_crud.get_list(search={"id": ("in", ids)})
+        if {base.id for base in bases} != set(ids):
+            raise CustomException(msg="知识库不存在或无权访问", status_code=403)
+        # 与上传共用写屏障；PostgreSQL 的非键列更新与分块外键的 KEY SHARE 兼容。
+        lock = update(KnowledgeBaseModel).where(
+            KnowledgeBaseModel.id.in_(ids), KnowledgeBaseModel.is_deleted.is_(False),
+        ).values(updated_time=KnowledgeBaseModel.updated_time)
+        lock = await Permission(KnowledgeBaseModel, self.auth).filter_query(lock)
+        locked = await self.auth.db.execute(lock)
+        if locked.rowcount != len(set(ids)):
+            raise CustomException(msg="知识库不存在或无权访问", status_code=403)
+        # 只级联已授权父库中的文档，保留发起人的删除审计归属。
+        cascade_auth = self.auth.model_copy(update={"check_data_scope": False})
+        documents = await KnowledgeDocumentCRUD(cascade_auth).get_list(
+            search={"knowledge_base_id": ("in", ids)}, for_update=True,
+        )
+        await self._mark_documents_deleted(documents, cascade_auth)
+        await base_crud.delete(ids=ids)
+        await self._commit_document_deletion(documents)
+
+    async def delete_document(self, ids: list[int]) -> None:
         if not ids:
             raise CustomException(msg="document ids cannot be empty")
-
-        normalized_ids = list(dict.fromkeys(ids))
-        document_crud = KnowledgeDocumentCRUD(self.auth)
-        documents = await document_crud.get_list(search={"id": ("in", normalized_ids)})
-        accessible_ids = {document.id for document in documents}
-        if accessible_ids != set(normalized_ids):
+        documents = await KnowledgeDocumentCRUD(self.auth).get_list(search={"id": ("in", ids)})
+        if {document.id for document in documents} != set(ids):
             raise CustomException(msg="知识库文档不存在或无权访问", status_code=403)
-        if any(getattr(document, "index_status", None) == "indexing" for document in documents):
+        await self._mark_documents_deleted(documents, self.auth)
+        await self._commit_document_deletion(documents)
+
+    async def _mark_documents_deleted(self, documents: Sequence[KnowledgeDocumentModel], auth: AuthSchema) -> None:
+        if not documents:
+            return
+        normalized_ids = [document.id for document in documents]
+        if any(document.index_status == "indexing" for document in documents):
             raise CustomException(msg="文档正在处理，请完成后再删除", status_code=409)
 
         claimed = await self.auth.db.execute(
@@ -578,15 +612,16 @@ class KnowledgeDocumentLifecycle:
             await self.auth.db.rollback()
             raise CustomException(msg="文档正在处理，请完成后再删除", status_code=409)
 
-        chunks = await KnowledgeChunkCRUD(self.auth).get_list(search={"document_id": ("in", normalized_ids)})
-        chunk_ids = [chunk.id for chunk in chunks]
-        if chunk_ids:
-            await KnowledgeChunkCRUD(self.auth).delete(ids=chunk_ids)
-        await document_crud.delete(ids=normalized_ids)
-        if knowledge_base_ids:
-            await KnowledgeBaseCRUD(self.auth).delete(ids=knowledge_base_ids)
+        chunk_crud = KnowledgeChunkCRUD(auth)
+        chunks = await chunk_crud.get_list(search={"document_id": ("in", normalized_ids)}, for_update=True)
+        if chunks:
+            await chunk_crud.delete(ids=[chunk.id for chunk in chunks])
+        await KnowledgeDocumentCRUD(auth).delete(ids=normalized_ids)
+
+    async def _commit_document_deletion(self, documents: Sequence[KnowledgeDocumentModel]) -> None:
+        document_ids = [document.id for document in documents]
         await self.auth.db.commit()
-        for document_id in normalized_ids:
+        for document_id in document_ids:
             try:
                 await self.cleanup_deleted_document(document_id)
             except Exception:

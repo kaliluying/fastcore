@@ -38,6 +38,10 @@ async def agent_capabilities(auth: AgentAuth):
 
 @AgentRouter.post("/runs/{run_id}/approvals/{approval_id}", summary="批准或拒绝写操作")
 async def decide_agent_approval(run_id: str, approval_id: str, data: AgentApprovalDecisionSchema, auth: AgentAuth):
+    if data.decision == "approve" and auth.db.get_bind().dialect.name in {"mysql", "postgresql"}:
+        # 前置依赖只读；审批必须在等待业务行锁后看到已提交的撤权。
+        await auth.db.rollback()
+        await auth.db.connection(execution_options={"isolation_level": "READ COMMITTED"})
     return SuccessResponse(data=await decide_approval(auth, run_id, approval_id, data.decision))
 
 

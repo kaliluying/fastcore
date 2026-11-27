@@ -86,7 +86,7 @@ async def query_categories(auth: AuthSchema, data: CategoryQueryToolSchema) -> d
     }
 
 
-async def preview_create(auth: AuthSchema, data: CategoryCreateSchema) -> dict:
+async def preview_create(auth: AuthSchema, data: CategoryCreateSchema, *, for_update: bool = False) -> dict:
     return {
         "summary": f"新增分类「{data.name}」",
         "changes": [{"field": field, "before": None, "after": value} for field, value in data.model_dump().items()],
@@ -110,8 +110,8 @@ async def create_category(auth: AuthSchema, data: CategoryCreateSchema) -> dict:
     return {"summary": f"已创建分类「{category.name}」（ID {category.id}）。", "data": category.model_dump(mode="json")}
 
 
-async def preview_update(auth: AuthSchema, data: CategoryUpdateToolSchema) -> dict:
-    before = await CategoryService(auth).detail(data.id)
+async def preview_update(auth: AuthSchema, data: CategoryUpdateToolSchema, *, for_update: bool = False) -> dict:
+    before = await CategoryService(auth).detail(data.id, for_update=for_update)
     changes = [
         {"field": field, "before": getattr(before, field), "after": value}
         for field, value in data.model_dump(exclude={"id"}).items()
@@ -155,10 +155,12 @@ async def update_category(auth: AuthSchema, data: CategoryUpdateToolSchema) -> d
     return {"summary": f"已更新分类「{category.name}」（ID {category.id}）。", "data": category.model_dump(mode="json")}
 
 
-async def preview_delete(auth: AuthSchema, data: CategoryDeleteToolSchema) -> dict:
+async def preview_delete(auth: AuthSchema, data: CategoryDeleteToolSchema, *, for_update: bool = False) -> dict:
     service = CategoryService(auth)
-    # 重复 ID 只算一条，避免预览虚报删除数量。
-    records = [await service.detail(identifier) for identifier in dict.fromkeys(data.ids)]
+    ids = list(dict.fromkeys(data.ids))
+    # 按主键顺序加锁，预览和 revision 仍按原顺序，兼容已生成的审批。
+    by_id = {identifier: await service.detail(identifier, for_update=for_update) for identifier in sorted(ids)}
+    records = [by_id[identifier] for identifier in ids]
     # revision 由 runtime 存入 String(255)：20 条记录的时间戳拼接会超长并被拒绝，
     # 因此用定长摘要表达同一组「ID + 更新时间 + 业务字段」。
     # 只比 updated_time 不够：秒级精度下同一秒内的并发修改不会改变它，

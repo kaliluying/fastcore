@@ -19,6 +19,7 @@ from .model import KnowledgeBaseModel, KnowledgeChunkModel, KnowledgeDocumentMod
 from .query_analyzer import QueryAnalyzer
 
 RetrievalMode = Literal["vector", "bm25", "hybrid"]
+MAX_EXPANDED_VECTOR_CANDIDATES = 256
 
 
 @dataclass(slots=True)
@@ -70,8 +71,9 @@ class KnowledgeRetriever:
 
         limit = self.top_k if top_k is None else top_k
         if self.mode == "vector":
-            results = await self._vector_results(query, ids, limit * self.candidate_multiplier)
-        elif self.mode == "bm25":
+            _, active = await self._vector_candidates(query, ids, limit * self.candidate_multiplier, minimum=limit)
+            return active[:limit]
+        if self.mode == "bm25":
             results = await self._bm25_results(query, ids, limit * self.candidate_multiplier)
         else:
             results = await self._hybrid_results(query, ids, limit)
@@ -104,21 +106,33 @@ class KnowledgeRetriever:
         allowed = set(active_ids)
         return [result for result in results if result.chunk_id in allowed]
 
-    async def _vector_results(
+    async def _vector_candidates(
         self,
         query: str,
         knowledge_base_ids: list[int],
         top_k: int,
-    ) -> list[KnowledgeSearchResult]:
+        *,
+        minimum: int,
+    ) -> tuple[list[KnowledgeSearchResult], list[KnowledgeSearchResult]]:
         embedding_client = await anyio.to_thread.run_sync(self._get_embedding_client)
         embeddings = await embedding_client.embed_texts([query])
         store = await anyio.to_thread.run_sync(self._get_chroma_store)
-        raw = await store.query(
-            query_embedding=embeddings[0],
-            knowledge_base_ids=knowledge_base_ids,
-            top_k=top_k,
-        )
-        return self._build_vector_results(raw)
+        window = top_k
+        # 至多扩大两次，避免重建代际遮挡有效结果时无界扫描。
+        ceiling = min(top_k * 4, MAX_EXPANDED_VECTOR_CANDIDATES)
+        query_args = {"query_embedding": embeddings[0], "knowledge_base_ids": knowledge_base_ids}
+        raw = await store.query(**query_args, top_k=window)
+        while True:
+            candidates = self._build_vector_results(raw)
+            active = await self._filter_persisted_results(candidates, knowledge_base_ids)
+            if len(active) >= minimum or len(candidates) < window or window >= ceiling:
+                return candidates, active
+            window = min(window * 2, ceiling)
+            try:
+                raw = await store.query(**query_args, top_k=window)
+            except Exception:
+                logger.warning("向量补召回失败，保留上一轮候选")
+                return candidates, await self._filter_persisted_results(candidates, knowledge_base_ids)
 
     async def _bm25_results(
         self,
@@ -155,11 +169,11 @@ class KnowledgeRetriever:
     ) -> list[KnowledgeSearchResult]:
         candidate_top_k = top_k * self.candidate_multiplier
         alpha = self._get_dynamic_alpha(query)
-        vector_results: dict[str, Any] = {"ids": [[]], "documents": [[]], "metadatas": [[]], "distances": [[]]}
+        vector_results: list[KnowledgeSearchResult] = []
         bm25_results: list[dict[str, Any]] = []
         searches = []
         if alpha > 0:
-            searches.append(("vector", self._vector_search(query, knowledge_base_ids, candidate_top_k)))
+            searches.append(("vector", self._vector_search(query, knowledge_base_ids, candidate_top_k, minimum=top_k)))
         if alpha < 1:
             searches.append(("bm25", self._bm25_search(query, knowledge_base_ids, candidate_top_k)))
 
@@ -170,7 +184,7 @@ class KnowledgeRetriever:
             else:
                 bm25_results = result
 
-        fused_ids = self._rrf_fusion(vector_results, bm25_results, candidate_top_k, alpha)
+        fused_ids = self._rrf_fusion(vector_results, bm25_results, alpha)
         return self._build_results(fused_ids, vector_results, bm25_results)
 
     def _get_dynamic_alpha(self, query: str) -> float:
@@ -188,21 +202,17 @@ class KnowledgeRetriever:
         query: str,
         knowledge_base_ids: list[int],
         top_k: int,
-    ) -> dict[str, Any]:
+        *,
+        minimum: int,
+    ) -> list[KnowledgeSearchResult]:
         try:
-            embedding_client = await anyio.to_thread.run_sync(self._get_embedding_client)
-            embeddings = await embedding_client.embed_texts([query])
-            store = await anyio.to_thread.run_sync(self._get_chroma_store)
-            raw = await store.query(
-                query_embedding=embeddings[0],
-                knowledge_base_ids=knowledge_base_ids,
-                top_k=top_k,
-            )
-            logger.debug(f"向量检索召回: {len((raw.get('ids') or [[]])[0])} 个结果")
-            return raw
+            # 活跃状态可能在混合检索最终校验前切换，保留原向量排序和全部候选。
+            candidates, _ = await self._vector_candidates(query, knowledge_base_ids, top_k, minimum=minimum)
+            logger.debug(f"向量检索召回: {len(candidates)} 个结果")
+            return candidates
         except Exception:
             logger.warning("向量检索失败，返回空结果")
-            return {"ids": [[]], "documents": [[]], "metadatas": [[]], "distances": [[]]}
+            return []
 
     async def _bm25_search(
         self,
@@ -225,22 +235,21 @@ class KnowledgeRetriever:
 
     @staticmethod
     def _rrf_fusion(
-        vector_results: dict[str, Any],
+        vector_results: list[KnowledgeSearchResult],
         bm25_results: list[dict[str, Any]],
-        top_k: int,
         alpha: float,
     ) -> list[str]:
         scores: dict[str, float] = {}
-        vector_ids = (vector_results.get("ids") or [[]])[0]
-        for rank, chunk_id in enumerate(vector_ids):
+        for rank, result in enumerate(vector_results):
+            chunk_id = result.chunk_id
             scores[chunk_id] = scores.get(chunk_id, 0.0) + alpha / (60 + rank + 1)
         for rank, result in enumerate(bm25_results):
             chunk_id = result["chunk_id"]
             scores[chunk_id] = scores.get(chunk_id, 0.0) + (1.0 - alpha) / (60 + rank + 1)
 
         sorted_chunks = sorted(scores.items(), key=lambda item: item[1], reverse=True)
-        fused_ids = [chunk_id for chunk_id, _ in sorted_chunks[:top_k]]
-        logger.debug(f"RRF融合: 向量={len(vector_ids)} BM25={len(bm25_results)} 去重后={len(scores)} 最终={len(fused_ids)} alpha={alpha:.2f}")
+        fused_ids = [chunk_id for chunk_id, _ in sorted_chunks]
+        logger.debug(f"RRF融合: 向量={len(vector_results)} BM25={len(bm25_results)} 去重后={len(fused_ids)} alpha={alpha:.2f}")
         return fused_ids
 
     @classmethod
@@ -265,22 +274,10 @@ class KnowledgeRetriever:
     def _build_results(
         cls,
         fused_chunk_ids: list[str],
-        vector_results: dict[str, Any],
+        vector_results: list[KnowledgeSearchResult],
         bm25_results: list[dict[str, Any]],
     ) -> list[KnowledgeSearchResult]:
-        vector_map: dict[str, tuple[str, dict[str, Any], float | None]] = {}
-        vector_ids = (vector_results.get("ids") or [[]])[0]
-        vector_docs = (vector_results.get("documents") or [[]])[0]
-        vector_metas = (vector_results.get("metadatas") or [[]])[0]
-        vector_distances = (vector_results.get("distances") or [[]])[0]
-
-        for index, chunk_id in enumerate(vector_ids):
-            content = vector_docs[index] if index < len(vector_docs) else ""
-            metadata = dict(vector_metas[index]) if index < len(vector_metas) and vector_metas[index] else {}
-            distance = vector_distances[index] if index < len(vector_distances) else None
-            if distance is not None:
-                metadata["vector_distance"] = distance
-            vector_map[str(chunk_id)] = (content, metadata, distance)
+        vector_map = {result.chunk_id: result for result in vector_results}
 
         bm25_map: dict[str, tuple[str, dict[str, Any], float | None]] = {}
         for result in bm25_results:
@@ -300,16 +297,17 @@ class KnowledgeRetriever:
             vector = vector_map.get(chunk_id)
             bm25 = bm25_map.get(chunk_id)
             if vector:
-                content, metadata, distance = vector
-                metadata = dict(metadata)
+                metadata = dict(vector.metadata)
+                if vector.distance is not None:
+                    metadata["vector_distance"] = vector.distance
                 if bm25:
                     metadata["bm25_score"] = bm25[2]
                 documents.append(
                     KnowledgeSearchResult(
                         chunk_id=chunk_id,
-                        content=content,
+                        content=vector.content,
                         metadata=metadata,
-                        distance=distance,
+                        distance=vector.distance,
                         score=bm25[2] if bm25 else None,
                     )
                 )

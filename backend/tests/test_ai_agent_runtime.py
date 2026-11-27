@@ -11,10 +11,18 @@ import pytest
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolMessage, messages_from_dict, messages_to_dict
 from pydantic import BaseModel
 from sqlalchemy import select, update
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.dialects import postgresql
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+from sqlalchemy.sql import Select
 
+from app.api.v1.module_demo.category.ai_tools import query_categories, update_category
+from app.api.v1.module_demo.category.model import CategoryModel
+from app.api.v1.module_platform.menu.model import MenuModel
+from app.api.v1.module_system.role.model import RoleModel
 from app.api.v1.module_system.user.model import UserModel
-from app.core.ai_tools import AIToolSpec
+from app.core.ai_tools import AIToolSpec, tool_spec
+from app.core.base_model import MappedBase
+from app.core.base_schema import AuthSchema
 from app.core.exceptions import CustomException
 from app.core.security import credential_fingerprint
 from app.plugin.module_ai.agent import runtime
@@ -22,7 +30,11 @@ from app.plugin.module_ai.agent.model import AgentApprovalModel as Approval
 from app.plugin.module_ai.agent.model import AgentEventModel as Event
 from app.plugin.module_ai.agent.model import AgentRunModel as Run
 from app.plugin.module_ai.agent.service import cancel_run, get_run, list_runs, snapshot
+from app.plugin.module_ai.chat import public as chat_public
+from app.plugin.module_ai.chat import usage
 from app.plugin.module_ai.chat.public import RuntimeLogQuerySchema
+from app.plugin.module_ai.chat.rag import LangChainChatModel
+from app.plugin.module_ai.chat.usage_model import AiUsageRecordModel
 
 LIVE_AUTH = runtime.live_auth
 PERMISSIONS = {"module_ai:chat:ws": 1}
@@ -76,8 +88,8 @@ async def runs(monkeypatch, tmp_path, read_spec):
     monkeypatch.setattr(runtime, "async_db_session", sessions)
 
     @asynccontextmanager
-    async def live(run, redis):
-        yield SimpleNamespace(user=SimpleNamespace(id=run.user_id), session_id=run.session_id,
+    async def live(run, redis, *, transaction=None):
+        yield SimpleNamespace(user=SimpleNamespace(id=run.user_id), session_id=run.session_id, db=transaction,
                               permission_map=PERMISSIONS)
 
     monkeypatch.setattr(runtime, "live_auth", live)
@@ -586,7 +598,7 @@ async def test_background_auth_checks_original_session_and_current_credentials(r
             "credential_fingerprint": credential_fingerprint(1, "old-hash" if scenario == "changed-password" else "current-hash")}
     redis = SimpleNamespace(get=AsyncMock(return_value=None if scenario == "logout" else json.dumps(info)))
     monkeypatch.setattr(runtime, "_check_token_online", AsyncMock())
-    monkeypatch.setattr(runtime, "_load_authenticated_user", AsyncMock(return_value=user))
+    monkeypatch.setattr(runtime, "_load_user_from_db", AsyncMock(return_value=user))
     monkeypatch.setattr(runtime, "_build_permission_map", lambda _: {})
     monkeypatch.setattr(runtime, "authorize_sources", AsyncMock())
     if scenario == "valid":
@@ -598,6 +610,103 @@ async def test_background_auth_checks_original_session_and_current_credentials(r
             async with LIVE_AUTH(run, redis):
                 pytest.fail("invalid identity must not reach the model or tools")
         assert error.value.status_code in {401, 403}
+
+
+async def test_read_tool_checkpoint_authorizes_on_its_locked_connection(runs, monkeypatch):
+    await enqueue(runs)
+    claimed = await runtime.claim_run()
+    user = UserModel(id=1, username="fixture", name="fixture", password="current-hash",
+                     is_superuser=True, status=0, is_deleted=False)
+    redis = SimpleNamespace(get=AsyncMock(return_value=json.dumps({
+        "user_id": 1, "credential_fingerprint": credential_fingerprint(1, "current-hash"),
+    })))
+    monkeypatch.setattr(runtime, "live_auth", LIVE_AUTH)
+    monkeypatch.setattr(runtime, "_check_token_online", AsyncMock())
+    monkeypatch.setattr(runtime, "_build_permission_map", lambda _: {})
+    legacy_loader = AsyncMock(side_effect=AssertionError("locked authorization must not open a second connection"))
+    monkeypatch.setattr(chat_public, "_check_token_online", AsyncMock())
+    monkeypatch.setattr(chat_public, "_load_authenticated_user", legacy_loader)
+    async with runs() as db:
+        load = AsyncMock(return_value=user)
+        monkeypatch.setattr(runtime, "_load_user_from_db", load)
+        async with LIVE_AUTH(claimed, redis) as auth:
+            assert auth.user.is_superuser and not auth.db.in_transaction()
+        for kind in ("tool_started", "tool_completed"):
+            claimed, auth = await runtime._record(db, claimed, kind, "fixture", redis=redis,
+                                                  data={"name": "query_runtime_logs"})
+            load.assert_awaited_with(db, user_id=1, populate_existing=True)
+            assert auth.db is db
+            assert not db.in_transaction()  # The handler runs after the admission transaction commits.
+        user.is_superuser = False
+        monkeypatch.setattr(runtime, "_build_permission_map", lambda _: PERMISSIONS)
+        with pytest.raises(CustomException, match="仅超级管理员"):
+            await runtime._record(db, claimed, "tool_completed", "fixture", redis=redis,
+                                  data={"name": "query_runtime_logs"})
+    legacy_loader.assert_not_awaited()
+
+
+@pytest.mark.parametrize("revoke_at", ["model", "read", "start_lock", "publish_lock", "cancel_before_admission"])
+async def test_read_tool_requires_its_own_live_permission(runs, monkeypatch, read_spec, revoke_at):
+    spec = replace(read_spec, permission="module_demo:category:query")
+    permissions = {**PERMISSIONS, spec.permission: 2}
+
+    @asynccontextmanager
+    async def live(run, redis, *, transaction=None):
+        if transaction is not None:
+            assert transaction.in_transaction()
+        yield SimpleNamespace(user=SimpleNamespace(id=run.user_id), permission_map=permissions.copy(), db=transaction)
+
+    monkeypatch.setattr(runtime, "live_auth", live)
+    monkeypatch.setattr(runtime, "available_tools", lambda run, auth: (
+        {spec.name: spec} if spec.permission in auth.permission_map else {}
+    ))
+
+    async def model_call(*args, **kwargs):
+        if revoke_at == "model":
+            permissions.pop(spec.permission)
+        return tool()
+
+    async def read_tool(*args):
+        if revoke_at == "read":
+            permissions.pop(spec.permission)
+        return read_spec.handler.return_value
+
+    record = runtime._record
+    scalar = AsyncSession.scalar
+
+    async def lock_then_revoke(db, *args, **kwargs):
+        result = await scalar(db, *args, **kwargs)
+        if isinstance(result, Run):
+            permissions.pop(spec.permission, None)
+        return result
+
+    async def record_event(db, run, kind, message, **kwargs):
+        if revoke_at == "cancel_before_admission" and kind == "tool_started":
+            async with runs.begin() as cancel_db:
+                await cancel_run(SimpleNamespace(db=cancel_db, user=SimpleNamespace(id=run.user_id)), run.run_id)
+        if (revoke_at, kind) in {("start_lock", "tool_started"), ("publish_lock", "tool_completed")}:
+            with monkeypatch.context() as patch:
+                patch.setattr(AsyncSession, "scalar", lock_then_revoke)
+                return await record(db, run, kind, message, **kwargs)
+        return await record(db, run, kind, message, **kwargs)
+
+    monkeypatch.setattr(runtime, "_record", record_event)
+    spec.handler.side_effect = read_tool
+    model = set_model(monkeypatch, [])
+    model.request_tools.side_effect = model_call
+    identifier = await enqueue(runs)
+    await runtime.process_run(await runtime.claim_run(), None)
+    assert spec.handler.await_count == int(revoke_at in {"read", "publish_lock"})
+    assert model.request_tools.await_count == 1
+    saved = await read(runs, identifier)
+    assert not saved.citations
+    if revoke_at == "cancel_before_admission":
+        assert saved.status == "cancelled"
+    else:
+        assert saved.status == "failed" and "工具" in saved.error and "权限" in saved.error
+    async with runs() as db:
+        assert await db.scalar(select(Event).where(Event.type == "tool_completed")) is None
+        assert bool(await db.scalar(select(Event).where(Event.type == "tool_started"))) == bool(spec.handler.await_count)
 
 
 def write_model(monkeypatch, spec):
@@ -741,10 +850,286 @@ async def test_approved_write_executes_once_and_is_idempotent(runs, monkeypatch)
     second = await decide(runs, identifier, approval.approval_id, "approve")
     assert first["status"] == second["status"] == "executed"
     assert spec.handler.await_count == 1
+    preview_auth, data = spec.preview.await_args.args
+    assert spec.preview.await_args.kwargs == {"for_update": True}
+    assert preview_auth is spec.handler.await_args.args[0]
+    assert data is spec.handler.await_args.args[1]
     resumed = await read(runs, identifier)
     assert resumed.status == "pending" and resumed.tool_calls == 1
     saved = messages_from_dict(resumed.messages)
     assert next(item for item in saved if isinstance(item, ToolMessage)).tool_call_id == "write-1"
+
+
+@pytest.mark.parametrize("revoke_at", [
+    "checkpoint", "recovery", "stream", "model", "report", "read_plan", "read_result",
+    "write_plan_recovery", "preview_return", "approval", "approval_handler", "stream_reserve", "invoke_reserve",
+])
+async def test_completed_category_query_is_not_reused_after_revocation(tmp_path, monkeypatch, revoke_at):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'read-evidence.db'}", pool_size=1,
+                                 max_overflow=0, pool_timeout=0.2)
+    try:
+        async with engine.begin() as connection:
+            await connection.run_sync(MappedBase.metadata.create_all)
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        spec = tool_spec(query_categories)
+        write = tool_spec(update_category) if revoke_at == "approval_handler" else write_tool()
+        followup_read = replace(read_tool(), name="followup_read")
+        async with sessions.begin() as db:
+            menus = [MenuModel(name=code, type=3, permission=code) for code in (*PERMISSIONS, write.permission, spec.permission)]
+            category = CategoryModel(name="仅分类查询可见", created_id=1)
+            db.add_all([
+                UserModel(id=1, username="fixture", name="fixture", password="hash", is_superuser=False,
+                          roles=[RoleModel(name="fixture", code="fixture", menus=menus)]),
+                category,
+            ])
+            await db.flush()
+            permission_id, category_id = menus[-1].id, category.id
+        identifier = await enqueue(sessions)
+        async with sessions.begin() as db:
+            (await db.get(Run, identifier)).use_runtime_logs = False
+        redis = SimpleNamespace(exists=AsyncMock(return_value=1), get=AsyncMock(return_value=json.dumps({
+            "user_id": 1, "credential_fingerprint": credential_fingerprint(1, "hash"),
+        })))
+        sensitive_summary = "不应发布的已撤权证据"
+        if revoke_at == "approval_handler":
+            handler = write.handler
+
+            async def update_then_revoke(auth, data):
+                await handler(auth, data)
+                # SQLite 不能在业务写已 flush 后并发执行另一笔写入；在此处注入授权变化。
+                await auth.db.execute(update(MenuModel).where(MenuModel.id == permission_id).values(status=1))
+                return {"summary": sensitive_summary}
+
+            write = replace(write, handler=AsyncMock(side_effect=update_then_revoke))
+        monkeypatch.setattr(runtime, "async_db_session", sessions)
+        monkeypatch.setattr("app.plugin.module_ai.agent.tools.get_ai_tools", lambda: {
+            item.name: item for item in (spec, write, followup_read)
+        })
+        record = runtime.record
+
+        async def revoke():
+            async with sessions.begin() as db:
+                await db.execute(update(MenuModel).where(MenuModel.id == permission_id).values(status=1))
+
+        async def after_checkpoint(run, kind, message, **kwargs):
+            current = await record(run, kind, message, **kwargs)
+            if kind == "tool_completed" and revoke_at in {"checkpoint", "recovery"}:
+                await revoke()
+                if revoke_at == "recovery":
+                    raise asyncio.CancelledError()
+            if kind == "analysis" and revoke_at == "report":
+                await revoke()
+            if kind == "planning" and kwargs.get("evidence_tools") and revoke_at in {"read_plan", "write_plan_recovery"}:
+                await revoke()
+                if revoke_at == "write_plan_recovery":
+                    raise asyncio.CancelledError()
+            return current
+
+        async def read_then_revoke(*_):
+            await revoke()
+            return followup_read.handler.return_value
+
+        async def preview_then_revoke(*_, **__):
+            await revoke()
+            return write.preview.return_value
+
+        async def request_tools(messages, _definitions):
+            if not any(isinstance(item, ToolMessage) for item in messages):
+                return tool("category-1", spec.name)
+            assert "共 1 条" in messages[-1].content
+            if revoke_at == "model":
+                await revoke()
+            if revoke_at in {"read_plan", "read_result"}:
+                return tool("followup-1", followup_read.name)
+            if revoke_at == "approval_handler":
+                return tool("write-1", write.name, {"id": category_id, "name": "批准后的名称"})
+            if revoke_at in {"write_plan_recovery", "preview_return", "approval"}:
+                return tool("write-1", write.name, {"name": "从查询证据推断的名称"})
+            return AIMessage(content="衍生报告：分类查询共一条。")
+
+        async def stream_tools(messages, _definitions):
+            if not any(isinstance(item, ToolMessage) for item in messages):
+                yield AIMessageChunk(content="", tool_call_chunks=[{
+                    "id": "category-1", "name": spec.name, "args": "{}", "index": 0,
+                }])
+                return
+            await revoke()
+            yield AIMessageChunk(content="衍生摘要：分类查询共一条。\n")
+
+        monkeypatch.setattr(runtime, "record", after_checkpoint)
+        model = SimpleNamespace(request_tools=AsyncMock(side_effect=request_tools))
+        if revoke_at == "read_result":
+            followup_read.handler.side_effect = read_then_revoke
+        if revoke_at == "preview_return":
+            write.preview.side_effect = preview_then_revoke
+        if revoke_at == "stream":
+            model.stream_tools = stream_tools
+        if revoke_at.endswith("_reserve"):
+            monkeypatch.setattr(usage, "async_db_session", sessions)
+            reserve = usage.reserve_call
+
+            async def reserve_then_revoke(*args):
+                record_id = await reserve(*args)
+                if record_id == 2:
+                    await revoke()
+                return record_id
+
+            monkeypatch.setattr(usage, "reserve_call", reserve_then_revoke)
+            sdk_calls = []
+
+            async def astream(messages):
+                sdk_calls.append(list(messages))
+                yield AIMessageChunk(content="", tool_call_chunks=[{
+                    "id": "category-1", "name": spec.name, "args": "{}", "index": 0,
+                }])
+
+            async def ainvoke(messages):
+                sdk_calls.append(list(messages))
+                return await request_tools(messages, [])
+
+            adapter = object.__new__(LangChainChatModel)
+            adapter.config = SimpleNamespace(protocol="openai", model="fixture")
+            adapter.llm = SimpleNamespace(bind_tools=lambda _: SimpleNamespace(astream=astream, ainvoke=ainvoke))
+            model = adapter if revoke_at == "stream_reserve" else SimpleNamespace(request_tools=adapter.request_tools)
+        monkeypatch.setattr(runtime, "prepare_tool_model", AsyncMock(return_value=model))
+        claimed = await runtime.claim_run()
+        if revoke_at in {"recovery", "write_plan_recovery"}:
+            with pytest.raises(asyncio.CancelledError):
+                await runtime.process_run(claimed, redis)
+            claimed = await runtime.claim_run()
+        await runtime.process_run(claimed, redis)
+
+        if revoke_at == "approval_handler":
+            assert (await read(sessions, identifier)).status == "awaiting_approval"
+            for _ in range(2):
+                async with sessions.begin() as db:
+                    approval_id = await db.scalar(select(Approval.approval_id))
+                    auth = AuthSchema(user=SimpleNamespace(id=1), db=db, redis=redis)
+                    assert (await runtime.decide_approval(auth, identifier, approval_id, "approve"))["status"] == "executed"
+            write.handler.assert_awaited_once()
+            async with sessions() as db:
+                assert (await db.get(CategoryModel, category_id)).name == "批准后的名称"
+                assert (await db.get(Approval, approval_id)).status == "executed"
+                events = (await db.scalars(select(Event).where(Event.run_id == identifier))).all()
+                assert sum(event.type == "approval_approved" for event in events) == 1
+                receipts = [event.message for event in events if event.type == "approval_executed"]
+                assert receipts == ["已执行批准的写操作"]
+                assert all(sensitive_summary not in event.message + json.dumps(event.data, ensure_ascii=False) for event in events)
+                saved = await db.get(Run, identifier)
+                assert sensitive_summary not in json.dumps(saved.messages, ensure_ascii=False)
+                receipt = next(item for item in messages_from_dict(saved.messages)
+                               if isinstance(item, ToolMessage) and item.tool_call_id == "write-1")
+                assert json.loads(receipt.content)["summary"] == receipts[0]
+            await runtime.process_run(await runtime.claim_run(), redis)
+            saved = await read(sessions, identifier)
+            assert saved.status == "failed" and saved.result is None and "证据的工具权限已失效" in saved.error
+            assert model.request_tools.await_count == 2
+            return
+
+        if revoke_at == "approval":
+            assert (await read(sessions, identifier)).status == "awaiting_approval"
+            await revoke()
+            async with sessions() as db:
+                approval_id = await db.scalar(select(Approval.approval_id))
+                auth = AuthSchema(user=SimpleNamespace(id=1), db=db, redis=redis)
+                with pytest.raises(CustomException, match="证据的工具权限已失效"):
+                    await runtime.decide_approval(auth, identifier, approval_id, "approve")
+                await db.rollback()
+                assert (await db.get(Approval, approval_id)).status == "pending"
+                assert (await runtime.decide_approval(auth, identifier, approval_id, "reject"))["status"] == "rejected"
+                await db.commit()
+            write.handler.assert_not_awaited()
+            write.preview.assert_awaited_once()  # No locked preview after revocation.
+            return
+
+        saved = await read(sessions, identifier)
+        assert saved.status == "failed" and "权限已失效" in saved.error
+        assert saved.result is None
+        if revoke_at in {"checkpoint", "recovery", "model", "report"}:
+            assert model.request_tools.await_count == (2 if revoke_at in {"model", "report"} else 1)
+        if revoke_at.endswith("_reserve"):
+            assert len(sdk_calls) == 1  # Only the first call, without the saved tool evidence.
+            assert not any(isinstance(message, ToolMessage) for message in sdk_calls[0])
+            async with sessions() as db:
+                assert (await db.scalars(select(AiUsageRecordModel.status).order_by(AiUsageRecordModel.id))).all() == ["succeeded", "failed"]
+        assert followup_read.handler.await_count == int(revoke_at == "read_result")
+        assert write.preview.await_count == int(revoke_at == "preview_return")
+        async with sessions() as db:
+            events = (await db.scalars(select(Event).where(Event.run_id == identifier))).all()
+            assert sum(event.type == "tool_started" for event in events) == (2 if revoke_at == "read_result" else 1)
+            assert sum(event.type == "tool_completed" for event in events) == 1
+            assert sum(event.type == "analysis" for event in events) == int(revoke_at == "report")
+            assert not any(event.type in {"approval_required", "succeeded"} for event in events)
+            assert await db.scalar(select(Approval.approval_id)) is None
+    finally:
+        await engine.dispose()
+
+
+@pytest.mark.parametrize("revoke", [False, True], ids=["approved", "revoked-after-lock"])
+async def test_category_approval_locks_preview_and_reloads_permission(tmp_path, monkeypatch, revoke):
+    url = f"sqlite+aiosqlite:///{tmp_path / 'approval.db'}"
+    engine = create_async_engine(url, pool_size=1, max_overflow=0, pool_timeout=0.2)
+    competing = create_async_engine(url)
+    try:
+        async with engine.begin() as connection:
+            await connection.run_sync(MappedBase.metadata.create_all)
+        sessions = async_sessionmaker(engine, expire_on_commit=False)
+        spec = tool_spec(update_category)
+        async with sessions.begin() as db:
+            menus = [MenuModel(name=code, type=3, permission=code) for code in (*PERMISSIONS, spec.permission)]
+            user = UserModel(id=1, username="fixture", name="fixture", password="hash", is_superuser=False,
+                             roles=[RoleModel(name="fixture", code="fixture", menus=menus)])
+            category = CategoryModel(name="旧名称", created_id=1)
+            db.add_all([user, category])
+            await db.flush()
+            category_id, permission_id = category.id, menus[-1].id
+
+        redis = SimpleNamespace(exists=AsyncMock(return_value=1), get=AsyncMock(return_value=json.dumps({
+            "user_id": 1, "credential_fingerprint": credential_fingerprint(1, "hash"),
+        })))
+        monkeypatch.setattr(runtime, "async_db_session", sessions)
+        agent_tools = {spec.name: spec}
+        monkeypatch.setattr("app.plugin.module_ai.agent.tools.get_ai_tools", lambda: agent_tools)
+        identifier = await enqueue(sessions)
+        async with sessions.begin() as db:
+            run = await db.get(Run, identifier)
+            run.use_runtime_logs = False
+        claimed = await runtime.claim_run()
+        await runtime.propose_approval(claimed, redis, spec, {
+            "id": "update-1", "name": spec.name, "args": {"id": category_id, "name": "批准后的名称"},
+        })
+
+        execute = AsyncSession.execute
+        preview_locks = []
+
+        async def execute_with_revocation(db, statement, *args, **kwargs):
+            result = await execute(db, statement, *args, **kwargs)
+            if isinstance(statement, Select) and statement.column_descriptions[0].get("entity") is CategoryModel:
+                preview_locks.append(str(statement.compile(dialect=postgresql.dialect())))
+                if revoke and len(preview_locks) == 1:
+                    # SQLite does not actually lock the business row; inject the grant change where the lock wait ends.
+                    async with competing.begin() as connection:
+                        await connection.execute(update(MenuModel).where(MenuModel.id == permission_id).values(status=1))
+            return result
+
+        monkeypatch.setattr(AsyncSession, "execute", execute_with_revocation)
+        async with sessions() as db:
+            approval_id = await db.scalar(select(Approval.approval_id))
+            auth = AuthSchema(user=SimpleNamespace(id=1), db=db, redis=redis)
+            if revoke:
+                with pytest.raises(CustomException, match="权限已失效"):
+                    await runtime.decide_approval(auth, identifier, approval_id, "approve")
+                await db.rollback()
+            else:
+                assert (await runtime.decide_approval(auth, identifier, approval_id, "approve"))["status"] == "executed"
+                await db.commit()
+        assert preview_locks and preview_locks[0].endswith("FOR UPDATE")
+        async with sessions() as db:
+            assert (await db.get(CategoryModel, category_id)).name == ("旧名称" if revoke else "批准后的名称")
+            assert (await db.get(Approval, approval_id)).status == ("pending" if revoke else "executed")
+    finally:
+        await competing.dispose()
+        await engine.dispose()
 
 
 async def test_approval_resume_does_not_consume_the_recovery_budget(runs, monkeypatch):

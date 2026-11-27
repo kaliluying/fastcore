@@ -10,7 +10,7 @@ import re
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass
 from functools import lru_cache
-from typing import Any
+from typing import Any, Protocol
 
 from pydantic import BaseModel
 
@@ -18,6 +18,12 @@ from app.core.base_schema import AuthSchema
 from app.core.modules import ModuleSpec, get_modules, resolve_entrypoint
 
 NAME_PATTERN = re.compile(r"^[a-z][a-z0-9_]{2,63}$")
+
+
+class WritePreview(Protocol):
+    """批准时在当前事务锁定所有 revision 依赖的行，且不修改数据。"""
+
+    def __call__(self, auth: AuthSchema, data: Any, *, for_update: bool) -> Awaitable[dict]: ...
 
 
 @dataclass(frozen=True)
@@ -31,7 +37,7 @@ class AIToolSpec:
     handler: Callable[[AuthSchema, Any], Awaitable[dict]]
     write: bool = False
     title: str = ""
-    preview: Callable[[AuthSchema, Any], Awaitable[dict]] | None = None
+    preview: WritePreview | None = None
 
 
 def ai_tool(
@@ -42,7 +48,7 @@ def ai_tool(
     args_model: type[BaseModel],
     write: bool = False,
     title: str = "",
-    preview: Callable[[AuthSchema, Any], Awaitable[dict]] | None = None,
+    preview: WritePreview | None = None,
 ):
     """声明工具入口；返回原函数，模块通过 ``TOOLS`` 元组显式导出。"""
     if not NAME_PATTERN.match(name):

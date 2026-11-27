@@ -15,11 +15,11 @@ class CategoryService:
         self.auth = auth
         self.crud = CRUDBase[CategoryModel, CategoryCreateSchema, CategoryUpdateSchema](model=CategoryModel, auth=auth)
 
-    async def detail(self, id: int) -> CategoryOutSchema:
-        return CategoryOutSchema.model_validate(await self._get(id))
+    async def detail(self, id: int, *, for_update: bool = False) -> CategoryOutSchema:
+        return CategoryOutSchema.model_validate(await self._get(id, for_update=for_update))
 
-    async def _get(self, id: int) -> CategoryModel:
-        category = await self.crud.get(id=id)
+    async def _get(self, id: int, *, for_update: bool) -> CategoryModel:
+        category = await self.crud.get(id=id, for_update=for_update)
         if category is None:
             raise CustomException(msg="分类不存在或无权访问", status_code=404)
         return category
@@ -44,7 +44,7 @@ class CategoryService:
         return await self._save(category, data)
 
     async def update(self, id: int, data: CategoryUpdateSchema) -> CategoryOutSchema:
-        return await self._save(await self._get(id), data)
+        return await self._save(await self._get(id, for_update=True), data)
 
     async def _save(self, category: CategoryModel, data: CategoryCreateSchema) -> CategoryOutSchema:
         # 数据库唯一约束处理并发冲突；提交或失败回滚由请求级 db_getter 负责。
@@ -61,7 +61,7 @@ class CategoryService:
 
     async def delete(self, ids: list[int]) -> None:
         requested_ids = set(ids)
-        categories = await self.crud.get_list(search={"id": ("in", list(requested_ids))})
+        categories = await self.crud.get_list(search={"id": ("in", list(requested_ids))}, for_update=True)
         if len(categories) != len(requested_ids):
             raise CustomException(msg="分类不存在或无权访问，未删除任何记录", status_code=404)
         await self.crud.delete(ids=list(requested_ids))

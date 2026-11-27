@@ -1,10 +1,9 @@
 from __future__ import annotations
 
-from datetime import datetime
 from pathlib import Path
 from typing import Any
 
-from sqlalchemy import func, select, update
+from sqlalchemy import func, select
 
 from app.core.base_schema import AuthSchema
 from app.core.exceptions import CustomException
@@ -110,19 +109,9 @@ class KnowledgeService:
         return KnowledgeBaseOutSchema.model_validate(obj)
 
     async def delete_knowledge_base(self, ids: list[int]) -> None:
-        if not ids:
-            raise CustomException(msg="knowledge base ids cannot be empty")
-        bases = await KnowledgeBaseCRUD(self.auth).get_list(search={"id": ("in", ids)})
-        if {base.id for base in bases} != set(ids):
-            raise CustomException(msg="知识库不存在或无权访问", status_code=403)
-        await self.auth.db.execute(update(KnowledgeBaseModel).where(KnowledgeBaseModel.id.in_(ids)).values(updated_time=datetime.now()))
-        docs = await KnowledgeDocumentCRUD(self.auth).get_list(search={"knowledge_base_id": ("in", ids)})
-        doc_ids = [doc.id for doc in docs]
-        if doc_ids:
-            await KnowledgeDocumentLifecycle(self.auth, store=self.store, embedding_client=self.embedding_client, bm25_index=self.bm25_index).delete_document(doc_ids, knowledge_base_ids=ids)
-        else:
-            await KnowledgeBaseCRUD(self.auth).delete(ids=ids)
-            await self.auth.db.commit()
+        await KnowledgeDocumentLifecycle(
+            self.auth, store=self.store, embedding_client=self.embedding_client, bm25_index=self.bm25_index,
+        ).delete_knowledge_base(ids)
 
     async def page_documents(
         self,

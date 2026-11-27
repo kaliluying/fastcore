@@ -175,27 +175,22 @@ class ChatSessionCRUD:
             logger.error(f"追加聊天历史失败: {e}")
             return False
 
-    async def delete_crud(self, session_ids: list[str]) -> bool:
-        try:
-            # 删除源会话前，先使删除操作与工作进程的最终事务串行执行。
-            await self.db.execute(delete(MemoryExtractionJobModel).where(
-                MemoryExtractionJobModel.session_id.in_(session_ids),
-                MemoryExtractionJobModel.user_id == self.user_id,
-            ))
-            result = await self.db.execute(
-                select(ChatSessionModel).where(
-                    ChatSessionModel.session_id.in_(session_ids),
-                    ChatSessionModel.user_id == self.user_id,
-                    ChatSessionModel.is_deleted == False,  # noqa: E712
-                )
+    async def delete_crud(self, session_ids: list[str]) -> None:
+        # 删除源会话前，先使删除操作与工作进程的最终事务串行执行。
+        await self.db.execute(delete(MemoryExtractionJobModel).where(
+            MemoryExtractionJobModel.session_id.in_(session_ids),
+            MemoryExtractionJobModel.user_id == self.user_id,
+        ))
+        result = await self.db.execute(
+            select(ChatSessionModel).where(
+                ChatSessionModel.session_id.in_(session_ids),
+                ChatSessionModel.user_id == self.user_id,
+                ChatSessionModel.is_deleted == False,  # noqa: E712
             )
-            for obj in result.scalars().all():
-                obj.is_deleted = True
-            await self.db.flush()
-            return True
-        except Exception as e:
-            logger.error(f"删除聊天会话失败: {e}")
-            return False
+        )
+        for obj in result.scalars().all():
+            obj.is_deleted = True
+        await self.db.flush()
 
     async def _get_model(self, session_id: str) -> ChatSessionModel | None:
         result = await self.db.execute(

@@ -20,9 +20,14 @@ from .tools import permitted_tools
 TERMINAL = frozenset({"succeeded", "failed", "cancelled"})
 
 
-async def authorize_sources(auth: AuthSchema, run) -> None:
+async def authorize_sources(auth: AuthSchema, run, *, session_revalidated: bool = False) -> None:
     if run.use_runtime_logs:
-        await authorize_runtime_log_access(auth)
+        if session_revalidated:
+            # 运行器刚在当前事务重载用户并验证会话；这里不能开启新连接或回滚事务。
+            if auth.user.is_superuser is not True or auth.user.status != 0 or auth.user.is_deleted:
+                raise CustomException(msg="仅超级管理员可分析运行日志", status_code=403)
+        else:
+            await authorize_runtime_log_access(auth)
     await accessible_knowledge_base_ids(auth.model_copy(update={"check_data_scope": True}), run.knowledge_base_ids)
 
 

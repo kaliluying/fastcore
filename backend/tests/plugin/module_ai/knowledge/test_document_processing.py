@@ -6,7 +6,8 @@ from unittest.mock import AsyncMock
 
 import pytest
 from fastapi import BackgroundTasks, UploadFile
-from sqlalchemy import delete, select, update
+from sqlalchemy import delete, select, text, update
+from sqlalchemy.exc import OperationalError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.core.base_model import MappedBase
@@ -104,6 +105,40 @@ async def processing(monkeypatch, tmp_path):
             keywords=keywords,
         )
     await engine.dispose()
+
+
+async def test_knowledge_base_deletion_blocks_upload_after_child_enumeration(processing, monkeypatch):
+    empty = KnowledgeBaseModel(name="empty before deletion")
+    processing.db.add(empty)
+    await processing.db.commit()
+    base_id = empty.id
+    enumerated, finish = asyncio.Event(), asyncio.Event()
+    get_list = service_module.KnowledgeDocumentCRUD.get_list
+
+    async def pause_after_enumeration(crud, *args, **kwargs):
+        documents = await get_list(crud, *args, **kwargs)
+        enumerated.set()
+        await finish.wait()
+        return documents
+
+    monkeypatch.setattr(service_module.KnowledgeDocumentCRUD, "get_list", pause_after_enumeration)
+    deletion = asyncio.create_task(processing.lifecycle.delete_knowledge_base([base_id]))
+    try:
+        await asyncio.wait_for(enumerated.wait(), timeout=5)
+        async with processing.sessions() as competing:
+            await competing.execute(text("PRAGMA busy_timeout = 0"))
+            uploader = KnowledgeDocumentLifecycle(AuthSchema(db=competing))
+            with pytest.raises(OperationalError, match="database is locked"):
+                await uploader.upload_document(
+                    knowledge_base_id=base_id, file=UploadFile(io.BytesIO(b"racing upload"), filename="racing.txt"),
+                    background_tasks=BackgroundTasks(),
+                )
+    finally:
+        finish.set()
+        await deletion
+    async with processing.sessions() as db:
+        assert (await db.get(KnowledgeBaseModel, base_id)).is_deleted
+        assert await db.scalar(select(KnowledgeDocumentModel.id).where(KnowledgeDocumentModel.knowledge_base_id == base_id)) is None
 
 
 async def document_snapshot(processing, document_id=None):
@@ -338,8 +373,24 @@ async def test_mode_switches_clean_real_indexes_and_delete_inactive_stores(proce
     if deletion == "document":
         await processing.lifecycle.delete_document([processing.document_id])
     else:
-        await processing.service.delete_knowledge_base([processing.base_id])
+        await processing.db.execute(update(KnowledgeBaseModel).values(created_id=1))
+        await processing.db.execute(update(KnowledgeDocumentModel).values(created_id=2))
+        await processing.db.execute(update(KnowledgeChunkModel).values(created_id=2))
+        await processing.db.commit()
+        auth = AuthSchema(db=processing.db, user=SimpleNamespace(id=1, is_superuser=False, roles=[
+            SimpleNamespace(status=0, data_scope=1),
+        ]))
+        with pytest.raises(CustomException) as error:
+            await KnowledgeDocumentLifecycle(auth).delete_document([processing.document_id])
+        assert error.value.status_code == 403
+        await KnowledgeService(auth).delete_knowledge_base([processing.base_id])
+        base = await processing.db.get(KnowledgeBaseModel, processing.base_id, populate_existing=True)
+        document = await processing.db.get(KnowledgeDocumentModel, processing.document_id, populate_existing=True)
+        assert base.is_deleted and document.is_deleted and document.index_status == "deleted"
+        assert document.deleted_id == 1 and document.file_path is None
+        assert all((await processing.db.scalars(select(KnowledgeChunkModel.is_deleted))).all())
     await processing.db.commit()
+    assert not processing.path.exists()
     assert set(store.collection.get()["ids"]) == keyword_ids() == {"unrelated-chunk"}
 
 

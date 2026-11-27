@@ -405,7 +405,7 @@ async def test_session_deletion_cancels_queued_and_inflight_memory(queue):
     try:
         async with sessions() as db:
             crud = ChatSessionCRUD(SimpleNamespace(db=db, user=SimpleNamespace(id=1)))
-            assert await crud.delete_crud([session_id])
+            await crud.delete_crud([session_id])
             await db.commit()
     finally:
         release.set()

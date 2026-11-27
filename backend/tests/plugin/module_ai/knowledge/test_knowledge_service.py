@@ -168,7 +168,7 @@ async def test_delete_document_validates_all_ids_before_deleting_external_indexe
             self.deleted_ids = []
 
         async def get_list(self, **_kwargs):
-            return [SimpleNamespace(id=41)]
+            return [SimpleNamespace(id=41, index_status="success")]
 
         async def delete(self, ids):
             self.deleted_ids.append(ids)

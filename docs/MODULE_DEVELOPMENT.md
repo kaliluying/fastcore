@@ -27,16 +27,18 @@ def get_module() -> ModuleSpec:
 需要让 AI 诊断 Agent 调用本模块的增删改查时，在模块目录新增 `ai_tools.py`，用 `@ai_tool` 声明工具并在 `ModuleSpec.ai_tools` 中显式引用（范例见 `app/api/v1/module_demo/category/ai_tools.py`）：
 
 ```python
-from app.core.ai_tools import AIToolSpec, ai_tool
+from app.core.ai_tools import ai_tool
+
+async def preview_delete(auth, data, *, for_update: bool) -> dict: ...
 
 @ai_tool(name="business_supplier_delete", description="软删除供应商", permission="module_business:supplier:delete",
-         args_model=DeleteSchema, write=True, preview=preview_delete)
+         args_model=DeleteSchema, write=True, title="删除供应商", preview=preview_delete)
 async def delete_suppliers(auth, data) -> dict: ...
 
 TOOLS = (delete_suppliers,)  # 装饰器返回原函数，这里放函数引用
 ```
 
-读工具直接返回证据；写工具必须提供 `preview`，只生成变更预览，真正的修改由审批接口在用户批准后调用同一个执行函数完成。权限码必须属于本模块，工具名全局唯一。
+读工具直接返回证据；写工具的 `preview(auth, data, *, for_update: bool)` 只读生成变更预览。首次预览使用 `False`；批准时使用 `True`，须在传入事务内锁定并重读 `revision` 依赖的行。版本与权限校验通过后，审批接口在同一事务中调用执行函数。权限码必须属于本模块，工具名全局唯一。
 
 共享认证、事务、分页、审计与 HTTP 客户端沿用现有入口。新模块应使用自己的表名、权限前缀和路由名；先定义数据归属、唯一性、软删除语义和错误反馈，再扩展功能。
 

@@ -1,7 +1,8 @@
 from __future__ import annotations
 
+import asyncio
 from functools import lru_cache
-from threading import Lock
+from threading import Event, Lock
 from typing import Any
 
 import anyio
@@ -46,7 +47,36 @@ class ChromaKnowledgeStore:
         documents: list[str],
         metadatas: list[dict[str, Any]],
     ) -> None:
-        await anyio.to_thread.run_sync(lambda: self.collection.upsert(ids=ids, embeddings=embeddings, documents=documents, metadatas=metadatas))
+        if not len(ids) == len(embeddings) == len(documents) == len(metadatas):
+            raise ValueError("Chroma upsert inputs must have the same length")
+
+        stop = Event()
+
+        def upsert() -> None:
+            limit = self.client.get_max_batch_size()
+            for start in range(0, len(ids), limit):
+                if stop.is_set():
+                    return
+                batch = slice(start, start + limit)
+                self.collection.upsert(ids=ids[batch], embeddings=embeddings[batch],
+                                       documents=documents[batch], metadatas=metadatas[batch])
+
+        # 等待可独立于 Task.cancel 存活的线程 Future，避免停机同时取消多个任务时提前清理。
+        writer = asyncio.get_running_loop().run_in_executor(None, upsert)
+        try:
+            await asyncio.shield(writer)
+        except asyncio.CancelledError:
+            # 原生 Task.cancel 不会停止已有线程；等其退出后，调用方才能清理本代索引。
+            stop.set()
+            with anyio.CancelScope(shield=True):
+                while not writer.done():
+                    try:
+                        await asyncio.wait({writer})
+                    except asyncio.CancelledError:
+                        continue
+            if not writer.cancelled():
+                writer.exception()
+            raise
 
     async def query(self, *, query_embedding: list[float], knowledge_base_ids: list[int], top_k: int = 5) -> dict[str, Any]:
         return await anyio.to_thread.run_sync(
@@ -68,8 +98,15 @@ class ChromaKnowledgeStore:
 
     async def delete_chunks(self, ids: list[str]) -> None:
         """仅删除指定代际的分块；空列表不执行操作。"""
-        if ids:
-            await anyio.to_thread.run_sync(lambda: self.collection.delete(ids=ids))
+        if not ids:
+            return
+
+        def delete() -> None:
+            limit = self.client.get_max_batch_size()
+            for start in range(0, len(ids), limit):
+                self.collection.delete(ids=ids[start:start + limit])
+
+        await anyio.to_thread.run_sync(delete)
 
 
 @lru_cache(maxsize=4)

@@ -2,6 +2,7 @@ import asyncio
 import importlib.util
 from datetime import datetime, timedelta
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -16,7 +17,7 @@ from app.core.plugins import get_ai_plugin_manifest
 from app.plugin.module_ai.knowledge import document_lifecycle as service_module
 from app.plugin.module_ai.knowledge import recovery, retrieval
 from app.plugin.module_ai.knowledge.document_lifecycle import KnowledgeDocumentLifecycle
-from app.plugin.module_ai.knowledge.model import KnowledgeDocumentModel
+from app.plugin.module_ai.knowledge.model import KnowledgeChunkModel, KnowledgeDocumentModel
 from app.plugin.module_ai.knowledge.retrieval import KnowledgeRetriever, KnowledgeSearchResult
 
 processing = processing_tests.processing
@@ -263,6 +264,96 @@ async def test_retrieval_hides_uncommitted_deleted_and_foreign_chunks(processing
     assert await KnowledgeRetriever._filter_persisted_results(results, [999]) == []
     await set_document(processing, is_deleted=True)
     assert await KnowledgeRetriever._filter_persisted_results(results, [processing.base_id]) == []
+
+
+@pytest.mark.parametrize("mode", ["vector", "hybrid"])
+@pytest.mark.parametrize("staged, requests, expected", [
+    (0, [4], ["old-chunk"]),
+    (2, [4], ["old-chunk"]),
+    (4, [4, 8], ["old-chunk"]),
+    (24, [4, 8, 16], []),
+])
+async def test_vector_retrieval_expands_only_when_unpublished_chunks_exhaust_candidates(processing, mode, staged, requests, expected):
+    ranked = [f"unpublished-{index}" for index in range(staged)] + ["old-chunk"]
+
+    async def query(*, query_embedding, knowledge_base_ids, top_k):
+        assert query_embedding == [0.5, 0.5] and knowledge_base_ids == [processing.base_id]
+        ids = ranked[:top_k]
+        return {"ids": [ids], "documents": [ids], "distances": [[0.1] * len(ids)]}
+
+    store = SimpleNamespace(query=AsyncMock(side_effect=query))
+    bm25 = SimpleNamespace(search=AsyncMock(return_value=[]))
+    retriever = KnowledgeRetriever(
+        mode=mode, chroma_store=store, embedding_client=processing.embeddings, bm25_index=bm25,
+        top_k=1, alpha=0.5, auto_adjust_alpha=False,
+    )
+    results = await retriever.search(query="证据", knowledge_base_ids=[processing.base_id])
+    assert [result.chunk_id for result in results] == expected
+    assert [call.kwargs["top_k"] for call in store.query.await_args_list] == requests
+    processing.embeddings.embed_texts.assert_awaited_once_with(["证据"])
+    if mode == "hybrid":
+        bm25.search.assert_awaited_once_with(query="证据", knowledge_base_ids=[processing.base_id], top_k=4)
+
+
+@pytest.mark.parametrize("mode", ["vector", "hybrid"])
+@pytest.mark.parametrize("delete_during_expansion", [False, True])
+async def test_vector_expansion_failure_retains_only_active_candidates(processing, mode, delete_during_expansion):
+    first = ["old-chunk", *(f"unpublished-{i}" for i in range(7))]
+
+    async def query(*, query_embedding, knowledge_base_ids, top_k):
+        if top_k == 8:
+            return {"ids": [first], "documents": [first]}
+        if delete_during_expansion:
+            await set_document(processing, is_deleted=True)
+        raise RuntimeError("expanded query failed")
+
+    store = SimpleNamespace(query=AsyncMock(side_effect=query))
+    retriever = KnowledgeRetriever(
+        mode=mode, chroma_store=store, embedding_client=processing.embeddings,
+        bm25_index=SimpleNamespace(search=AsyncMock(return_value=[])),
+        top_k=2, alpha=0.5, auto_adjust_alpha=False,
+    )
+    results = await retriever.search(query="证据", knowledge_base_ids=[processing.base_id])
+    assert [item.chunk_id for item in results] == ([] if delete_during_expansion else ["old-chunk"])
+    assert [call.kwargs["top_k"] for call in store.query.await_args_list] == [8, 16]
+    processing.embeddings.embed_texts.assert_awaited_once_with(["证据"])
+
+
+@pytest.mark.parametrize("publish_between_checks", [False, True], ids=["fusion-before-truncation", "generation-switch"])
+async def test_hybrid_keeps_bounded_candidates_until_final_sql_filter(processing, monkeypatch, publish_between_checks):
+    ranked = ["old-chunk", "new-chunk"] if publish_between_checks else [f"unpublished-{i}" for i in range(4)] + ["old-chunk"]
+
+    async def query(*, query_embedding, knowledge_base_ids, top_k):
+        ids = ranked[:top_k]
+        return {"ids": [ids], "documents": [ids]}
+
+    bm25 = SimpleNamespace(search=AsyncMock(return_value=[
+        {"chunk_id": f"unpublished-{i}", "content": "关键词", "score": 1.0,
+         "knowledge_base_id": processing.base_id, "document_id": processing.document_id}
+        for i in range(0 if publish_between_checks else 4)
+    ]))
+    store = SimpleNamespace(query=AsyncMock(side_effect=query))
+    retriever = KnowledgeRetriever(mode="hybrid", chroma_store=store, embedding_client=processing.embeddings,
+                                   bm25_index=bm25, top_k=1, alpha=0.3, auto_adjust_alpha=False)
+    if publish_between_checks:
+        filter_persisted = retriever._filter_persisted_results
+
+        async def publish_after_first_check(candidates, ids):
+            active = await filter_persisted(candidates, ids)
+            if [item.chunk_id for item in active] == ["old-chunk"]:
+                async with processing.sessions.begin() as db:
+                    await db.execute(update(KnowledgeChunkModel).where(KnowledgeChunkModel.chroma_id == "old-chunk").values(is_deleted=True))
+                    db.add(KnowledgeChunkModel(knowledge_base_id=processing.base_id, document_id=processing.document_id,
+                                              chunk_index=0, content="新代", chroma_id="new-chunk"))
+            return active
+
+        monkeypatch.setattr(retriever, "_filter_persisted_results", publish_after_first_check)
+
+    results = await retriever.search(query="证据", knowledge_base_ids=[processing.base_id])
+    assert [item.chunk_id for item in results] == ["new-chunk" if publish_between_checks else "old-chunk"]
+    assert [call.kwargs["top_k"] for call in store.query.await_args_list] == ([4] if publish_between_checks else [4, 8])
+    bm25.search.assert_awaited_once_with(query="证据", knowledge_base_ids=[processing.base_id], top_k=4)
+    processing.embeddings.embed_texts.assert_awaited_once_with(["证据"])
 
 
 async def test_recovery_logs_never_include_provider_exception(processing, monkeypatch):

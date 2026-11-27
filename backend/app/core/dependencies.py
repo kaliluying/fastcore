@@ -130,7 +130,9 @@ def _build_permission_map(user: Any) -> dict[str, int]:
     return permissions
 
 
-async def _load_user_from_db(db: AsyncSession, username: str | None = None, *, user_id: int | None = None):
+async def _load_user_from_db(
+    db: AsyncSession, username: str | None = None, *, user_id: int | None = None, populate_existing: bool = False,
+):
     """从数据库加载用户（含角色、菜单等关联的全量预加载）。
 
     使用原始查询以绕过 CRUDBase 的权限过滤，确保用户认证阶段不受数据权限影响。
@@ -140,6 +142,7 @@ async def _load_user_from_db(db: AsyncSession, username: str | None = None, *, u
         db: 数据库会话
         username: 兼容已有按用户名读取的调用方；会话认证必须传 user_id。
         user_id: 会话绑定的用户主键
+        populate_existing: 从当前读快照刷新用户及关联的权限数据
 
     Returns:
         UserModel: 已加载认证所需关联的用户 ORM 对象
@@ -157,6 +160,8 @@ async def _load_user_from_db(db: AsyncSession, username: str | None = None, *, u
             UserModel.is_deleted == False,  # noqa: E712
         )
     )
+    if populate_existing:
+        stmt = stmt.execution_options(populate_existing=True)
     result = await db.execute(stmt)
     user = result.scalars().first()
     if not user:

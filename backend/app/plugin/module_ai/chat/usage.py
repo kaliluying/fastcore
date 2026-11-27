@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from contextvars import ContextVar
 from datetime import UTC, date, datetime
@@ -20,14 +21,17 @@ from app.core.logger import logger
 from .usage_model import AiUsageDailyModel, AiUsageQuotaModel, AiUsageRecordModel
 
 _usage_owner: ContextVar[tuple[int, str] | None] = ContextVar("ai_usage_owner", default=None)
+_before_send: ContextVar[Callable[[], Awaitable[None]] | None] = ContextVar("ai_before_send", default=None)
 
 
 @contextmanager
-def usage_context(user_id: int, purpose: str = "chat"):
+def usage_context(user_id: int, purpose: str = "chat", *, before_send: Callable[[], Awaitable[None]] | None = None):
     token = _usage_owner.set((int(user_id), purpose))
+    guard_token = _before_send.set(before_send)
     try:
         yield
     finally:
+        _before_send.reset(guard_token)
         _usage_owner.reset(token)
 
 
@@ -117,6 +121,9 @@ async def provider_call(config: Any, purpose: str):
     outcome = {"response": None}
     status = "failed"
     try:
+        # Quota reservation may block; recheck admission before the SDK sees the prompt.
+        if (before_send := _before_send.get()) is not None:
+            await before_send()
         yield outcome
         status = "succeeded"
     except (asyncio.CancelledError, GeneratorExit):

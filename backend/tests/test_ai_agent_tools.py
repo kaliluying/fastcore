@@ -502,7 +502,7 @@ async def test_update_preview_revision_tracks_business_fields(monkeypatch):
         def __init__(self, auth):
             pass
 
-        async def detail(self, identifier):
+        async def detail(self, identifier, *, for_update=False):
             return current
 
     monkeypatch.setattr(category_tools, "CategoryService", Service)
@@ -528,7 +528,7 @@ async def test_batch_delete_preview_keeps_revision_short_and_deduplicates(monkey
         def __init__(self, auth):
             pass
 
-        async def detail(self, identifier):
+        async def detail(self, identifier, *, for_update=False):
             return records[identifier]
 
     monkeypatch.setattr(category_tools, "CategoryService", Service)

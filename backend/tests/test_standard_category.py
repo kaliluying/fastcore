@@ -18,6 +18,7 @@ from app.api.v1.module_demo.category.model import CategoryModel
 from app.api.v1.module_system.user.model import UserModel
 from app.config.setting import settings
 from app.core import router_class
+from app.core.base_crud import CRUDBase
 from app.core.base_model import MappedBase
 from app.core.base_schema import AuthSchema
 from app.core.database import async_db_session
@@ -79,6 +80,24 @@ async def create_category(client, name="办公用品", **fields):
     response = await client.post("/demo/category/create", json={"name": name, **fields})
     assert response.status_code == 200, response.text
     return response.json()["data"]
+
+
+@pytest.mark.parametrize("read_many", [False, True])
+async def test_locking_crud_refresh_preserves_unflushed_changes(category_app, read_many):
+    client, sessions, _ = category_app
+    identifier = (await create_category(client))["id"]
+    async with sessions(autoflush=False) as db:
+        category = await db.get(CategoryModel, identifier)
+        category.name = "未刷新的修改"
+        crud = CRUDBase(model=CategoryModel, auth=AuthSchema(db=db, check_data_scope=False))
+        if read_many:
+            [refreshed] = await crud.get_list(search={"id": identifier}, for_update=True)
+        else:
+            refreshed = await crud.get(id=identifier, for_update=True)
+        assert refreshed is category and category.name == "未刷新的修改"
+        await db.commit()
+    async with sessions() as db:
+        assert (await db.get(CategoryModel, identifier)).name == "未刷新的修改"
 
 
 async def test_category_crud_filter_sort_and_soft_delete(category_app):

@@ -87,7 +87,7 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
         return data
 
     async def _get_one(
-        self, preload: list[str | Any] | None = None, **kwargs
+        self, preload: list[str | Any] | None = None, *, for_update: bool = False, **kwargs
     ) -> ModelType | None:
         """内部方法：在当前实例会话上执行单条查询（get / update 共用）。
 
@@ -103,21 +103,28 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
         for opt in self.__loader_options(preload):
             sql = sql.options(opt)
         sql = await self.__filter_permissions(sql)
+        if for_update:
+            # 刷新标识映射前保留当前事务的修改，即使会话关闭了 autoflush。
+            await self.db.flush()
+            sql = sql.with_for_update().execution_options(populate_existing=True)
         result: Result = await self.db.execute(sql)
         return result.scalars().first()
 
-    async def get(self, preload: list[str | Any] | None = None, **kwargs) -> ModelType | None:
+    async def get(
+        self, preload: list[str | Any] | None = None, *, for_update: bool = False, **kwargs
+    ) -> ModelType | None:
         """根据条件获取单个对象（复用请求级事务会话，保证读已写一致性）。
 
         Args:
             preload: 预加载关系
+            for_update: 在当前事务锁定并刷新匹配的记录
             **kwargs: 查询条件
 
         Returns:
             对象实例或 None
         """
         try:
-            return await self._get_one(preload=preload, **kwargs)
+            return await self._get_one(preload=preload, for_update=for_update, **kwargs)
         except (CustomException, SQLAlchemyError):
             raise
         except Exception as e:
@@ -193,6 +200,8 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
         search: dict | None = None,
         order_by: list[dict[str, str]] | None = None,
         preload: list[str | Any] | None = None,
+        *,
+        for_update: bool = False,
     ) -> Sequence[ModelType]:
         """根据条件获取对象列表（复用请求级事务会话）。
 
@@ -200,6 +209,7 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
             search: 查询条件
             order_by: 排序字段, 格式为 [{'id': 'asc'}, {'name': 'desc'}]
             preload: 预加载关系
+            for_update: 在当前事务锁定并刷新匹配的记录
 
         Returns:
             对象列表
@@ -211,6 +221,9 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
             for opt in self.__loader_options(preload):
                 sql = sql.options(opt)
             sql = await self.__filter_permissions(sql)
+            if for_update:
+                await self.db.flush()
+                sql = sql.with_for_update().execution_options(populate_existing=True)
             result: Result = await self.db.execute(sql)
             return result.scalars().all()
         except (CustomException, SQLAlchemyError):

@@ -123,11 +123,11 @@ class TestHybridRetriever:
         ]
 
         # 执行RRF融合（传入alpha参数）
-        fused_ids = retriever._rrf_fusion(vector_results, bm25_results, top_k=3, alpha=0.5)
+        fused_ids = retriever._rrf_fusion(retriever._build_vector_results(vector_results), bm25_results, alpha=0.5)
 
-        # chunk1和chunk3同时出现在两路结果，应该得分更高
-        assert "chunk1" in fused_ids[:2] or "chunk3" in fused_ids[:2]
-        assert len(fused_ids) == 3
+        # 两路命中的分块优先，截断由持久状态校验后的调用方负责。
+        assert set(fused_ids[:2]) == {"chunk1", "chunk3"}
+        assert len(fused_ids) == 5
 
     async def test_build_documents(self):
         """测试文档构建"""
@@ -146,7 +146,7 @@ class TestHybridRetriever:
         ]
 
         fused_ids = ["chunk1", "chunk3", "chunk2"]
-        documents = retriever._build_results(fused_ids, vector_results, bm25_results)
+        documents = retriever._build_results(fused_ids, retriever._build_vector_results(vector_results), bm25_results)
 
         assert len(documents) == 3
         # chunk1应该包含向量距离和BM25得分
