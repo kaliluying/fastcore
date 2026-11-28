@@ -24,6 +24,7 @@
 | 上传/静态/下载目录只有一处定义 | `app/config/setting.py` 的 `UPLOAD_FILE_PATH` / `STATIC_ROOT` | `backend/tests/core/test_config_paths.py` |
 | 查询操作符词表只有一份 | `app/core/base_crud.py` 的 `build_conditions` / `SEARCH_OPS` | `backend/tests/core/test_base_crud_filters.py` |
 | 状态、账号字段校验只有一份 | `app/core/validator.py` 的 `StatusInt` / `AccountStr` | `backend/tests/core/test_schema_validators.py` |
+| 日期格式只有一处定义 | `frontend/src/utils/common/index.ts` 的 `DATE_FORMAT` / `DATE_TIME_FORMAT` | `frontend/tests/date-format.test.cjs` |
 | 目录逃逸判断只有一份实现 | `app/utils/common_util.py` 的 `resolve_within_root` | `backend/tests/core/test_path_containment.py` |
 | 浏览器保存文件只有一份实现 | `frontend/src/utils/common/index.ts` 的 `saveBlobDownload` / `saveXlsxDownload` | `frontend/tests/download-helper.test.cjs` |
 | AI 模块依赖方向 | `docs/MODULE_DEVELOPMENT.md` | `backend/tests/test_module_boundaries.py`、`frontend/tests/module-boundaries.test.cjs` |
@@ -45,14 +46,14 @@
 | 4 | 浏览器保存文件收敛为 `saveBlobDownload` / `saveXlsxDownload` | `2558e7e9` |
 | 5 | 密码长度规则收敛为 `PasswordStr`；字段校验器改抛 `ValueError`，邮箱格式交给 `EmailStr` | `60f4be29` |
 | 6 | 上传/知识库/恢复扫描的目录逃逸判断收敛为 `resolve_within_root` | `e9426e01` |
-| 7 | 删除前端分页响应的历史形状兼容层（`records/list/rows`、`current/size/limit` 等） | 本批提交 |
+| 7 | 删除前端分页响应的历史形状兼容层（`records/list/rows`、`current/size/limit` 等） | `68a10591` |
+| 8 | 日期格式字面量收敛为 `DATE_FORMAT` / `DATE_TIME_FORMAT` | 本批提交 |
 
 ## 任务池
 
 按价值排序，每项标注可独立实施的前提条件。
 
 - [ ] **文件名清洗去重**：`upload_util.sanitize_filename`、`check_path_traversal`、`_sanitize_target_path` 与 `module_generator` 的文件名校验仍在各自实现，需确认调用差异后再收敛。
-- [ ] **前端日期格式常量**：`YYYY-MM-DD HH:mm:ss` / `YYYY-MM-DD` 在 8 处重复，应收敛到 `utils/common` 并统一使用。
 - [ ] **前端表格分页状态**：仅 5 处采用 `useTable`，其余视图手写分页状态；迁移需逐个评估，不做批量重写。
 - [ ] **前端分页词汇双轨**：接口契约是 `PageResult`（`items/page_no/page_size/has_next`），`useTable` 内部用 `ApiResponse`（`records/current/size`）并做一次映射；是否统一为一种词汇需要评审，涉及 `useTable` 与 5 个视图。
 - [ ] **前端模块边界规则**：`tests/module-boundaries.test.cjs` 只约束 `utils` 层的桶导入与循环依赖，尚无 views ↔ api ↔ store 的方向规则。

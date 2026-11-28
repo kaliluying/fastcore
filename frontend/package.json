@@ -42,7 +42,7 @@
     "lint:lint-staged": "lint-staged --config ./package.json",
     "commit": "git-cz",
     "check": "node scripts/check.cjs",
-    "test:tooling": "node --test tests/git-hooks.test.cjs tests/acceptance-artifacts.test.cjs tests/menu-submit.test.cjs tests/module-boundaries.test.cjs tests/download-helper.test.cjs"
+    "test:tooling": "node --test tests/git-hooks.test.cjs tests/acceptance-artifacts.test.cjs tests/menu-submit.test.cjs tests/module-boundaries.test.cjs tests/download-helper.test.cjs tests/date-format.test.cjs"
   },
   "config": {
     "commitizen": {

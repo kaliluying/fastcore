@@ -99,9 +99,11 @@ export function isEmpty(obj: string | null | undefined): boolean {
 
 /** 日期辅助工具（dayjs）。 */
 
-const DATE_TIME_FORMAT = "YYYY-MM-DD HH:mm:ss";
+/** 全局日期时间格式（展示与查询值共用） */
+export const DATE_TIME_FORMAT = "YYYY-MM-DD HH:mm:ss";
 
-const DATE_FORMAT = "YYYY-MM-DD";
+/** 全局日期格式 */
+export const DATE_FORMAT = "YYYY-MM-DD";
 
 export function formatToDateTime(
   date?: dayjs.ConfigType,

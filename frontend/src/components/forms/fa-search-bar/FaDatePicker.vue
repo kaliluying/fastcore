@@ -18,6 +18,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { DATE_FORMAT, DATE_TIME_FORMAT } from "@/utils/common";
 
 type DatePickerType =
   | "year"
@@ -65,10 +66,10 @@ const pickerFormat = computed(() => {
   switch (props.type) {
     case "datetime":
     case "datetimerange":
-      return "YYYY-MM-DD HH:mm:ss";
+      return DATE_TIME_FORMAT;
     case "date":
     case "daterange":
-      return "YYYY-MM-DD";
+      return DATE_FORMAT;
     case "month":
     case "monthrange":
       return "YYYY-MM";
@@ -77,7 +78,7 @@ const pickerFormat = computed(() => {
     case "week":
       return "YYYY-wo";
     default:
-      return "YYYY-MM-DD";
+      return DATE_FORMAT;
   }
 });
 

@@ -226,6 +226,7 @@ import { useCrudDialog } from "@/hooks/core/useCrudDialog";
 import { useTableSelection } from "@/hooks/core/useTableSelection";
 import { confirmDelete, confirmBatchDelete } from "@/hooks/core/useConfirm";
 import { cleanEmptyArrayParams, stripPaginationParams } from "@/utils/query";
+import { DATE_TIME_FORMAT } from "@/utils/common";
 import type { ColumnOption } from "@/types/component";
 import OperationLogAPI, {
   type OperationLogPageQuery,
@@ -530,8 +531,8 @@ const loginSearchItems = computed<SearchFormItem[]>(() => [
       rangeSeparator: "至",
       startPlaceholder: "开始日期",
       endPlaceholder: "结束日期",
-      format: "YYYY-MM-DD HH:mm:ss",
-      valueFormat: "YYYY-MM-DD HH:mm:ss",
+      format: DATE_TIME_FORMAT,
+      valueFormat: DATE_TIME_FORMAT,
       style: { width: "100%" },
     },
   },

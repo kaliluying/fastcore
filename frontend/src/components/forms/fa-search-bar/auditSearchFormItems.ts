@@ -1,4 +1,5 @@
 import type { SearchFormItem } from "./index.vue";
+import { DATE_TIME_FORMAT } from "@/utils/common";
 
 /** 与创建/更新人、时间范围配套的后端查询字段（可与其他业务条件组合） */
 export type AuditSearchFormParams = {
@@ -41,7 +42,7 @@ export function getAuditSearchFormItems(
   options?: GetAuditSearchFormItemsOptions
 ): SearchFormItem[] {
   const span = options?.span ?? 6;
-  const valueFormat = options?.valueFormat ?? "YYYY-MM-DD HH:mm:ss";
+  const valueFormat = options?.valueFormat ?? DATE_TIME_FORMAT;
   const rangeSep = options?.rangeSeparator ?? "至";
   const sp = options?.startPlaceholder ?? "开始";
   const ep = options?.endPlaceholder ?? "结束";
