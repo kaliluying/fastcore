@@ -34,6 +34,8 @@
 
 静态依赖阅读顺序：`views → hooks / store / api`，`api → HTTP`；后端 `controller → 业务用例 → 数据访问`。AI 跨功能调用白名单以 `backend/tests/test_module_boundaries.py` 为准，不在这里复制。静态图不能证明动态导入、插件声明或生产配置都可运行。
 
+本轮检索过 CodeVault 的 `vertical-feature-module` 样板，其来源就是本项目。本轮没有引入另一套模块注册架构，继续以已有显式注册和分类范例为准。
+
 ## 已确立的规范与对应防回归检查
 
 | 规范 | 单一来源 | 防回归检查 |
@@ -42,11 +44,12 @@
 | 查询操作符词表只有一份 | `app/core/base_crud.py` 的 `build_conditions` / `SEARCH_OPS` | `backend/tests/core/test_base_crud_filters.py` |
 | 状态、账号字段校验只有一份 | `app/core/validator.py` 的 `StatusInt` / `AccountStr` | `backend/tests/core/test_schema_validators.py` |
 | 前端依赖方向：`src/api` 不依赖 views/store/router/components/hooks，`src/store` 不依赖 views/components | `frontend/src/api`、`frontend/src/store` 的既有分层 | `frontend/tests/module-boundaries.test.cjs` |
-| 知识库文档格式只有一处声明 | `app/plugin/module_ai/knowledge/extractors.py` 的 `SUPPORTED_DOCUMENT_SUFFIXES` / `is_supported_document` | `backend/tests/plugin/module_ai/knowledge/test_document_suffix_support.py` |
+| 知识库文档格式只有一处声明 | `app/plugin/module_ai/knowledge/extractors.py` 的 `DOCUMENT_SUFFIXES`；查询集合、错误提示和浏览器投影均以它为准 | `backend/tests/plugin/module_ai/knowledge/test_document_suffix_support.py` |
 | 日期格式只有一处定义 | `frontend/src/utils/common/index.ts` 的 `DATE_FORMAT` / `DATE_TIME_FORMAT` | `frontend/tests/date-format.test.cjs` |
 | 目录逃逸判断只有一份实现 | `app/utils/common_util.py` 的 `resolve_within_root` | `backend/tests/core/test_path_containment.py` |
 | 浏览器保存文件只有一份实现 | `frontend/src/utils/common/index.ts` 的 `saveBlobDownload` / `saveXlsxDownload` | `frontend/tests/download-helper.test.cjs` |
 | AI 模块依赖方向 | `docs/MODULE_DEVELOPMENT.md` | `backend/tests/test_module_boundaries.py`、`frontend/tests/module-boundaries.test.cjs` |
+| 内部显式静态依赖无环 | 后端模块体直接导入；前端可解析的值导入与再导出。具体边界见批次 15 | 两端模块边界测试，由 `.github/workflows/architecture.yml` 在 PR 和主分支推送时执行 |
 
 补充约定：
 
@@ -72,7 +75,8 @@
 | 11 | Vite、Vitest 和架构测试从 TypeScript 路径派生目录别名，删除三份手写表；保留打包器的目录前缀语义 | `0db89a47` |
 | 12 | 创建会话与重命名复用字段类型 `SessionTitle`；保留两个独立 OpenAPI 请求模型，不让更新接口继承创建接口未来可能新增的字段 | `8073d8ae` |
 | 13 | 分页响应只沿 `data` 解包一次；分开线上响应、适配器输入和 Hook 返回类型，移除 `useTableImpl` 转发 | `2a5366d7` |
-| 14 | 聊天附件、文档上传和替换共用服务端格式的浏览器投影；修复格式扫描根目录指向 `tests/app` 而空跑的问题 | `refactor(knowledge)` |
+| 14 | 聊天附件、文档上传和替换共用服务端格式的浏览器投影；修复格式扫描根目录指向 `tests/app` 而空跑的问题 | `db6aa8b4` |
+| 15 | 将静态环检查扩至两端源码，以同一组边界测试接入本地检查及 CI | `test(architecture): 将两端静态依赖约束接入持续验证` |
 
 ## 当前状态
 
@@ -86,13 +90,18 @@
 
 批次 14：三个入口的选择器、提示和后缀判断已迁移。Chrome 实测无后缀上传被拒、大写 `.MD` 上传到可检索、不支持的替换文件被拒、`.pdf` 隐藏名被拒、大写 `.TXT` 附件解析得到原文。独立复审另跑格式与文档管理 26 项、附件解析与清理 16 项。未把成功上传等同于完整 OCR 验收。
 
+批次 15：扩展已有依赖图而非引入第二套分析服务。按本批实现去重计数，`backend/app` 的 174 个 Python 模块有 529 条内部边；`frontend/src` 的 287 个 TS/TSX/Vue 源文件（含测试，不含 `.d.ts`）有 558 条内部边。两图均未发现环。Python 只计模块体直接写出的无条件目标模块，不推测 `from package import name` 的属性是否为子模块；Vue 按真实脚本块、TS 按源码静态 import/export 建图，不计显式纯类型、动态导入、模板组件自动导入及外部包。它们不证明运行时所有依赖无环。
+
+本地全量结果：后端 1323 项通过（仍有依赖弃用等警告）、Ruff 通过；前端 337 项 Vitest、类型检查、生产构建、18 项工具测试通过（其中 10 项为架构检查，非额外 10 项）。工作流通过 `actionlint` 语法与表达式检查，未在 GitHub 执行。批次 13/14 的本地 Chrome 证据分别为 `.local/acceptance/2026-11-28-ZCHzmV/table-menu-results.json` 和 `.local/acceptance/2026-11-28-9bX5JR/document-format-results.json`，不纳入版本管理。
+
 ## 任务池
 
 按价值排序，每项标注可独立实施的前提条件。
 
 - [x] **文件名处理不合并**：`sanitize_filename` 为存储生成清洗后的 basename；`check_path_traversal` 在接收原名时拒绝分隔符；`_sanitize_target_path` 接收允许分隔符的相对目录。模块生成器验证的是生成目标而非用户上传。不以一个宽松的清洗器替代拒绝策略。
-- [ ] **前端表格分页状态**：仅 5 处采用 `useTable`，其余视图手写分页状态；迁移需逐个评估，不做批量重写。
+- [ ] **前端表格分页状态**：仅 5 处采用 `useTable`。知识库与文档页还负责轮询、KeepAlive 停启以及用 `requestSequence` 丢弃过期响应；迁移前需以交错响应、切页和离页恢复验收，不能把这些视图替换为普通分页请求。
 - [ ] **前端 utils 层的既存反向依赖**：`utils/navigation`、`utils/ui` 读取 setting/worktab store，`utils/table` 渲染表格组件；暂时无法把「utils 不依赖 store/components」变成硬规则，若要收敛需先把这些能力迁到应用层（router 或 hooks）。
+- [ ] **鉴权与用户模型的运行时依赖**：`app/core/dependencies.py` 在函数内读取系统用户、角色模型，不受模块体无环规则覆盖。先锁定禁用账号、撤销角色、会话刷新和菜单派生的运行时契约，再决定是否改变依赖方向；不为了让图变简单而移动导入。
 - [x] **前后端文档格式**：`extractors.DOCUMENT_SUFFIXES` 是有序词表。浏览器保留可独立打包的 JSON 投影，跨端契约测试逐项比对；不因选择文件而请求后端。知识库与聊天仍有不同的大小限制。孤儿文件回收规则是删除许可，而非解析能力，增加可读格式不能自动扩大清理范围。
 - [x] **前端分页词汇分界**：`PageResult` 是线上形状；导出的 Hook `fetchData` / `onSuccess` / 自定义适配器使用 `records/current/size`。强制改名会改变源码使用方的契约。保留一次明确映射；不再把表格的本地 `ApiResponse` 类型当成 HTTP 信封推导行类型。
 

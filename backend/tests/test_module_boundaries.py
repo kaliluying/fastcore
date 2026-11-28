@@ -1,6 +1,7 @@
 """Keep AI dependency directions and common infrastructure boundaries explicit."""
 
 import ast
+from graphlib import TopologicalSorter
 from importlib.util import resolve_name
 from pathlib import Path
 
@@ -17,25 +18,47 @@ AI_DEPENDENCIES = {
 }
 
 
-def imports(source: str, module: str, *, package: bool = False):
+def imports(source: str, module: str, *, package: bool = False, top_level_only: bool = False):
     parent = module if package else module.rpartition(".")[0]
-    for node in ast.walk(ast.parse(source)):
+    tree = ast.parse(source)
+    nodes = tree.body if top_level_only else ast.walk(tree)
+    for node in nodes:
         if isinstance(node, ast.Import):
             for alias in node.names:
                 yield alias.name, node.lineno
         elif isinstance(node, ast.ImportFrom):
             base = "." * node.level + (node.module or "")
             base = resolve_name(base, parent) if node.level else base
+            if top_level_only:
+                if node.module or base != module:
+                    yield base, node.lineno
+                continue
             for alias in node.names:
                 yield f"{base}.{alias.name}", node.lineno
 
 
-def file_imports(path: Path):
+def module_name(path: Path) -> str:
     module = "app." + ".".join(path.relative_to(APP).with_suffix("").parts)
-    package = path.name == "__init__.py"
-    if package:
-        module = module.removesuffix(".__init__")
-    return imports(path.read_text(encoding="utf-8"), module, package=package)
+    return module.removesuffix(".__init__")
+
+
+def file_imports(path: Path, *, top_level_only: bool = False):
+    return imports(path.read_text(encoding="utf-8-sig"), module_name(path), package=path.name == "__init__.py", top_level_only=top_level_only)
+
+
+def test_explicit_top_level_app_imports_are_acyclic():
+    files = {module_name(path): path for path in APP.rglob("*.py")}
+    graph = TopologicalSorter()
+    for name, path in files.items():
+        for target, _ in file_imports(path, top_level_only=True):
+            if target in files:
+                graph.add(name, target)
+    graph.prepare()
+
+
+def test_top_level_graph_uses_named_modules_not_guesses_about_package_attributes():
+    source = "import app.consumer\nfrom .package import config\nif optional:\n    import app.other"
+    assert list(imports(source, "app.consumer", top_level_only=True)) == [("app.consumer", 1), ("app.package", 2)]
 
 
 @pytest.mark.parametrize("source", AI_DEPENDENCIES)

@@ -25,6 +25,7 @@ corepack pnpm install --frozen-lockfile
 corepack pnpm exec vite build
 corepack pnpm type-check
 corepack pnpm test
+corepack pnpm test:architecture
 corepack pnpm build
 ```
 
@@ -51,7 +52,9 @@ node frontend/tests/quality-e2e.cjs
 
 共用验收器保留的 JSON 与截图位于忽略的 `.local/acceptance/`；其他脚本的输出目录见运行结果。仅分享脱敏结果，避免导出环境文件、数据库或原始日志。工作区有改动时，证据需包含源码差异信息，不能只用提交号代表实际测试代码。
 
-`frontend/scripts/check.cjs` 是本地组合检查入口，可从 `frontend/` 使用 `corepack pnpm check frontend`、`backend`、`table` 或 `logs`。组合入口复用检查，不替代真实依赖验收。钩子、额外 npm scripts 和 CI 的实际状态需检查当前文件；本地未提交变更不能代表远程分支已配置。
+`frontend/scripts/check.cjs` 是本地组合检查入口，可从 `frontend/` 使用 `corepack pnpm check frontend`、`backend`、`table` 或 `logs`。`frontend` 包含类型检查、Vitest 和不依赖后端环境的 `test:architecture`；`table`、`logs` 复用这些检查后运行各自的验收。
+
+[架构契约工作流](../.github/workflows/architecture.yml) 为 PR 和 `main` 推送配置了前端构建、组合检查及后端 Ruff、pytest。两端使用已提交的 lockfile。要在本地复核后端的 CI 命令，从 `backend/` 执行 `uv run --frozen ruff check app tests --no-fix` 和 `uv run --frozen pytest -n 2 -q tests`。工作流不运行浏览器、正式数据库或外部供应商验收；是否在远端通过，以对应提交的 Actions 记录为准。
 
 ## 真实依赖与供应商
 

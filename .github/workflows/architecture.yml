@@ -1,0 +1,35 @@
+name: Architecture contracts
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  contracts:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - uses: astral-sh/setup-uv@v6
+        with:
+          python-version: '3.12'
+      - name: Backend architecture contracts
+        working-directory: backend
+        run: |
+          uv run --frozen ruff check app tests --no-fix
+          uv run --frozen pytest -n 2 -q tests
+      - name: Frontend architecture contracts
+        working-directory: frontend
+        env:
+          HUSKY: '0'
+        run: |
+          corepack pnpm install --frozen-lockfile
+          corepack pnpm exec vite build
+          corepack pnpm check frontend

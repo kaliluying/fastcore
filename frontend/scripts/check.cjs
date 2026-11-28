@@ -14,6 +14,7 @@ const commands = [];
 if (scope !== "backend") {
   commands.push(["frontend", "corepack", "pnpm", "run", "type-check"]);
   commands.push(["frontend", "corepack", "pnpm", "test"]);
+  commands.push(["frontend", "corepack", "pnpm", "test:architecture"]);
 }
 if (scope === "backend" || scope === "logs") {
   commands.push([
