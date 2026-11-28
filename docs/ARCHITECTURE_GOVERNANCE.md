@@ -71,7 +71,8 @@
 | 10 | 前端 `api`/`store` 分层方向转为可执行规则 | `aa0c9b11` |
 | 11 | Vite、Vitest 和架构测试从 TypeScript 路径派生目录别名，删除三份手写表；保留打包器的目录前缀语义 | `0db89a47` |
 | 12 | 创建会话与重命名复用字段类型 `SessionTitle`；保留两个独立 OpenAPI 请求模型，不让更新接口继承创建接口未来可能新增的字段 | `8073d8ae` |
-| 13 | 分页响应只沿 `data` 解包一次；分开线上响应、适配器输入和 Hook 返回类型，移除 `useTableImpl` 转发 | `fix(table)` |
+| 13 | 分页响应只沿 `data` 解包一次；分开线上响应、适配器输入和 Hook 返回类型，移除 `useTableImpl` 转发 | `2a5366d7` |
+| 14 | 聊天附件、文档上传和替换共用服务端格式的浏览器投影；修复格式扫描根目录指向 `tests/app` 而空跑的问题 | `refactor(knowledge)` |
 
 ## 当前状态
 
@@ -83,6 +84,8 @@
 
 批次 13：用户列表的行类型断言在旧实现实际得到 `never`；Axios 外层 `data` 也被读取两次。修复后 `vue-tsc` 与 20 项目标测试通过；独立复审发现自定义适配器接收原始 Axios 响应，已修正声明并加入挂载回归。`node frontend/tests/table-menu-e2e.cjs` 在真实 Chrome 验证两个日志列表独立取数及刷新重放（临时 SQLite、模拟 Redis）。
 
+批次 14：三个入口的选择器、提示和后缀判断已迁移。Chrome 实测无后缀上传被拒、大写 `.MD` 上传到可检索、不支持的替换文件被拒、`.pdf` 隐藏名被拒、大写 `.TXT` 附件解析得到原文。独立复审另跑格式与文档管理 26 项、附件解析与清理 16 项。未把成功上传等同于完整 OCR 验收。
+
 ## 任务池
 
 按价值排序，每项标注可独立实施的前提条件。
@@ -90,7 +93,7 @@
 - [x] **文件名处理不合并**：`sanitize_filename` 为存储生成清洗后的 basename；`check_path_traversal` 在接收原名时拒绝分隔符；`_sanitize_target_path` 接收允许分隔符的相对目录。模块生成器验证的是生成目标而非用户上传。不以一个宽松的清洗器替代拒绝策略。
 - [ ] **前端表格分页状态**：仅 5 处采用 `useTable`，其余视图手写分页状态；迁移需逐个评估，不做批量重写。
 - [ ] **前端 utils 层的既存反向依赖**：`utils/navigation`、`utils/ui` 读取 setting/worktab store，`utils/table` 渲染表格组件；暂时无法把「utils 不依赖 store/components」变成硬规则，若要收敛需先把这些能力迁到应用层（router 或 hooks）。
-- [ ] **前后端文档格式规则漂移**：前端 `DocumentInspector.vue` 的 `/\\.(txt|md|pdf|docx)$/i` 与后端 `SUPPORTED_DOCUMENT_SUFFIXES` 是两条独立声明，无法共享代码；格式调整时需同步，或改为由接口下发能力描述。
+- [x] **前后端文档格式**：`extractors.DOCUMENT_SUFFIXES` 是有序词表。浏览器保留可独立打包的 JSON 投影，跨端契约测试逐项比对；不因选择文件而请求后端。知识库与聊天仍有不同的大小限制。孤儿文件回收规则是删除许可，而非解析能力，增加可读格式不能自动扩大清理范围。
 - [x] **前端分页词汇分界**：`PageResult` 是线上形状；导出的 Hook `fetchData` / `onSuccess` / 自定义适配器使用 `records/current/size`。强制改名会改变源码使用方的契约。保留一次明确映射；不再把表格的本地 `ApiResponse` 类型当成 HTTP 信封推导行类型。
 
 ## 待确认（需要产品/架构决策，暂不实施）

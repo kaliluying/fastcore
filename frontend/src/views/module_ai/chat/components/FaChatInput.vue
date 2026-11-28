@@ -43,7 +43,7 @@
               :auto-upload="false"
               :show-file-list="false"
               :on-change="handleFileChange"
-              :accept="acceptTypes"
+              :accept="DOCUMENT_ACCEPT"
               :multiple="true"
             >
               <ElButton
@@ -104,6 +104,7 @@ import { Document, Close } from "@element-plus/icons-vue";
 import type { UploadFile, UploadInstance } from "element-plus";
 import type { UploadedFile } from "../types";
 import { AiChatAPI } from "@/api/module_ai/chat";
+import { DOCUMENT_ACCEPT, DOCUMENT_FORMAT_LABEL, isSupportedDocument } from "../../documentFormats";
 import { ElMessage } from "element-plus";
 
 interface Props {
@@ -129,10 +130,6 @@ const isNarrowViewport = useMediaQuery("(max-width: 640px)");
 const uploadRef = ref<UploadInstance>();
 const uploadedFiles = ref<UploadedFile[]>([]);
 
-const acceptTypes = computed(() => {
-  return ".pdf,.docx,.txt,.md";
-});
-
 const placeholder = computed(() => {
   if (props.sending) return "正在回答，你可以先写下一个问题";
   return "输入问题，或添加文档后提问";
@@ -147,8 +144,8 @@ const handleFileChange = (uploadFile: UploadFile) => {
     ElMessage.warning("最多添加 5 个附件，请等待当前回答结束");
     return;
   }
-  if (!/\.(txt|md|pdf|docx)$/i.test(file.name)) {
-    ElMessage.error("仅支持 TXT、MD、PDF、DOCX 附件");
+  if (!isSupportedDocument(file.name)) {
+    ElMessage.error(`仅支持 ${DOCUMENT_FORMAT_LABEL} 附件`);
     return;
   }
   if (file.size > maxSize) {

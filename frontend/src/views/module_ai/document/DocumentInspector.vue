@@ -17,7 +17,7 @@
         :show-file-list="false"
         :disabled="busy || saving"
         :before-upload="beforeUpload"
-        accept=".txt,.md,.pdf,.docx"
+        :accept="DOCUMENT_ACCEPT"
       >
         <ElButton :disabled="busy" :loading="saving">替换文件</ElButton>
       </ElUpload>
@@ -93,6 +93,7 @@ import KnowledgeAPI, {
 } from "@/api/module_ai/knowledge";
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
 import { saveBlobDownload } from "@/utils/common";
+import { DOCUMENT_ACCEPT, DOCUMENT_FORMAT_LABEL, isSupportedDocument } from "../documentFormats";
 
 const props = defineProps<{ document: KnowledgeDocument | null }>();
 const emit = defineEmits<{ close: []; changed: [] }>();
@@ -175,8 +176,8 @@ const download = async () => {
   }
 };
 const beforeUpload = (file: File) => {
-  if (!/\.(txt|md|pdf|docx)$/i.test(file.name) || file.size > 50 * 1024 * 1024) {
-    ElMessage.error("仅支持 50MB 以内的 TXT、MD、PDF、DOCX 文件");
+  if (!isSupportedDocument(file.name) || file.size > 50 * 1024 * 1024) {
+    ElMessage.error(`仅支持 50MB 以内的 ${DOCUMENT_FORMAT_LABEL} 文件`);
     return false;
   }
   return true;

@@ -11,7 +11,7 @@ from fastapi import UploadFile
 from app.core.exceptions import CustomException
 
 from .crud import KnowledgeBaseCRUD, KnowledgeDocumentCRUD
-from .extractors import extract_text, is_supported_document
+from .extractors import DOCUMENT_FORMAT_LABEL, extract_text, is_supported_document
 from .query_analyzer import QueryAnalysis, QueryAnalyzer
 from .retrieval import KnowledgeRetriever, KnowledgeSearchResult, RetrievalMode
 
@@ -52,7 +52,7 @@ async def validate_document_scope(auth: Any, document_ids: set[int], knowledge_b
 async def extract_chat_attachment(file: UploadFile) -> dict[str, Any]:
     suffix = Path(file.filename or "").suffix.lower()
     if not is_supported_document(file.filename):
-        raise CustomException(msg="仅支持 TXT、MD、PDF、DOCX 附件")
+        raise CustomException(msg=f"仅支持 {DOCUMENT_FORMAT_LABEL} 附件")
     content = await file.read(10 * 1024 * 1024 + 1)
     await file.close()
     if len(content) > 10 * 1024 * 1024:

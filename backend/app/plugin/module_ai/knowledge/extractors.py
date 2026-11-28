@@ -13,7 +13,9 @@ class DocumentExtractionError(ValueError):
     """可安全展示给用户、并支持其采取措施的文档解析错误。"""
 
 # 知识库可解析的文档格式；上传校验与附件解析共用这一处声明。
-SUPPORTED_DOCUMENT_SUFFIXES: frozenset[str] = frozenset({".txt", ".md", ".pdf", ".docx"})
+DOCUMENT_SUFFIXES = (".txt", ".md", ".pdf", ".docx")
+SUPPORTED_DOCUMENT_SUFFIXES = frozenset(DOCUMENT_SUFFIXES)
+DOCUMENT_FORMAT_LABEL = "、".join(suffix[1:].upper() for suffix in DOCUMENT_SUFFIXES)
 
 
 def is_supported_document(filename: str | None) -> bool:

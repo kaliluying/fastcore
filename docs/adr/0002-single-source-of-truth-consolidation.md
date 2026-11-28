@@ -11,3 +11,7 @@ status: accepted
 ### 源码别名：由类型配置驱动工具链
 
 `frontend/tsconfig.json` 的 `compilerOptions.paths` 是源码别名到目录的权威映射。Vite、Vitest 和静态导入图从这些目录派生前缀映射；TypeScript 自己仍按精确名或通配符匹配。相比维护多份表加快照，派生不需要同步修改消费者；相比更换模块解析方案，不改变现有样式与资源导入。当前协议是一个别名对应一个目录：需要多目标回退或更复杂的通配符时，先修改转换和边界测试，不要另加一张表。
+
+### 可解析文档：跨部署单元保留契约投影
+
+后端解析器决定能读什么。前端打包不要求安装 Python，也不为文件选择器引入配置请求；因此保留一份受契约测试约束的 JSON 产物，而不是第二份手写校验器。格式变动时，从 `backend/` 运行 `uv run --frozen python -c 'import json; from app.plugin.module_ai.knowledge.extractors import DOCUMENT_SUFFIXES; print(json.dumps(DOCUMENT_SUFFIXES))' > ../frontend/src/views/module_ai/documentFormats.json` 刷新投影。文件上传权限、大小限制、历史原件的回收资格都不由此列表决定。

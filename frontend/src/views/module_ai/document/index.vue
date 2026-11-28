@@ -168,7 +168,7 @@
             :http-request="uploadFile"
             :show-file-list="false"
             :disabled="!uploadForm.knowledge_base_id || uploading"
-            accept=".txt,.md,.pdf,.docx"
+            :accept="DOCUMENT_ACCEPT"
             :before-upload="beforeUpload"
           >
             <ElIcon class="el-icon--upload"><Upload /></ElIcon>
@@ -176,7 +176,7 @@
               {{ uploading ? "正在接收文件…" : "点击或拖拽文件上传" }}
             </div>
             <template #tip>
-              <div class="el-upload__tip">支持 .txt、.md、.pdf、.docx</div>
+              <div class="el-upload__tip">支持 {{ DOCUMENT_FORMAT_LABEL }}</div>
             </template>
           </ElUpload>
         </ElFormItem>
@@ -208,6 +208,7 @@ import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
 import FaAiPageHeader from "@/views/module_ai/components/FaAiPageHeader.vue";
 
 import DocumentInspector from "./DocumentInspector.vue";
+import { DOCUMENT_ACCEPT, DOCUMENT_FORMAT_LABEL, isSupportedDocument } from "../documentFormats";
 import { useAuth } from "@/hooks/core/useAuth";
 
 defineOptions({ name: "AiKnowledgeDocument" });
@@ -322,13 +323,11 @@ const applyRouteQuery = () => {
   }
 };
 
-const ALLOWED_EXTS = [".txt", ".md", ".pdf", ".docx"];
 const MAX_UPLOAD_MB = 50;
 
 const beforeUpload = (file: File): boolean => {
-  const ext = "." + (file.name.split(".").pop()?.toLowerCase() ?? "");
-  if (!ALLOWED_EXTS.includes(ext)) {
-    ElMessage.error(`仅支持 ${ALLOWED_EXTS.join("、")} 格式`);
+  if (!isSupportedDocument(file.name)) {
+    ElMessage.error(`仅支持 ${DOCUMENT_FORMAT_LABEL} 格式`);
     return false;
   }
   if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
