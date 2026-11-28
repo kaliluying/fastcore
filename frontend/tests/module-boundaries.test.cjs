@@ -2,6 +2,7 @@ const assert = require("node:assert/strict");
 const fs = require("node:fs");
 const path = require("node:path");
 const ts = require("typescript");
+const { sourceAliases: aliases } = require("../build/sourceAliases.mjs");
 const { test } = require("node:test");
 
 const root = path.resolve(__dirname, "../src");
@@ -15,14 +16,19 @@ function collect(directory) {
   }
 }
 collect(root);
-const aliases = {
-  "@/": `${root}/`,
-  "@utils": `${root}/utils`,
-  "@stores": `${root}/store`,
-  "@api": `${root}/api`,
-  "@views": `${root}/views`,
-  "@plugins": `${root}/plugins`,
-};
+test("每条 TypeScript 别名都能无歧义地映射为同一构建目录", () => {
+  const { config } = ts.readConfigFile(path.join(root, "../tsconfig.json"), ts.sys.readFile);
+  for (const [name, targets] of Object.entries(config.compilerOptions.paths)) {
+    assert.equal(targets.length, 1, name);
+    assert.match(name, /^@[\w-]*(\/\*)?$/);
+    assert.match(targets[0], /^\.\/src(\/[\w-]+)*(\/\*)?$/);
+    assert.equal(name.endsWith("/*"), targets[0].endsWith("/*"));
+    assert.equal(
+      aliases[name.split("/")[0]],
+      path.resolve(__dirname, "..", targets[0].split("/*")[0])
+    );
+  }
+});
 const barrelImports = [];
 for (const [file, edges] of graph) {
   let source = fs.readFileSync(file, "utf8");
@@ -49,7 +55,7 @@ for (const [file, edges] of graph) {
     if (name.startsWith(".")) target = path.resolve(path.dirname(file), name);
     else
       for (const [prefix, directory] of Object.entries(aliases)) {
-        if (name === prefix || name.startsWith(prefix.endsWith("/") ? prefix : `${prefix}/`)) {
+        if (name === prefix || name.startsWith(`${prefix}/`)) {
           target = directory + name.slice(prefix.length);
           break;
         }

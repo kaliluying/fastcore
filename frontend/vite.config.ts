@@ -12,6 +12,7 @@ import ElementPlus from "unplugin-element-plus/vite";
 import { ElementPlusResolver } from "unplugin-vue-components/resolvers";
 import tailwindcss from "@tailwindcss/vite";
 import vitePluginStart from "./build/vitePluginStart.ts";
+import { sourceAliases } from "./build/sourceAliases.mjs";
 import pkg from "./package.json" with { type: "json" };
 
 const { name, version, engines, dependencies, devDependencies } = pkg;
@@ -96,20 +97,7 @@ export default ({ mode }: { mode: string }) => {
       },
     },
     resolve: {
-      alias: {
-        "@": fileURLToPath(new URL("./src", import.meta.url)),
-        "@views": resolvePath("src/views"),
-        "@views/*": resolvePath("src/views/*"),
-        "@imgs": resolvePath("src/assets/images"),
-        "@icons": resolvePath("src/assets/images/svg"),
-        "@utils": resolvePath("src/utils"),
-        "@stores": resolvePath("src/store"),
-        "@plugins": resolvePath("src/plugins"),
-        "@styles": resolvePath("src/styles"),
-        "@api": resolvePath("src/api"),
-        "@fa_imgs": resolvePath("src/assets/fa_imgs"),
-        "@fa_imgs/*": resolvePath("src/assets/fa_imgs/*"),
-      },
+      alias: sourceAliases,
     },
     build: {
       target: "es2024",
@@ -303,7 +291,3 @@ export default ({ mode }: { mode: string }) => {
     },
   });
 };
-
-function resolvePath(paths: string) {
-  return path.resolve(__dirname, paths);
-}

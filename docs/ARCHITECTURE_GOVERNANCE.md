@@ -17,6 +17,23 @@
 
 约束：不为未来假设增加抽象；不搬目录凑形式；不合并语义不同的概念；不牺牲可读性换行数。删除一层抽象前先做删除测试——复杂性应当收进模块内部，而不是扩散到调用方。
 
+## 从需求定位所有者
+
+依赖方向与跨存储链路见[运行架构图](ARCHITECTURE_AND_DEVELOPMENT.md#系统概览)。下表用于划分并行任务：先认领写入方，消费方只依赖契约，不再保存一份权威状态。路径 `app/` 相对 `backend/`，`src/` 相对 `frontend/`。
+
+| 修改对象 | 权威来源 / 写入方 | 消费方、边界与验证 |
+| --- | --- | --- |
+| UI 主题、密度、组件行为 | `src/styles/core/_fa-tokens.scss` 是运行时视觉令牌；页面持有临时表单、选择和加载状态 | `src/components` 组合 Element Plus；设计意图见 `design-system/fastcore-quiet-operations/MASTER.md`，根目录预览 HTML 不是应用入口。组件测试 + 浏览器验收 |
+| 登录、角色和菜单 | 系统用户/角色、平台菜单持有 SQL 事实；后端权限检查决定能否操作 | `user.store` 持有前端登录信息，授权菜单 → `MenuProcessor` → `RouteRegistry`；隐藏按钮不构成鉴权。见 `docs/SESSION_SECURITY.md` |
+| 系统 API / 分页 | 功能 schema 与 `app/common/response.py` 定义线上契约；`app/core/base_crud.py` 实现通用查询 | 前端 `src/api` → HTTP；`PageResult` 是线上数据，页码、筛选和列选择属于视图，不反写接口响应 |
+| 模块装配与数据生命周期 | `app/config/modules.py` 显式登记，`app/core/modules.py` 装配；模型约束、Alembic 迁移由后端持有 | 业务组管理自己的路由、权限种子和钩子。分类范例只在开发环境提供，勿据此推导生产路由 |
+| 数据访问、缓存、重试 | SQL 保存业务事实；Redis 持有会话相关状态、缓存和锁；知识文档与聊天后台任务分别持有自己的 SQL 租约和提交逻辑 | Chroma / BM25 是检索索引，不是文档授权来源；重试模型请求不等于重试 SQL 事务。见 `docs/AI_BACKGROUND_RELIABILITY.md` |
+| 日志、审计、错误 | `app/core/logger.py` 记录运行事件，`module_system/log` 保存用户审计；`app/core/exceptions.py` 负责异常到 HTTP 的转换 | 首页聚合读取审计数据；聊天诊断不拥有审计表。前端传输错误由 `src/utils/http` 解释，页面决定重试交互 |
+| 配置、通用工具、构建 | 后端环境值由 `app/config/setting.py` 或模块设置读取；前端 `tsconfig.json` 持有源码路径映射 | Vite、Vitest 和依赖图读取相同的目标目录；`utils` 不等于无依赖的底层，见任务池 |
+| 测试与交付 | `backend/pyproject.toml`、`frontend/package.json` 和各自 lockfile | 架构检查、单元测试、临时浏览器链路、正式数据库及外部模型分开验收，见 `docs/TESTING.md`。本地脚本存在不等于远端 CI 已启用 |
+
+静态依赖阅读顺序：`views → hooks / store / api`，`api → HTTP`；后端 `controller → 业务用例 → 数据访问`。AI 跨功能调用白名单以 `backend/tests/test_module_boundaries.py` 为准，不在这里复制。静态图不能证明动态导入、插件声明或生产配置都可运行。
+
 ## 已确立的规范与对应防回归检查
 
 | 规范 | 单一来源 | 防回归检查 |
@@ -52,16 +69,19 @@
 | 8 | 日期格式字面量收敛为 `DATE_FORMAT` / `DATE_TIME_FORMAT` | `835c96f1` |
 | 9 | 知识库可解析文档格式声明收敛为 `is_supported_document` | `6c168113` |
 | 10 | 前端 `api`/`store` 分层方向转为可执行规则 | `aa0c9b11` |
+| 11 | Vite、Vitest 和架构测试从 TypeScript 路径派生目录别名，删除三份手写表；保留打包器的目录前缀语义 | `refactor(build)` |
 
 ## 当前状态
 
-已执行 10 批，全部闭合并通过完整验证：后端 `pytest` 1328 passed（含 7 subtests），前端 `vitest` 333 passed，`node --test` 工具链测试 8 passed，`ruff`、`vue-tsc`、`prettier` 均通过。剩余事项都需要新的判断或更大范围改动，已列入任务池与待确认清单，不再属于「低风险可立即实施」范围。
+批次 1–10 的历史记录：后端 `pytest` 1328 passed（含 7 subtests），前端 `vitest` 333 passed，工具链、`ruff`、`vue-tsc`、`prettier` 通过。这不是后来批次或生产环境的验证结果。
+
+2026-11-28 从 `5f4321ae` 在隔离 worktree 继续：基线 902 个受版本控制文件，按源码、模板、迁移、测试、工具链与历史文档分区检查，不等同于逐行审计。批次 11 基线边界检查 4 项，变更后 5 项、全部 333 项 Vitest、`pnpm build`（含类型检查）通过。两个依赖环境均按仓库 lockfile 准备，不加载主工作区私有环境文件。
 
 ## 任务池
 
 按价值排序，每项标注可独立实施的前提条件。
 
-- [ ] **文件名清洗去重**：`upload_util.sanitize_filename`、`check_path_traversal`、`_sanitize_target_path` 与 `module_generator` 的文件名校验仍在各自实现，需确认调用差异后再收敛。
+- [x] **文件名处理不合并**：`sanitize_filename` 为存储生成清洗后的 basename；`check_path_traversal` 在接收原名时拒绝分隔符；`_sanitize_target_path` 接收允许分隔符的相对目录。模块生成器验证的是生成目标而非用户上传。不以一个宽松的清洗器替代拒绝策略。
 - [ ] **前端表格分页状态**：仅 5 处采用 `useTable`，其余视图手写分页状态；迁移需逐个评估，不做批量重写。
 - [ ] **前端 utils 层的既存反向依赖**：`utils/navigation`、`utils/ui` 读取 setting/worktab store，`utils/table` 渲染表格组件；暂时无法把「utils 不依赖 store/components」变成硬规则，若要收敛需先把这些能力迁到应用层（router 或 hooks）。
 - [ ] **前后端文档格式规则漂移**：前端 `DocumentInspector.vue` 的 `/\\.(txt|md|pdf|docx)$/i` 与后端 `SUPPORTED_DOCUMENT_SUFFIXES` 是两条独立声明，无法共享代码；格式调整时需同步，或改为由接口下发能力描述。
