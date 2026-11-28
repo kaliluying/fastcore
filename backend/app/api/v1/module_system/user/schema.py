@@ -15,7 +15,7 @@ from app.api.v1.module_platform.menu.schema import MenuTreeOutSchema
 from app.api.v1.module_system.role.schema import RoleOutSchema
 from app.core.base_params import BaseQueryParam, UserByQueryParam
 from app.core.base_schema import BaseSchema, UserBySchema
-from app.core.validator import email_validator, mobile_validator
+from app.core.validator import AccountStr, StatusInt, email_validator, mobile_validator
 
 
 class CurrentUserUpdateSchema(BaseModel):
@@ -124,33 +124,12 @@ class ResetPasswordSchema(BaseModel):
 class UserCreateSchema(CurrentUserUpdateSchema):
     """新增用户。"""
 
-    username: str | None = Field(default=None, max_length=32, description="用户名")
+    username: AccountStr | None = Field(default=None, description="用户名")
     password: str | None = Field(default=None, min_length=6, max_length=128, description="密码")
-    status: int = Field(default=0, ge=0, le=1, description="状态(0:启动 1:停用)")
+    status: StatusInt = Field(default=0, description="状态(0:启动 1:停用)")
     description: str | None = Field(default=None, max_length=255, description="备注")
     is_superuser: bool | None = Field(default=False, description="是否超管")
     role_ids: list[int] | None = Field(default=[], description="角色ID列表")
-
-    @field_validator("status")
-    @classmethod
-    def validate_status(cls, value: int):
-        """校验状态：仅支持 0(正常)、1(禁用)。"""
-        if value not in {0, 1}:
-            raise ValueError("状态仅支持 0(正常) 或 1(禁用)")
-        return value
-
-    @field_validator("username")
-    @classmethod
-    def validate_username(cls, value: str | None):
-        """校验账号：字母开头，2-32 位。"""
-        if not value:
-            return value
-        v = value.strip()
-        import re
-
-        if not re.match(r"^[A-Za-z][A-Za-z0-9_.-]{1,31}$", v):
-            raise ValueError("账号需以字母开头，2-32 位，仅允许字母、数字、_ . -")
-        return v
 
     @field_validator("password")
     @classmethod
@@ -168,31 +147,10 @@ class UserUpdateSchema(CurrentUserUpdateSchema):
 
     model_config = ConfigDict(from_attributes=True)
 
-    username: str | None = Field(default=None, max_length=32, description="用户名")
-    status: int | None = Field(default=None, ge=0, le=1, description="状态(0:启动 1:停用)")
+    username: AccountStr | None = Field(default=None, description="用户名")
+    status: StatusInt | None = Field(default=None, description="状态(0:启动 1:停用)")
     description: str | None = Field(default=None, max_length=255, description="备注")
     role_ids: list[int] | None = Field(default=[], description="角色ID列表")
-
-    @field_validator("status")
-    @classmethod
-    def validate_status(cls, value: int | None):
-        """校验状态：仅支持 0(正常)、1(禁用)。"""
-        if value is not None and value not in {0, 1}:
-            raise ValueError("状态仅支持 0(正常) 或 1(禁用)")
-        return value
-
-    @field_validator("username")
-    @classmethod
-    def validate_username(cls, value: str | None):
-        """校验账号：字母开头，2-32 位。"""
-        if not value:
-            return value
-        v = value.strip()
-        import re
-
-        if not re.match(r"^[A-Za-z][A-Za-z0-9_.-]{1,31}$", v):
-            raise ValueError("账号需以字母开头，2-32 位，仅允许字母、数字、_ . -")
-        return v
 
 
 class UserOutSchema(UserUpdateSchema, BaseSchema, UserBySchema):

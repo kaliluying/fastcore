@@ -12,7 +12,7 @@ from pydantic import (
 from app.api.v1.module_platform.menu.schema import MenuOutSchema
 from app.core.base_params import BaseQueryParam, UserByQueryParam
 from app.core.base_schema import BaseSchema, UserBySchema
-from app.core.validator import validate_required_code
+from app.core.validator import StatusInt, validate_required_code
 
 
 class RoleCreateSchema(BaseModel):
@@ -25,7 +25,7 @@ class RoleCreateSchema(BaseModel):
         default=1,
         description="数据权限范围(1:仅本人 4:全部)",
     )
-    status: int = Field(default=0, ge=0, le=1, description="状态(0:启动 1:停用)")
+    status: StatusInt = Field(default=0, description="状态(0:启动 1:停用)")
     description: str | None = Field(default=None, max_length=255, description="描述")
 
     @field_validator("code")
@@ -33,14 +33,6 @@ class RoleCreateSchema(BaseModel):
     def validate_code(cls, value: str):
         """校验角色编码：字母开头，2-64 位，仅含字母/数字/下划线。"""
         return validate_required_code(value)
-
-    @field_validator("status")
-    @classmethod
-    def validate_status(cls, value: int):
-        """校验状态：仅支持 0(正常)、1(禁用)。"""
-        if value not in {0, 1}:
-            raise ValueError("状态仅支持 0(正常) 或 1(禁用)")
-        return value
 
     @field_validator("name")
     @classmethod

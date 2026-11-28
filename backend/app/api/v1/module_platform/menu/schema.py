@@ -8,10 +8,19 @@ from pydantic import BaseModel, ConfigDict, Field, field_validator, model_valida
 
 from app.core.base_params import BaseQueryParam
 from app.core.base_schema import BaseSchema
-from app.core.validator import menu_request_validator
+from app.core.validator import StatusInt, menu_request_validator
 
 _PERMISSION_PATTERN = re.compile(r"^[a-z][a-z0-9_]*(?::[a-z][a-z0-9_]*){2}$")
 _ROUTE_NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
+def _permission_value(value: str | None) -> str | None:
+    """校验权限标识：module:resource:action，不支持通配符。"""
+    if value is None:
+        return value
+    if not _PERMISSION_PATTERN.fullmatch(value):
+        raise ValueError("权限标识必须为 module:resource:action 格式，且不支持通配符")
+    return value
+
+
 _ROUTE_PATH_PATTERN = re.compile(r"^/?[A-Za-z0-9_:@/.-]+$")
 _COMPONENT_PATH_PATTERN = re.compile(r"^[A-Za-z0-9_-]+(?:/[A-Za-z0-9_-]+)*$")
 
@@ -83,7 +92,7 @@ class MenuCreateSchema(BaseModel):
     title: str | None = Field(default=None, max_length=50, description="菜单标题")
     affix: bool = Field(default=False, description="是否固定标签页")
     parent_id: int | None = Field(default=None, ge=1, description="父菜单ID")
-    status: int = Field(default=0, ge=0, le=1, description="状态(0:启动 1:停用)")
+    status: StatusInt = Field(default=0, description="状态(0:启动 1:停用)")
     description: str | None = Field(default=None, max_length=255, description="描述")
     link: str | None = Field(default=None, max_length=500, description="外链地址(仅type=4)")
     is_iframe: bool = Field(default=False, description="是否嵌入iframe")
@@ -92,21 +101,11 @@ class MenuCreateSchema(BaseModel):
     show_badge: bool = Field(default=False, description="是否显示红点角标")
     show_text_badge: str | None = Field(default=None, max_length=20, description="文字角标内容")
 
-    @field_validator("status")
-    @classmethod
-    def _validate_status(cls, v: int) -> int:
-        if v not in {0, 1}:
-            raise ValueError("状态仅支持 0(正常) 或 1(禁用)")
-        return v
 
     @field_validator("permission")
     @classmethod
     def _validate_permission(cls, value: str | None) -> str | None:
-        if value is None:
-            return value
-        if not _PERMISSION_PATTERN.fullmatch(value):
-            raise ValueError("权限标识必须为 module:resource:action 格式，且不支持通配符")
-        return value
+        return _permission_value(value)
 
     @field_validator("route_name")
     @classmethod
@@ -202,7 +201,7 @@ class MenuUpdateSchema(BaseModel):
     title: str | None = Field(default=None, max_length=50, description="菜单标题")
     affix: bool | None = Field(default=None, description="是否固定标签页")
     parent_id: int | None = Field(default=None, ge=1, description="父菜单ID")
-    status: int | None = Field(default=None, ge=0, le=1, description="状态(0:启动 1:停用)")
+    status: StatusInt | None = Field(default=None, description="状态(0:启动 1:停用)")
     description: str | None = Field(default=None, max_length=255, description="描述")
     link: str | None = Field(default=None, max_length=500, description="外链地址(仅type=4)")
     is_iframe: bool | None = Field(default=None, description="是否嵌入iframe")
@@ -212,23 +211,11 @@ class MenuUpdateSchema(BaseModel):
     show_text_badge: str | None = Field(default=None, max_length=20, description="文字角标内容")
     parent_name: str | None = Field(default=None, max_length=50, description="父菜单名称")
 
-    @field_validator("status")
-    @classmethod
-    def _validate_status(cls, v: int | None) -> int | None:
-        if v is None:
-            return v
-        if v not in {0, 1}:
-            raise ValueError("状态仅支持 0(正常) 或 1(禁用)")
-        return v
 
     @field_validator("permission")
     @classmethod
     def _validate_permission(cls, value: str | None) -> str | None:
-        if value is None:
-            return value
-        if not _PERMISSION_PATTERN.fullmatch(value):
-            raise ValueError("权限标识必须为 module:resource:action 格式，且不支持通配符")
-        return value
+        return _permission_value(value)
 
     @field_validator("route_name")
     @classmethod

@@ -288,3 +288,52 @@ def menu_request_validator(data: Any) -> Any:
         reject_fields("permission", "component_path", "redirect")
 
     return data
+
+
+STATUS_VALUES = frozenset({0, 1})
+
+_ACCOUNT_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_.-]{1,31}$")
+
+
+def status_validator(value: int | None) -> int | None:
+    """状态校验：仅支持 0(正常)、1(禁用)，None 表示未提供。
+
+    Args:
+        value (int | None): 状态值。
+
+    Returns:
+        int | None: 原状态值。
+
+    Raises:
+        ValueError: 取值不在 0/1 内。
+    """
+    if value is not None and value not in STATUS_VALUES:
+        raise ValueError("状态仅支持 0(正常) 或 1(禁用)")
+    return value
+
+
+def account_validator(value: str | None) -> str | None:
+    """账号校验：字母开头，2-32 位，仅允许字母、数字、_ . -。
+
+    Args:
+        value (str | None): 账号。
+
+    Returns:
+        str | None: 去除首尾空白后的账号；未填写时原样返回。
+
+    Raises:
+        ValueError: 格式不合法。
+    """
+    if not value:
+        return value
+    normalized = value.strip()
+    if not _ACCOUNT_PATTERN.match(normalized):
+        raise ValueError("账号需以字母开头，2-32 位，仅允许字母、数字、_ . -")
+    return normalized
+
+
+# 状态字段统一类型：0(正常) / 1(禁用)
+StatusInt = Annotated[int, AfterValidator(status_validator)]
+
+# 账号字段统一类型
+AccountStr = Annotated[str, AfterValidator(account_validator)]
