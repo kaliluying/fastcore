@@ -30,7 +30,8 @@
 补充约定：
 
 - 可配置路径一律进 `settings`；`app/config/path_conf.py` 只保留不可配置的基础设施路径（`BASE_DIR`、`LOG_DIR` 等）。测试与集成 harness 通过 `UPLOAD_FILE_PATH` 环境变量隔离，不要给 `path_conf` 上的常量赋值。
-- 字段级校验器抛 `ValueError`（Pydantic 422），业务规则抛 `CustomException`（统一错误响应）。两者不要混用。
+- 字段级校验器抛 `ValueError`（Pydantic 422），业务规则抛 `CustomException`（统一错误响应）。两者不要混用；混用会让字段错误变成 500，`tests/core/test_validation_error_contract.py` 守住这条契约。
+- 邮箱格式统一由 `EmailStr` 负责，不要再用正则重复校验；需要中文提示时在 `_VALIDATION_ERROR_MAP` / 前缀归一里处理。
 - 查询操作符必须是 `SEARCH_OPS` 中的值，未知操作符直接报错，不再静默降级为无过滤查询。
 
 ## 批次记录
@@ -41,12 +42,12 @@
 | 2 | 查询操作符词表收敛为唯一的 `build_conditions`，删除 `QueueEnum` | `a2c38f57` |
 | 3 | 状态/账号/权限标识校验收敛为 `StatusInt`、`AccountStr` 与 `_permission_value` | `d3314e44` |
 | 4 | 浏览器保存文件收敛为 `saveBlobDownload` / `saveXlsxDownload` | `2558e7e9` |
+| 5 | 密码长度规则收敛为 `PasswordStr`；字段校验器改抛 `ValueError`，邮箱格式交给 `EmailStr` | 本批提交 |
 
 ## 任务池
 
 按价值排序，每项标注可独立实施的前提条件。
 
-- [ ] **字段校验器错误契约**：`mobile_validator` 等抛 `CustomException`，在 Pydantic 校验阶段会变成 500，应改为 `ValueError`（422）。需先确认无测试依赖当前 500 行为。
 - [ ] **上传路径安全逻辑去重**：`app/utils/upload_util.py` 的 `check_path_traversal` / `_sanitize_target_path` 与 `app/api/v1/module_common/file/service.py` 的 `_resolve_upload_path` 都在做目录逃逸防护，应合并为一处。
 - [ ] **前端日期格式常量**：`YYYY-MM-DD HH:mm:ss` / `YYYY-MM-DD` 在 8 处重复，应收敛到 `utils/common` 并统一使用。
 - [ ] **前端表格分页状态**：仅 5 处采用 `useTable`，其余视图手写分页状态；迁移需逐个评估，不做批量重写。

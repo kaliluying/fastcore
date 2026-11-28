@@ -71,6 +71,9 @@ def handle_exception(app: FastAPI) -> None:
     async def validation_exception_handler(request: Request, exc: RequestValidationError) -> JSONResponse:
         raw_msg = exc.errors()[0].get("msg")
         msg = _VALIDATION_ERROR_MAP.get(raw_msg, raw_msg)
+        # EmailStr 的提示随失败原因变化，按前缀归一，保证用户看到中文
+        if isinstance(msg, str) and msg.startswith("value is not a valid email address"):
+            msg = "邮箱地址格式不正确"
         if isinstance(msg, str) and msg.startswith("Value error"):
             msg = msg[11:].lstrip(" ,")
         logger.error(

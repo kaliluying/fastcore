@@ -111,7 +111,7 @@ def test_menu_schema_rejects_wildcards_unsafe_links_and_button_routes() -> None:
             link="https://admin:secret@example.com",
         )
 
-    with pytest.raises(CustomException, match="不允许填写路由名称"):
+    with pytest.raises(ValidationError, match="不允许填写路由名称"):
         MenuCreateSchema(
             name="按钮",
             type=3,

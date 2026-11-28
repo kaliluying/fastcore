@@ -15,7 +15,7 @@ from app.api.v1.module_platform.menu.schema import MenuTreeOutSchema
 from app.api.v1.module_system.role.schema import RoleOutSchema
 from app.core.base_params import BaseQueryParam, UserByQueryParam
 from app.core.base_schema import BaseSchema, UserBySchema
-from app.core.validator import AccountStr, StatusInt, email_validator, mobile_validator
+from app.core.validator import AccountStr, PasswordStr, StatusInt, mobile_validator
 
 
 class CurrentUserUpdateSchema(BaseModel):
@@ -42,14 +42,6 @@ class CurrentUserUpdateSchema(BaseModel):
     def validate_mobile(cls, value: str | None):
         """校验手机号格式。"""
         return mobile_validator(value)
-
-    @field_validator("email")
-    @classmethod
-    def validate_email(cls, value: str | None):
-        """校验邮箱格式。"""
-        if not value:
-            return value
-        return email_validator(value)
 
     @field_validator("gender")
     @classmethod
@@ -91,55 +83,25 @@ class UserChangePasswordSchema(BaseModel):
     """修改密码。"""
 
     old_password: str = Field(..., min_length=6, max_length=128, description="旧密码")
-    new_password: str = Field(..., min_length=6, max_length=128, description="新密码")
-
-    @field_validator("new_password")
-    @classmethod
-    def validate_new_password(cls, value: str):
-        """校验新密码：6-128 位。"""
-        if len(value) < 6:
-            raise ValueError("新密码长度不能少于 6 位")
-        if len(value) > 128:
-            raise ValueError("新密码长度不能超过 128 位")
-        return value
+    new_password: PasswordStr = Field(..., description="新密码")
 
 
 class ResetPasswordSchema(BaseModel):
     """重置密码。"""
 
     id: int = Field(default=0, description="主键ID（已弃用，由路径参数传入）")
-    password: str = Field(..., min_length=6, max_length=128, description="新密码")
-
-    @field_validator("password")
-    @classmethod
-    def validate_password(cls, value: str):
-        """校验新密码：6-128 位。"""
-        if len(value) < 6:
-            raise ValueError("新密码长度不能少于 6 位")
-        if len(value) > 128:
-            raise ValueError("新密码长度不能超过 128 位")
-        return value
+    password: PasswordStr = Field(..., description="新密码")
 
 
 class UserCreateSchema(CurrentUserUpdateSchema):
     """新增用户。"""
 
     username: AccountStr | None = Field(default=None, description="用户名")
-    password: str | None = Field(default=None, min_length=6, max_length=128, description="密码")
+    password: PasswordStr | None = Field(default=None, description="密码")
     status: StatusInt = Field(default=0, description="状态(0:启动 1:停用)")
     description: str | None = Field(default=None, max_length=255, description="备注")
     is_superuser: bool | None = Field(default=False, description="是否超管")
     role_ids: list[int] | None = Field(default=[], description="角色ID列表")
-
-    @field_validator("password")
-    @classmethod
-    def validate_password(cls, value: str | None):
-        """校验密码：6-128 位。"""
-        if value and len(value) < 6:
-            raise ValueError("密码长度不能少于 6 位")
-        if value and len(value) > 128:
-            raise ValueError("密码长度不能超过 128 位")
-        return value
 
 
 class UserUpdateSchema(CurrentUserUpdateSchema):
