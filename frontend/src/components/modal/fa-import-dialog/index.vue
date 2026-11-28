@@ -79,6 +79,7 @@ import { Download, UploadFilled } from "@element-plus/icons-vue";
 import { ElMessage, type UploadUserFile } from "element-plus";
 import { ref, reactive } from "vue";
 import type { IContentConfig, IObject } from "@/components/modal/types";
+import { saveXlsxDownload } from "@/utils/common";
 
 defineOptions({ name: "FaImportDialog", inheritAttrs: false });
 
@@ -235,25 +236,6 @@ const handleFileExceed = () => {
   ElMessage.warning(`只能上传${props.limit}个文件`);
 };
 
-// 浏览器保存文件
-function saveXlsx(fileData: any, fileName: string) {
-  const fileType =
-    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=utf-8";
-
-  const blob = new Blob([fileData], { type: fileType });
-  const downloadUrl = window.URL.createObjectURL(blob);
-
-  const downloadLink = document.createElement("a");
-  downloadLink.href = downloadUrl;
-  downloadLink.download = fileName;
-
-  document.body.appendChild(downloadLink);
-  downloadLink.click();
-
-  document.body.removeChild(downloadLink);
-  window.URL.revokeObjectURL(downloadUrl);
-}
-
 // 下载导入模板
 async function handleDownloadTemplate() {
   try {
@@ -276,7 +258,7 @@ async function handleDownloadTemplate() {
           /* 使用 defaultTemplateFileName */
         }
       }
-      saveXlsx(fileData, fileName);
+      saveXlsxDownload(fileData, fileName);
     } else {
       ElMessage.error("未配置importTemplate");
     }

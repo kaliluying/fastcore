@@ -92,6 +92,7 @@ import KnowledgeAPI, {
   type KnowledgeChunk,
 } from "@/api/module_ai/knowledge";
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
+import { saveBlobDownload } from "@/utils/common";
 
 const props = defineProps<{ document: KnowledgeDocument | null }>();
 const emit = defineEmits<{ close: []; changed: [] }>();
@@ -168,12 +169,7 @@ const download = async () => {
   downloading.value = true;
   try {
     const response = await KnowledgeAPI.downloadDocument(document.id);
-    const url = URL.createObjectURL(response.data);
-    const link = window.document.createElement("a");
-    link.href = url;
-    link.download = document.file_name;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveBlobDownload(response.data, document.file_name);
   } finally {
     downloading.value = false;
   }

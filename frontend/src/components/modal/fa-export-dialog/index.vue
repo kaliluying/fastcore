@@ -71,18 +71,9 @@ import type { IContentConfig, IObject } from "@/components/modal/types";
 import { useThrottleFn } from "@vueuse/core";
 import { type FormInstance, type FormRules, ElMessage } from "element-plus";
 import { nextTick, ref, reactive, computed } from "vue";
+import { saveXlsxDownload } from "@/utils/common";
 
 defineOptions({ name: "FaExportDialog", inheritAttrs: false });
-
-function saveBlobDownload(blob: Blob, rawName: string) {
-  const name = /\.xlsx?$/i.test(rawName) ? rawName : `${rawName}.xlsx`;
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(url);
-}
 
 /**
  * 导出模态框组件属性定义
@@ -206,7 +197,7 @@ async function handleExports() {
       const lastFormData = props.queryParams ?? {};
       if (props.contentConfig.exportsBlobAction) {
         const blob = await props.contentConfig.exportsBlobAction(lastFormData);
-        saveBlobDownload(blob, filename as string);
+        saveXlsxDownload(blob, filename as string);
         ElMessage.success("导出成功");
         return;
       }
@@ -232,17 +223,17 @@ async function handleExports() {
     if (exportsFormData.origin === ExportsOriginEnum.REMOTE) {
       worksheet.addRows(remoteRows ?? []);
       const buffer = await workbook.xlsx.writeBuffer();
-      saveXlsx(buffer, filename as string);
+      saveXlsxDownload(buffer, filename as string);
     } else if (exportsFormData.origin === ExportsOriginEnum.SELECTED) {
       const rows = props.selectionData ?? [];
       worksheet.addRows(rows);
       const buffer = await workbook.xlsx.writeBuffer();
-      saveXlsx(buffer, filename as string);
+      saveXlsxDownload(buffer, filename as string);
     } else {
       const rows = props.pageData ?? [];
       worksheet.addRows(rows);
       const buffer = await workbook.xlsx.writeBuffer();
-      saveXlsx(buffer, filename as string);
+      saveXlsxDownload(buffer, filename as string);
     }
     ElMessage.success("导出成功");
   } catch (error) {
@@ -270,30 +261,6 @@ const handleExportsSubmit = useThrottleFn(async () => {
     exporting.value = false;
   }
 }, 3000);
-
-// 浏览器保存文件
-function saveXlsx(fileData: any, fileName: string) {
-  try {
-    const fileType =
-      "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=utf-8";
-
-    const blob = new Blob([fileData], { type: fileType });
-    const downloadUrl = window.URL.createObjectURL(blob);
-
-    const downloadLink = document.createElement("a");
-    downloadLink.href = downloadUrl;
-    downloadLink.download = fileName;
-
-    document.body.appendChild(downloadLink);
-    downloadLink.click();
-
-    document.body.removeChild(downloadLink);
-    window.URL.revokeObjectURL(downloadUrl);
-  } catch (error) {
-    console.error("保存文件失败:", error);
-    ElMessage.error("保存文件失败");
-  }
-}
 
 // 提供给父组件的方法
 defineExpose({

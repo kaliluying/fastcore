@@ -115,6 +115,38 @@ export function formatToDate(date?: dayjs.ConfigType, format: string = DATE_FORM
 }
 
 /**
+ * 触发浏览器保存 Blob（导出文件、下载模板、附件下载共用）。
+ *
+ * @param blob - 待保存的文件内容
+ * @param fileName - 保存的文件名
+ */
+export function saveBlobDownload(blob: Blob, fileName: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = fileName;
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
+  URL.revokeObjectURL(url);
+}
+
+/** xlsx 工作簿 MIME 类型（ExcelJS 导出与导入模板共用）。 */
+export const XLSX_MIME =
+  "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet;charset=utf-8";
+
+/**
+ * 保存 xlsx 文件，文件名缺少 .xlsx/.xls 后缀时自动补全。
+ *
+ * @param fileData - 工作簿缓冲区
+ * @param fileName - 保存的文件名
+ */
+export function saveXlsxDownload(fileData: BlobPart, fileName: string): void {
+  const name = /\.xlsx?$/i.test(fileName) ? fileName : `${fileName}.xlsx`;
+  saveBlobDownload(new Blob([fileData], { type: XLSX_MIME }), name);
+}
+
+/**
  * 分页数据全量获取工具
  *
  * 用于需要获取全量数据的场景，如数据导出、批量操作等
