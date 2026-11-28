@@ -29,7 +29,7 @@ from .bm25_index import BM25KnowledgeIndex, get_cached_bm25_index
 from .chroma_store import ChromaKnowledgeStore, get_cached_chroma_store
 from .crud import KnowledgeBaseCRUD, KnowledgeChunkCRUD, KnowledgeDocumentCRUD
 from .embedding import EmbeddingClient, get_cached_embedding_client
-from .extractors import DocumentExtractionError, extract_text
+from .extractors import DocumentExtractionError, extract_text, is_supported_document
 from .model import KnowledgeBaseModel, KnowledgeDocumentModel
 from .schema import KnowledgeDocumentOutSchema
 from .text_splitter import split_text
@@ -685,8 +685,8 @@ class KnowledgeDocumentLifecycle:
     async def _save_upload_file(self, file: UploadFile, *, upload_owner: str) -> Path:
         UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
         suffix = Path(file.filename or "").suffix.lower()
-        if suffix not in {".txt", ".md", ".pdf", ".docx"}:
-            raise CustomException(msg="only txt, md, pdf, and docx documents are supported")
+        if not is_supported_document(file.filename):
+            raise CustomException(msg="仅支持 TXT、MD、PDF、DOCX 文档")
         # 文件名记录持久化上传意图；所属记录行保持锁定直至提交或回滚。
         file_path = UPLOAD_DIR / f"{upload_owner}-{uuid.uuid4().hex}{suffix}"
         from app.utils.upload_util import UploadUtil

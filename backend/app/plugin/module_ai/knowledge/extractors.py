@@ -12,6 +12,14 @@ from pypdf import PdfReader
 class DocumentExtractionError(ValueError):
     """可安全展示给用户、并支持其采取措施的文档解析错误。"""
 
+# 知识库可解析的文档格式；上传校验与附件解析共用这一处声明。
+SUPPORTED_DOCUMENT_SUFFIXES: frozenset[str] = frozenset({".txt", ".md", ".pdf", ".docx"})
+
+
+def is_supported_document(filename: str | None) -> bool:
+    """判断文件是否属于知识库可解析的文档格式。"""
+    return Path(filename or "").suffix.lower() in SUPPORTED_DOCUMENT_SUFFIXES
+
 
 def _ocr_pdf_page(path: Path, page_number: int) -> str:
     renderer, recognizer = shutil.which("pdftoppm"), shutil.which("tesseract")
