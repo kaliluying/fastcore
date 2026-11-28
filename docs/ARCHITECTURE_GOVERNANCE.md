@@ -69,13 +69,16 @@
 | 8 | 日期格式字面量收敛为 `DATE_FORMAT` / `DATE_TIME_FORMAT` | `835c96f1` |
 | 9 | 知识库可解析文档格式声明收敛为 `is_supported_document` | `6c168113` |
 | 10 | 前端 `api`/`store` 分层方向转为可执行规则 | `aa0c9b11` |
-| 11 | Vite、Vitest 和架构测试从 TypeScript 路径派生目录别名，删除三份手写表；保留打包器的目录前缀语义 | `refactor(build)` |
+| 11 | Vite、Vitest 和架构测试从 TypeScript 路径派生目录别名，删除三份手写表；保留打包器的目录前缀语义 | `0db89a47` |
+| 12 | 创建会话与重命名复用字段类型 `SessionTitle`；保留两个独立 OpenAPI 请求模型，不让更新接口继承创建接口未来可能新增的字段 | `refactor(chat)` |
 
 ## 当前状态
 
 批次 1–10 的历史记录：后端 `pytest` 1328 passed（含 7 subtests），前端 `vitest` 333 passed，工具链、`ruff`、`vue-tsc`、`prettier` 通过。这不是后来批次或生产环境的验证结果。
 
 2026-11-28 从 `5f4321ae` 在隔离 worktree 继续：基线 902 个受版本控制文件，按源码、模板、迁移、测试、工具链与历史文档分区检查，不等同于逐行审计。批次 11 基线边界检查 4 项，变更后 5 项、全部 333 项 Vitest、`pnpm build`（含类型检查）通过。两个依赖环境均按仓库 lockfile 准备，不加载主工作区私有环境文件。
+
+批次 12：先用 HTTP 契约测试固定修剪空白、原始长度限制和 422，再更换字段实现。`pytest tests/test_api_module_ai.py::TestAiChat tests/test_ai_chat_service.py` 23 项通过；独立复审比较两种请求模型各 14 组输入的值及完整错误，未发现差异。SQL 读回来自隔离测试库，不以此声称正式数据库验证。
 
 ## 任务池
 

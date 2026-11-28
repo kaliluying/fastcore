@@ -41,9 +41,10 @@ class TestAiChat:
     """会话真实 CRUD，以及未经认证的 AI 请求边界。"""
 
     def test_session_crud(self, ai_client: TestClient, auth_headers: dict) -> None:
-        response = ai_client.post("/ai/chat/create", headers=auth_headers, json={"title": "测试会话"})
+        response = ai_client.post("/ai/chat/create", headers=auth_headers, json={"title": "  测试会话  "})
         assert response.status_code == 200
         created = response.json()["data"]
+        assert created["title"] == "测试会话"
         session_id = created["session_id"]
         assert created["runs"] == created["messages"] == []
         for field in ("agent_id", "team_id", "workflow_id", "agent_data", "team_data", "workflow_data", "metadata", "summary"):
@@ -56,12 +57,17 @@ class TestAiChat:
             detail = ai_client.get(f"/ai/chat/detail/{session_id}", headers=auth_headers)
             assert detail.status_code == 200
             assert detail.json()["data"] == created
-            assert_route(ai_client, "PUT", f"/ai/chat/update/{session_id}", auth=auth_headers, json={"title": "更新会话"})
+            assert_route(ai_client, "PUT", f"/ai/chat/update/{session_id}", auth=auth_headers, json={"title": " 更新会话 "})
             updated = ai_client.get(f"/ai/chat/detail/{session_id}", headers=auth_headers)
             assert updated.status_code == 200
             assert updated.json()["data"]["title"] == "更新会话"
         finally:
             assert_route(ai_client, "DELETE", "/ai/chat/delete", auth=auth_headers, json=[session_id])
+
+    @pytest.mark.parametrize("title", ["", "   ", " " + "字" * 200])
+    def test_create_and_update_reject_invalid_titles(self, ai_client: TestClient, auth_headers: dict, title: str) -> None:
+        for method, path in [("POST", "/ai/chat/create"), ("PUT", "/ai/chat/update/unused")]:
+            assert_route(ai_client, method, path, auth=auth_headers, json={"title": title}, expected_status=422)
 
     @pytest.mark.parametrize(
         ("method", "path", "payload"),

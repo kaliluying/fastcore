@@ -1,8 +1,8 @@
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import Query
-from pydantic import BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator
 
 from app.core.base_params import BaseQueryParam, UserByQueryParam
 from app.plugin.module_ai.config import validate_model_base_url
@@ -29,32 +29,24 @@ class ChatQuerySchema(BaseModel):
         return value
 
 
+def _strip_session_title(value: str) -> str:
+    title = value.strip()
+    if not title:
+        raise ValueError("会话标题长度必须在 1-200 个字符之间")
+    return title
+
+SessionTitle = Annotated[str, Field(min_length=1, max_length=200, description="Session title"), AfterValidator(_strip_session_title)]
+
 class ChatSessionCreateSchema(BaseModel):
     """创建聊天会话的请求。"""
 
-    title: str = Field(..., min_length=1, max_length=200, description="Session title")
-
-    @field_validator("title")
-    @classmethod
-    def validate_title(cls, value: str) -> str:
-        value = value.strip()
-        if len(value) < 1 or len(value) > 200:
-            raise ValueError("会话标题长度必须在 1-200 个字符之间")
-        return value
+    title: SessionTitle
 
 
 class ChatSessionUpdateSchema(BaseModel):
     """更新聊天会话的请求。"""
 
-    title: str = Field(..., min_length=1, max_length=200, description="Session title")
-
-    @field_validator("title")
-    @classmethod
-    def validate_title(cls, value: str) -> str:
-        value = value.strip()
-        if len(value) < 1 or len(value) > 200:
-            raise ValueError("会话标题长度必须在 1-200 个字符之间")
-        return value
+    title: SessionTitle
 
 
 @dataclass
