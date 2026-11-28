@@ -1,0 +1,59 @@
+# 架构治理台账
+
+本文件是架构降熵工作的唯一进度来源：已完成批次、已确立的规范、待办任务池和待确认事项都记录在这里。整体架构与开发约定见 `docs/ARCHITECTURE_AND_DEVELOPMENT.md`，模块开发规则见 `docs/MODULE_DEVELOPMENT.md`。
+
+## 治理循环
+
+每批改进都走完整闭环，缺一步就不算完成：
+
+1. 扫描并定位熵（重复实现、平行方案、隐式耦合、失效抽象）。
+2. 列出真实调用方，确认哪些契约必须保留。
+3. 给出候选方案，选总复杂度最低者（优先删除，其次复用）。
+4. 建立行为基线并验证。
+5. 一批完整迁移：迁移所有调用方 + 删除被替代实现。
+6. 独立复审 diff，运行验证。
+7. 把结论固化为可执行的防回归检查。
+8. 记录到本文件，一次提交。
+
+约束：不为未来假设增加抽象；不搬目录凑形式；不合并语义不同的概念；不牺牲可读性换行数。删除一层抽象前先做删除测试——复杂性应当收进模块内部，而不是扩散到调用方。
+
+## 已确立的规范与对应防回归检查
+
+| 规范 | 单一来源 | 防回归检查 |
+| --- | --- | --- |
+| 上传/静态/下载目录只有一处定义 | `app/config/setting.py` 的 `UPLOAD_FILE_PATH` / `STATIC_ROOT` | `backend/tests/core/test_config_paths.py` |
+| 查询操作符词表只有一份 | `app/core/base_crud.py` 的 `build_conditions` / `SEARCH_OPS` | `backend/tests/core/test_base_crud_filters.py` |
+| 状态、账号字段校验只有一份 | `app/core/validator.py` 的 `StatusInt` / `AccountStr` | `backend/tests/core/test_schema_validators.py` |
+| 浏览器保存文件只有一份实现 | `frontend/src/utils/common/index.ts` 的 `saveBlobDownload` / `saveXlsxDownload` | `frontend/tests/download-helper.test.cjs` |
+| AI 模块依赖方向 | `docs/MODULE_DEVELOPMENT.md` | `backend/tests/test_module_boundaries.py`、`frontend/tests/module-boundaries.test.cjs` |
+
+补充约定：
+
+- 可配置路径一律进 `settings`；`app/config/path_conf.py` 只保留不可配置的基础设施路径（`BASE_DIR`、`LOG_DIR` 等）。测试与集成 harness 通过 `UPLOAD_FILE_PATH` 环境变量隔离，不要给 `path_conf` 上的常量赋值。
+- 字段级校验器抛 `ValueError`（Pydantic 422），业务规则抛 `CustomException`（统一错误响应）。两者不要混用。
+- 查询操作符必须是 `SEARCH_OPS` 中的值，未知操作符直接报错，不再静默降级为无过滤查询。
+
+## 批次记录
+
+| 批次 | 内容 | 提交 |
+| --- | --- | --- |
+| 1 | 私有存储目录统一由 `settings` 提供，删除 `path_conf` 中三份失效常量，修正 e2e 上传隔离 | `8b1528a1` |
+| 2 | 查询操作符词表收敛为唯一的 `build_conditions`，删除 `QueueEnum` | `a2c38f57` |
+| 3 | 状态/账号/权限标识校验收敛为 `StatusInt`、`AccountStr` 与 `_permission_value` | `d3314e44` |
+| 4 | 浏览器保存文件收敛为 `saveBlobDownload` / `saveXlsxDownload` | `2558e7e9` |
+
+## 任务池
+
+按价值排序，每项标注可独立实施的前提条件。
+
+- [ ] **字段校验器错误契约**：`mobile_validator` 等抛 `CustomException`，在 Pydantic 校验阶段会变成 500，应改为 `ValueError`（422）。需先确认无测试依赖当前 500 行为。
+- [ ] **上传路径安全逻辑去重**：`app/utils/upload_util.py` 的 `check_path_traversal` / `_sanitize_target_path` 与 `app/api/v1/module_common/file/service.py` 的 `_resolve_upload_path` 都在做目录逃逸防护，应合并为一处。
+- [ ] **前端日期格式常量**：`YYYY-MM-DD HH:mm:ss` / `YYYY-MM-DD` 在 8 处重复，应收敛到 `utils/common` 并统一使用。
+- [ ] **前端表格分页状态**：仅 5 处采用 `useTable`，其余视图手写分页状态；迁移需逐个评估，不做批量重写。
+- [ ] **前端模块边界规则**：`tests/module-boundaries.test.cjs` 只约束 `utils` 层的桶导入与循环依赖，尚无 views ↔ api ↔ store 的方向规则。
+
+## 待确认（需要产品/架构决策，暂不实施）
+
+- `ResetPasswordSchema.id` 标注为已弃用，是否可以从 API 契约中移除。
+- `build_conditions` 中模板 CRUD 才用到的操作符（`gt`/`ge`/`lt`/`le`/`ne`/`date`/`month` 等）是否随模块模板一起精简。
+- `views/module_ai/memory/index.vue` 实为会话记录，与菜单种子数据绑定，重命名需同步数据库与前端测试。
