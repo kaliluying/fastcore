@@ -3,7 +3,6 @@ from dataclasses import dataclass
 
 from fastapi import Query
 
-from app.common.enums import QueueEnum
 from app.core.validator import DateTimeStr
 
 
@@ -79,10 +78,10 @@ class BaseQueryParam(QueryParam):
     def __post_init__(self) -> None:
         ct = self.created_time
         if isinstance(ct, list) and len(ct) == 2:
-            self.created_time = (QueueEnum.between.value, (ct[0], ct[1]))
+            self.created_time = ("between", (ct[0], ct[1]))
         ut = self.updated_time
         if isinstance(ut, list) and len(ut) == 2:
-            self.updated_time = (QueueEnum.between.value, (ut[0], ut[1]))
+            self.updated_time = ("between", (ut[0], ut[1]))
 
 
 @dataclass
@@ -94,6 +93,6 @@ class UserByQueryParam(QueryParam):
 
     def __post_init__(self) -> None:
         if isinstance(self.created_id, int):
-            self.created_id = (QueueEnum.eq.value, self.created_id)
+            self.created_id = ("eq", self.created_id)
         if isinstance(self.updated_id, int):
-            self.updated_id = (QueueEnum.eq.value, self.updated_id)
+            self.updated_id = ("eq", self.updated_id)

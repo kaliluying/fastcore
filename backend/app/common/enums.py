@@ -36,25 +36,6 @@ class RedisInitKeyConfig(Enum):
         return self.value.get("remark", "")
 
 
-@unique
-class QueueEnum(str, Enum):
-    """队列枚举。"""
-
-    none = "None"
-    not_none = "not None"
-    date = "date"
-    month = "month"
-    like = "like"
-    eq = "eq" or "=="
-    in_ = "in"
-    between = "between"
-    ne = "!=" or "ne"
-    gt = ">" or "gt"
-    ge = ">=" or "ge"
-    lt = "<" or "lt"
-    le = "<=" or "le"
-
-
 class PermissionFilterStrategy(str, Enum):
     """权限过滤策略枚举。
 

@@ -3,7 +3,6 @@ from dataclasses import dataclass
 from fastapi import Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
-from app.common.enums import QueueEnum
 from app.core.base_params import BaseQueryParam, UserByQueryParam
 from app.core.base_schema import BaseSchema, UserBySchema
 
@@ -58,9 +57,9 @@ class LoginLogQueryParam(BaseQueryParam, UserByQueryParam):
 
     def __post_init__(self) -> None:
         if self.username:
-            self.username = (QueueEnum.like.value, self.username)
+            self.username = ("like", self.username)
         if isinstance(self.status, int):
-            self.status = (QueueEnum.eq.value, self.status)
+            self.status = ("eq", self.status)
 
 
 @dataclass
@@ -74,13 +73,13 @@ class OperationLogQueryParam(BaseQueryParam, UserByQueryParam):
 
     def __post_init__(self) -> None:
         if self.request_path:
-            self.request_path = (QueueEnum.like.value, self.request_path)
+            self.request_path = ("like", self.request_path)
         if self.request_method:
-            self.request_method = (QueueEnum.eq.value, self.request_method)
+            self.request_method = ("eq", self.request_method)
         if self.username:
-            self.username = (QueueEnum.like.value, self.username)
+            self.username = ("like", self.username)
         if isinstance(self.status, int):
-            self.status = (QueueEnum.eq.value, self.status)
+            self.status = ("eq", self.status)
 
 
 class OperationLogOutSchema(BaseSchema, UserBySchema):

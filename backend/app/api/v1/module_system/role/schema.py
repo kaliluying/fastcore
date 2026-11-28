@@ -10,7 +10,6 @@ from pydantic import (
 )
 
 from app.api.v1.module_platform.menu.schema import MenuOutSchema
-from app.common.enums import QueueEnum
 from app.core.base_params import BaseQueryParam, UserByQueryParam
 from app.core.base_schema import BaseSchema, UserBySchema
 from app.core.validator import validate_required_code
@@ -83,8 +82,8 @@ class RoleQueryParam(BaseQueryParam, UserByQueryParam):
     status: int | None = Query(None, description="状态(0:启动 1:停用)")
 
     def __post_init__(self) -> None:
-        self.name = (QueueEnum.like.value, self.name)
+        self.name = ("like", self.name)
         if self.code:
-            self.code = (QueueEnum.like.value, self.code)
+            self.code = ("like", self.code)
         if self.status is not None:
-            self.status = (QueueEnum.eq.value, self.status)
+            self.status = ("eq", self.status)

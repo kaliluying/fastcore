@@ -13,7 +13,6 @@ from pydantic import (
 
 from app.api.v1.module_platform.menu.schema import MenuTreeOutSchema
 from app.api.v1.module_system.role.schema import RoleOutSchema
-from app.common.enums import QueueEnum
 from app.core.base_params import BaseQueryParam, UserByQueryParam
 from app.core.base_schema import BaseSchema, UserBySchema
 from app.core.validator import email_validator, mobile_validator
@@ -234,11 +233,11 @@ class UserQueryParam(BaseQueryParam, UserByQueryParam):
     status: int | None = Query(None, description="是否可用")
 
     def __post_init__(self) -> None:
-        self.username = (QueueEnum.like.value, self.username)
-        self.name = (QueueEnum.like.value, self.name)
+        self.username = ("like", self.username)
+        self.name = ("like", self.name)
         if self.mobile:
-            self.mobile = (QueueEnum.like.value, self.mobile)
+            self.mobile = ("like", self.mobile)
         if self.email:
-            self.email = (QueueEnum.like.value, self.email)
+            self.email = ("like", self.email)
         if self.status:
-            self.status = (QueueEnum.eq.value, self.status)
+            self.status = ("eq", self.status)

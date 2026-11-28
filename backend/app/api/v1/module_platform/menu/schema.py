@@ -6,7 +6,6 @@ from urllib.parse import urlparse
 from fastapi import Query
 from pydantic import BaseModel, ConfigDict, Field, field_validator, model_validator
 
-from app.common.enums import QueueEnum
 from app.core.base_params import BaseQueryParam
 from app.core.base_schema import BaseSchema
 from app.core.validator import menu_request_validator
@@ -329,14 +328,14 @@ class MenuQueryParam(BaseQueryParam):
 
     def __post_init__(self) -> None:
         if self.name:
-            self.name = (QueueEnum.like.value, self.name)
+            self.name = ("like", self.name)
         if self.route_path:
-            self.route_path = (QueueEnum.like.value, self.route_path)
+            self.route_path = ("like", self.route_path)
         if self.component_path:
-            self.component_path = (QueueEnum.like.value, self.component_path)
+            self.component_path = ("like", self.component_path)
         if self.permission:
-            self.permission = (QueueEnum.like.value, self.permission)
+            self.permission = ("like", self.permission)
         if self.description:
-            self.description = (QueueEnum.like.value, self.description)
+            self.description = ("like", self.description)
         if self.status:
-            self.status = (QueueEnum.eq.value, self.status)
+            self.status = ("eq", self.status)

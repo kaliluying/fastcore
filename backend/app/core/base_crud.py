@@ -17,7 +17,7 @@
 
 from collections.abc import Sequence
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, TypeVar
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, get_args
 
 from pydantic import BaseModel
 from sqlalchemy import asc, delete, desc, false, func, literal_column, select, update
@@ -36,6 +36,81 @@ if TYPE_CHECKING:
     from sqlalchemy.engine import Result
 
 OutSchemaType = TypeVar("OutSchemaType", bound=BaseModel)
+
+# 搜索条件的操作符词表：这是唯一权威定义，调用方用 (操作符, 值) 元组表达筛选。
+SearchOp = Literal[
+    "None", "not None", "date", "month", "like", "in", "between",
+    "!=", "ne", ">", "gt", ">=", "ge", "<", "lt", "<=", "le", "eq", "==",
+]
+SEARCH_OPS: frozenset[str] = frozenset(get_args(SearchOp))
+
+
+def build_conditions(model: type[MappedBase], search: dict[str, Any]) -> list[ColumnElement]:
+    """把 `(操作符, 值)` 形式的搜索条件翻译成 SQL 条件。
+
+    值不是元组时按等值比较；空值条件被忽略。未知操作符直接报错，
+    避免拼写错误被静默忽略后变成不过滤查询。
+    """
+    conditions: list[ColumnElement] = []
+
+    if hasattr(model, "is_deleted"):
+        conditions.append(getattr(model, "is_deleted") == False)  # noqa: E712
+
+    for key, value in search.items():
+        if value is None or value == "":
+            continue
+
+        attr = getattr(model, key)
+        if not isinstance(value, tuple):
+            conditions.append(attr == value)
+            continue
+
+        if len(value) != 2:
+            raise CustomException(msg=f"查询条件格式错误: {key}")
+        seq, val = value
+        if seq not in SEARCH_OPS:
+            raise CustomException(msg=f"不支持的查询操作符: {seq}")
+        if seq == "None":
+            conditions.append(attr.is_(None))
+        elif seq == "not None":
+            conditions.append(attr.isnot(None))
+        elif seq == "date" and val:
+            dt = datetime.strptime(val, "%Y-%m-%d")
+            conditions.append(attr >= dt)
+            conditions.append(attr < dt + timedelta(days=1))
+        elif seq == "month" and val:
+            dt = datetime.strptime(val, "%Y-%m")
+            next_month = (
+                dt.replace(year=dt.year + 1, month=1)
+                if dt.month == 12
+                else dt.replace(month=dt.month + 1)
+            )
+            conditions.append(attr >= dt)
+            conditions.append(attr < next_month)
+        elif seq == "like" and val:
+            conditions.append(attr.like(f"%{val}%"))
+        elif seq == "in":
+            if val is None:
+                continue
+            if isinstance(val, (list, tuple, set)) and len(val) == 0:
+                conditions.append(false())
+            else:
+                conditions.append(attr.in_(val))
+        elif seq == "between" and isinstance(val, (list, tuple)) and len(val) == 2:
+            conditions.append(attr.between(val[0], val[1]))
+        elif seq in ("!=", "ne") and val is not None:
+            conditions.append(attr != val)
+        elif seq in (">", "gt") and val is not None:
+            conditions.append(attr > val)
+        elif seq in (">=", "ge") and val is not None:
+            conditions.append(attr >= val)
+        elif seq in ("<", "lt") and val is not None:
+            conditions.append(attr < val)
+        elif seq in ("<=", "le") and val is not None:
+            conditions.append(attr <= val)
+        elif seq in ("eq", "==") and val is not None:
+            conditions.append(attr == val)
+    return conditions
 
 
 class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaType: BaseModel]:
@@ -98,7 +173,7 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
         Returns:
             对象实例或 None
         """
-        conditions = await self.__build_conditions(**kwargs)
+        conditions = build_conditions(self.model, kwargs)
         sql = select(self.model).where(*conditions)
         for opt in self.__loader_options(preload):
             sql = sql.options(opt)
@@ -185,7 +260,7 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
             记录数
         """
         try:
-            conditions = await self.__build_conditions(**kwargs)
+            conditions = build_conditions(self.model, kwargs)
             count_sql = select(func.count()).select_from(self.model).where(*conditions)
             count_sql = await self.__filter_permissions(count_sql)
             result: Result = await self.db.execute(count_sql)
@@ -215,7 +290,7 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
             对象列表
         """
         try:
-            conditions = await self.__build_conditions(**(search or {}))
+            conditions = build_conditions(self.model, search or {})
             order = order_by or [{"id": "asc"}]
             sql = select(self.model).where(*conditions).order_by(*self._parse_order(order))
             for opt in self.__loader_options(preload):
@@ -253,7 +328,7 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
         if children_attr is None:
             children_attr = getattr(self.model, "__tree_children_attr__", "children")
         try:
-            conditions = await self.__build_conditions(**(search or {}))
+            conditions = build_conditions(self.model, search or {})
             order = order_by or [{"id": "asc"}]
             sql = select(self.model).where(*conditions).order_by(*self._parse_order(order))
 
@@ -296,7 +371,7 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
             PageResultSchema: 分页结果
         """
         try:
-            conditions = await self.__build_conditions(**(search or {}))
+            conditions = build_conditions(self.model, search or {})
             order = order_by or [{"id": "asc"}]
 
             mapper = sa_inspect(self.model)
@@ -474,63 +549,6 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
             return sql
         filter_obj = Permission(model=self.model, auth=self.auth)
         return await filter_obj.filter_query(sql)
-
-    async def __build_conditions(self, **kwargs) -> list[ColumnElement]:
-        conditions: list[ColumnElement] = []
-
-        if hasattr(self.model, "is_deleted"):
-            conditions.append(getattr(self.model, "is_deleted") == False)  # noqa: E712
-
-        for key, value in kwargs.items():
-            if value is None or value == "":
-                continue
-
-            attr = getattr(self.model, key)
-            if isinstance(value, tuple):
-                seq, val = value
-                if seq == "None":
-                    conditions.append(attr.is_(None))
-                elif seq == "not None":
-                    conditions.append(attr.isnot(None))
-                elif seq == "date" and val:
-                    dt = datetime.strptime(val, "%Y-%m-%d")
-                    conditions.append(attr >= dt)
-                    conditions.append(attr < dt + timedelta(days=1))
-                elif seq == "month" and val:
-                    dt = datetime.strptime(val, "%Y-%m")
-                    next_month = (
-                        dt.replace(year=dt.year + 1, month=1)
-                        if dt.month == 12
-                        else dt.replace(month=dt.month + 1)
-                    )
-                    conditions.append(attr >= dt)
-                    conditions.append(attr < next_month)
-                elif seq == "like" and val:
-                    conditions.append(attr.like(f"%{val}%"))
-                elif seq == "in":
-                    if val is None:
-                        continue
-                    if isinstance(val, (list, tuple, set)) and len(val) == 0:
-                        conditions.append(false())
-                    else:
-                        conditions.append(attr.in_(val))
-                elif seq == "between" and isinstance(val, (list, tuple)) and len(val) == 2:
-                    conditions.append(attr.between(val[0], val[1]))
-                elif seq in ("!=", "ne") and val is not None:
-                    conditions.append(attr != val)
-                elif seq in (">", "gt") and val is not None:
-                    conditions.append(attr > val)
-                elif seq in (">=", "ge") and val is not None:
-                    conditions.append(attr >= val)
-                elif seq in ("<", "lt") and val is not None:
-                    conditions.append(attr < val)
-                elif seq in ("<=", "le") and val is not None:
-                    conditions.append(attr <= val)
-                elif seq in ("eq", "==") and val is not None:
-                    conditions.append(attr == val)
-            else:
-                conditions.append(attr == value)
-        return conditions
 
     def _parse_order(
         self, order: list[dict[str, str]]
