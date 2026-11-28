@@ -86,3 +86,31 @@ test("static imports reachable from utilities do not form circular dependencies"
   }
   for (const file of graph.keys()) if (file.startsWith(`${root}/utils/`)) visit(file);
 });
+
+const LAYER_RULES = [
+  { layer: "api", banned: ["views", "store", "router", "components", "hooks"] },
+  { layer: "store", banned: ["views", "components"] },
+];
+
+function layerViolations({ layer, banned }) {
+  const violations = [];
+  for (const [file, dependencies] of graph) {
+    if (!file.startsWith(`${root}/${layer}/`)) continue;
+    for (const dependency of dependencies) {
+      const target = path.relative(root, dependency).split(path.sep)[0];
+      if (banned.includes(target))
+        violations.push(`${path.relative(root, file)} -> ${path.relative(root, dependency)}`);
+    }
+  }
+  return violations;
+}
+
+for (const rule of LAYER_RULES) {
+  test(`${rule.layer} 层不依赖 ${rule.banned.join("/")}`, () => {
+    assert.deepEqual(
+      layerViolations(rule),
+      [],
+      "依赖方向只能自上而下，见 docs/ARCHITECTURE_GOVERNANCE.md"
+    );
+  });
+}
