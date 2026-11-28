@@ -70,7 +70,8 @@
 | 9 | 知识库可解析文档格式声明收敛为 `is_supported_document` | `6c168113` |
 | 10 | 前端 `api`/`store` 分层方向转为可执行规则 | `aa0c9b11` |
 | 11 | Vite、Vitest 和架构测试从 TypeScript 路径派生目录别名，删除三份手写表；保留打包器的目录前缀语义 | `0db89a47` |
-| 12 | 创建会话与重命名复用字段类型 `SessionTitle`；保留两个独立 OpenAPI 请求模型，不让更新接口继承创建接口未来可能新增的字段 | `refactor(chat)` |
+| 12 | 创建会话与重命名复用字段类型 `SessionTitle`；保留两个独立 OpenAPI 请求模型，不让更新接口继承创建接口未来可能新增的字段 | `8073d8ae` |
+| 13 | 分页响应只沿 `data` 解包一次；分开线上响应、适配器输入和 Hook 返回类型，移除 `useTableImpl` 转发 | `fix(table)` |
 
 ## 当前状态
 
@@ -78,7 +79,9 @@
 
 2026-11-28 从 `5f4321ae` 在隔离 worktree 继续：基线 902 个受版本控制文件，按源码、模板、迁移、测试、工具链与历史文档分区检查，不等同于逐行审计。批次 11 基线边界检查 4 项，变更后 5 项、全部 333 项 Vitest、`pnpm build`（含类型检查）通过。两个依赖环境均按仓库 lockfile 准备，不加载主工作区私有环境文件。
 
-批次 12：先用 HTTP 契约测试固定修剪空白、原始长度限制和 422，再更换字段实现。`pytest tests/test_api_module_ai.py::TestAiChat tests/test_ai_chat_service.py` 23 项通过；独立复审比较两种请求模型各 14 组输入的值及完整错误，未发现差异。SQL 读回来自隔离测试库，不以此声称正式数据库验证。
+批次 12：先用 HTTP 契约测试固定修剪空白、原始长度限制和 422，再更换字段实现。`pytest tests/test_api_module_ai.py::TestAiChat tests/test_ai_chat_service.py` 23 项通过；独立复审比较两种请求模型各 14 组输入的值及完整错误，未发现差异。另用 `integration/agent_acceptance.py:provision` 分别启动临时 MySQL 8.4.13、PostgreSQL 18.7 与 Redis 8.12.0：登录 → 创建带空格的标题 → 重命名 → 两个入口各拒绝纯空白、原始超长输入（422）→ 详情读回最后一次成功的标题，两库均通过。未调用外部模型。
+
+批次 13：用户列表的行类型断言在旧实现实际得到 `never`；Axios 外层 `data` 也被读取两次。修复后 `vue-tsc` 与 20 项目标测试通过；独立复审发现自定义适配器接收原始 Axios 响应，已修正声明并加入挂载回归。`node frontend/tests/table-menu-e2e.cjs` 在真实 Chrome 验证两个日志列表独立取数及刷新重放（临时 SQLite、模拟 Redis）。
 
 ## 任务池
 
@@ -88,7 +91,7 @@
 - [ ] **前端表格分页状态**：仅 5 处采用 `useTable`，其余视图手写分页状态；迁移需逐个评估，不做批量重写。
 - [ ] **前端 utils 层的既存反向依赖**：`utils/navigation`、`utils/ui` 读取 setting/worktab store，`utils/table` 渲染表格组件；暂时无法把「utils 不依赖 store/components」变成硬规则，若要收敛需先把这些能力迁到应用层（router 或 hooks）。
 - [ ] **前后端文档格式规则漂移**：前端 `DocumentInspector.vue` 的 `/\\.(txt|md|pdf|docx)$/i` 与后端 `SUPPORTED_DOCUMENT_SUFFIXES` 是两条独立声明，无法共享代码；格式调整时需同步，或改为由接口下发能力描述。
-- [ ] **前端分页词汇双轨**：接口契约是 `PageResult`（`items/page_no/page_size/has_next`），`useTable` 内部用 `ApiResponse`（`records/current/size`）并做一次映射；是否统一为一种词汇需要评审，涉及 `useTable` 与 5 个视图。
+- [x] **前端分页词汇分界**：`PageResult` 是线上形状；导出的 Hook `fetchData` / `onSuccess` / 自定义适配器使用 `records/current/size`。强制改名会改变源码使用方的契约。保留一次明确映射；不再把表格的本地 `ApiResponse` 类型当成 HTTP 信封推导行类型。
 
 ## 待确认（需要产品/架构决策，暂不实施）
 

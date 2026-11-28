@@ -35,7 +35,7 @@ import {
   createSmartDebounce,
   createErrorHandler,
   tableConfig,
-  type ApiResponse,
+  type ApiResponse as TablePage,
   type TableError,
 } from "@/utils/table/request";
 
@@ -48,9 +48,6 @@ const globalListNetworkInflight = new WeakMap<
 // --- 类型推导（由 apiFn / 响应类型反推记录类型） ---
 type InferApiParams<T> = T extends (params: infer P) => any ? P : never;
 type UnwrapAxiosResponse<T> = T extends AxiosResponse<infer D> ? D : T;
-type InferApiResponse<T> = T extends (params: any) => Promise<infer R>
-  ? UnwrapAxiosResponse<R>
-  : never;
 type InferRecordType<T> =
   T extends ApiResponse<PageResult<infer U>>
     ? U
@@ -61,6 +58,9 @@ type InferRecordType<T> =
         : T extends (infer U)[]
           ? U
           : never;
+type ApiRow<TApiFn extends (params: any) => Promise<any>> = InferRecordType<
+  UnwrapAxiosResponse<Awaited<ReturnType<TApiFn>>>
+>;
 
 type PaginationState = {
   current: number;
@@ -71,9 +71,9 @@ type PaginationState = {
 /** 表格 Hook 配置（泛型由 apiFn 推导） */
 export interface UseTableConfig<
   TApiFn extends (params: any) => Promise<any> = (params: any) => Promise<any>,
-  TRecord = InferRecordType<InferApiResponse<TApiFn>>,
+  TRecord = ApiRow<TApiFn>,
   TParams = InferApiParams<TApiFn>,
-  TResponse = InferApiResponse<TApiFn>,
+  TResponse = Awaited<ReturnType<TApiFn>>,
 > {
   /** 核心配置 */
   core: {
@@ -101,7 +101,7 @@ export interface UseTableConfig<
     /** 数据转换函数 */
     dataTransformer?: (data: TRecord[]) => TRecord[];
     /** 响应数据适配器 */
-    responseAdapter?: (response: TResponse) => ApiResponse<TRecord>;
+    responseAdapter?: (response: TResponse) => TablePage<TRecord>;
   };
 
   /** 性能优化 */
@@ -113,7 +113,7 @@ export interface UseTableConfig<
   /** 生命周期钩子 */
   hooks?: {
     /** 数据加载成功回调（仅网络请求成功时触发） */
-    onSuccess?: (data: TRecord[], response: ApiResponse<TRecord>) => void;
+    onSuccess?: (data: TRecord[], response: TablePage<TRecord>) => void;
     /** 错误处理回调 */
     onError?: (error: TableError) => void;
     /** 加载状态变化回调 */
@@ -131,17 +131,10 @@ export interface UseTableConfig<
   };
 }
 
-/** 对外入口（实现为内部 `useTableImpl`） */
 export function useTable<TApiFn extends (params: any) => Promise<any>>(
   config: UseTableConfig<TApiFn>
 ) {
-  return useTableImpl(config);
-}
-
-function useTableImpl<TApiFn extends (params: any) => Promise<any>>(
-  config: UseTableConfig<TApiFn>
-) {
-  type TRecord = InferRecordType<InferApiResponse<TApiFn>>;
+  type TRecord = ApiRow<TApiFn>;
   type TParams = InferApiParams<TApiFn>;
   const {
     core: {
@@ -198,7 +191,7 @@ function useTableImpl<TApiFn extends (params: any) => Promise<any>>(
   /** 同参且尚未结束的请求共用一个 Promise，避免并发重复打接口 */
   let inFlightDedupeKey: string | null = null;
   let inFlightSessionKey: string | null = null;
-  let inFlightDedupePromise: Promise<ApiResponse<TRecord>> | null = null;
+  let inFlightDedupePromise: Promise<TablePage<TRecord>> | null = null;
 
   /** KeepAlive 失活时不再发请求 */
   let tableViewActive = true;
@@ -264,7 +257,7 @@ function useTableImpl<TApiFn extends (params: any) => Promise<any>>(
    * 将标准化响应写入本实例的 `data` / `pagination`。
    * 全局去重时每个参与合并的实例都会各自调用一次。
    */
-  function commitNetworkSuccess(standardResponse: ApiResponse<TRecord>): void {
+  function commitNetworkSuccess(standardResponse: TablePage<TRecord>): void {
     let tableData = extractTableData(standardResponse);
     if (dataTransformer) {
       tableData = dataTransformer(tableData);
@@ -288,7 +281,7 @@ function useTableImpl<TApiFn extends (params: any) => Promise<any>>(
   }
 
   /** 同接口同参共享原始响应；转换和状态写入由每个实例独立处理。 */
-  const fetchData = async (params?: Partial<TParams>): Promise<ApiResponse<TRecord>> => {
+  const fetchData = async (params?: Partial<TParams>): Promise<TablePage<TRecord>> => {
     let requestParams = Object.assign(
       {},
       searchParams,
@@ -350,10 +343,10 @@ function useTableImpl<TApiFn extends (params: any) => Promise<any>>(
 
     inFlightDedupeKey = dedupeKey;
     inFlightSessionKey = sessionKey;
-    const instancePromise = (async (): Promise<ApiResponse<TRecord>> => {
+    const instancePromise = (async (): Promise<TablePage<TRecord>> => {
       try {
         const response = await networkPromise;
-        const standardResponse = responseAdapter(response as InferApiResponse<TApiFn>);
+        const standardResponse = responseAdapter(response as Awaited<ReturnType<TApiFn>>);
         if (generation === requestGeneration && sessionKey === Auth.getSessionKey()) {
           commitNetworkSuccess(standardResponse);
         }
@@ -386,7 +379,7 @@ function useTableImpl<TApiFn extends (params: any) => Promise<any>>(
   /**
    * 包装一层：reject 转为 `undefined`，错误展示已在 fetchData / handleError 内完成。
    */
-  async function fetchDataQuiet(params?: Partial<TParams>): Promise<ApiResponse<TRecord> | void> {
+  async function fetchDataQuiet(params?: Partial<TParams>): Promise<TablePage<TRecord> | void> {
     try {
       return await fetchData(params);
     } catch {
@@ -398,7 +391,7 @@ function useTableImpl<TApiFn extends (params: any) => Promise<any>>(
   const getData = (params?: Partial<TParams>) => fetchDataQuiet(params);
 
   /** 搜索场景：回到第一页并拉取 */
-  const getDataByPage = async (params?: Partial<TParams>): Promise<ApiResponse<TRecord> | void> => {
+  const getDataByPage = async (params?: Partial<TParams>): Promise<TablePage<TRecord> | void> => {
     pagination.current = 1;
     (searchParams as Record<string, unknown>)[pageKey] = 1;
 

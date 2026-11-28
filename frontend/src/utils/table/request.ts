@@ -35,49 +35,18 @@ export interface ApiResponse<T = unknown> {
 
 // --- 响应解析与防抖 ---
 
-function unwrapAxiosResponseBody(response: unknown): unknown {
-  if (response === null || typeof response !== "object") return response;
-  const r = response as Record<string, unknown>;
-
-  if (
-    "data" in r &&
-    "status" in r &&
-    typeof r.status === "number" &&
-    "config" in r &&
-    typeof r.config === "object"
-  ) {
-    return r.data;
-  }
-
-  return response;
-}
-
 /**
  * 从 axios 原始响应或已解包 body 中取出唯一合法的 `PageResult`。
  * 支持：① 严格 `PageResult`；② `ApiResponse.data` 嵌套。后端只产出这一种分页形状。
  */
 function extractPageResultPayload(response: unknown): PageResult<unknown> | null {
-  const candidates: unknown[] = [];
-
-  const push = (x: unknown) => {
-    if (x !== undefined && x !== null) candidates.push(x);
-  };
-
-  push(response);
-  push(unwrapAxiosResponseBody(response));
-
-  for (let i = 0; i < candidates.length; i++) {
-    const x = candidates[i];
-    if (isPageResultPayload(x)) {
-      return x;
-    }
-    if (x && typeof x === "object" && !Array.isArray(x) && "data" in x) {
-      const inner = (x as Record<string, unknown>).data;
-      push(inner);
-      if (inner && typeof inner === "object" && !Array.isArray(inner) && "data" in inner) {
-        push((inner as Record<string, unknown>).data);
-      }
-    }
+  const seen = new Set<object>();
+  let current = response;
+  while (current && typeof current === "object" && !Array.isArray(current)) {
+    if (isPageResultPayload(current)) return current;
+    if (!("data" in current) || seen.has(current)) break;
+    seen.add(current);
+    current = current.data;
   }
 
   return null;

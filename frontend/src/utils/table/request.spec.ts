@@ -55,6 +55,19 @@ describe("defaultResponseAdapter", () => {
     expect(defaultResponseAdapter({ code: 200, data: pageResult })).toMatchObject({ total: 1 });
   });
 
+  it("从 Axios 响应逐层读取 data，每层只读取一次", () => {
+    const readBody = vi.fn(() => ({ data: pageResult }));
+    const response = {
+      status: 200,
+      config: {},
+      get data() {
+        return readBody();
+      },
+    };
+    expect(defaultResponseAdapter(response)).toEqual(defaultResponseAdapter(pageResult));
+    expect(readBody).toHaveBeenCalledTimes(1);
+  });
+
   it("不再接受 records/current/size 等历史形状", () => {
     const error = vi.spyOn(console, "error").mockImplementation(() => {});
     expect(
