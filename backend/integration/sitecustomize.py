@@ -13,10 +13,9 @@ if os.environ.get("FASTCORE_INTEGRATION_ROOT"):
 
     path_conf.ENV_DIR = root / "environment"
     path_conf.LOG_DIR = root / "logs"
-    path_conf.UPLOAD_DIR = root / "uploads"
-    path_conf.DOWNLOAD_DIR = root / "downloads"
+    os.environ["UPLOAD_FILE_PATH"] = str(root / "uploads")
     (root / f"isolation-{os.getpid()}.json").write_text(json.dumps({
         "pid": os.getpid(), "module_entry": os.sys.argv[0] == "-m",
         "environment": str(path_conf.ENV_DIR), "logs": str(path_conf.LOG_DIR),
-        "uploads": str(path_conf.UPLOAD_DIR), "downloads": str(path_conf.DOWNLOAD_DIR),
+        "uploads": os.environ["UPLOAD_FILE_PATH"],
     }), encoding="utf-8")

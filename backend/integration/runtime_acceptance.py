@@ -43,8 +43,6 @@ def configure_child() -> None:
 
     path_conf.ENV_DIR = artifact_root / "environment"
     path_conf.LOG_DIR = artifact_root / "logs"
-    path_conf.UPLOAD_DIR = artifact_root / "uploads"
-    path_conf.DOWNLOAD_DIR = artifact_root / "downloads"
     from app.plugin.module_ai.knowledge import document_lifecycle as service
 
     service.UPLOAD_DIR = artifact_root / "knowledge"
@@ -450,7 +448,7 @@ def run(mysql_port: int, redis_port: int, acknowledged: bool, database_type: str
         isolated = [json.loads(path.read_text(encoding="utf-8")) for path in artifacts.glob("isolation-*.json")]
         assert sum(item["module_entry"] for item in isolated) >= 2, "必须包含实际初始化子进程的隔离证据"
         for item in isolated:
-            for key, directory in {"environment": "environment", "logs": "logs", "uploads": "uploads", "downloads": "downloads"}.items():
+            for key, directory in {"environment": "environment", "logs": "logs", "uploads": "uploads"}.items():
                 assert Path(item[key]) == artifacts.resolve() / directory
         evidence["isolation"] = {
             "passed": True, "python_processes": len(isolated),

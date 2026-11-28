@@ -9,14 +9,8 @@ ALEMBIC_VERSION_DIR = BASE_DIR / "app" / "alembic" / "versions"
 # 日志文件路径
 LOG_DIR = BASE_DIR / "logs"
 
-# 静态资源目录
-STATIC_DIR = BASE_DIR / "static"
-
-# 上传文件目录（私有存储，不随 STATIC_DIR 对外挂载）
-UPLOAD_DIR = BASE_DIR / "storage" / "upload"
-
-# 下载文件目录（私有存储，不随 STATIC_DIR 对外挂载）
-DOWNLOAD_DIR = BASE_DIR / "storage" / "download"
+# 静态资源目录与上传目录由 settings 统一提供（STATIC_ROOT / UPLOAD_FILE_PATH），
+# 这里不再重复定义，避免出现两份同名不同源的路径。
 
 # 环境配置目录
 ENV_DIR = BASE_DIR / "env"

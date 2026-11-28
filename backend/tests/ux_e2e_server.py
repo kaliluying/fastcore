@@ -21,13 +21,12 @@ tempfile.tempdir = str(ARTIFACTS)
 sys.path.insert(0, str(ROOT))
 os.environ["ENVIRONMENT"] = "dev"
 os.environ["ANONYMIZED_TELEMETRY"] = "False"
+os.environ["UPLOAD_FILE_PATH"] = str(ARTIFACTS / "uploads")
 
 from app.config import path_conf
 
 path_conf.ENV_DIR = ARTIFACTS / "environment"
 path_conf.LOG_DIR = ARTIFACTS / "logs"
-path_conf.UPLOAD_DIR = ARTIFACTS / "uploads"
-path_conf.DOWNLOAD_DIR = ARTIFACTS / "downloads"
 
 fixture_spec = importlib.util.spec_from_file_location("ux_test_fixtures", ROOT / "tests" / "conftest.py")
 fixtures = importlib.util.module_from_spec(fixture_spec)
