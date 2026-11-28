@@ -44,7 +44,8 @@
 | 3 | 状态/账号/权限标识校验收敛为 `StatusInt`、`AccountStr` 与 `_permission_value` | `d3314e44` |
 | 4 | 浏览器保存文件收敛为 `saveBlobDownload` / `saveXlsxDownload` | `2558e7e9` |
 | 5 | 密码长度规则收敛为 `PasswordStr`；字段校验器改抛 `ValueError`，邮箱格式交给 `EmailStr` | `60f4be29` |
-| 6 | 上传/知识库/恢复扫描的目录逃逸判断收敛为 `resolve_within_root` | 本批提交 |
+| 6 | 上传/知识库/恢复扫描的目录逃逸判断收敛为 `resolve_within_root` | `e9426e01` |
+| 7 | 删除前端分页响应的历史形状兼容层（`records/list/rows`、`current/size/limit` 等） | 本批提交 |
 
 ## 任务池
 
@@ -53,6 +54,7 @@
 - [ ] **文件名清洗去重**：`upload_util.sanitize_filename`、`check_path_traversal`、`_sanitize_target_path` 与 `module_generator` 的文件名校验仍在各自实现，需确认调用差异后再收敛。
 - [ ] **前端日期格式常量**：`YYYY-MM-DD HH:mm:ss` / `YYYY-MM-DD` 在 8 处重复，应收敛到 `utils/common` 并统一使用。
 - [ ] **前端表格分页状态**：仅 5 处采用 `useTable`，其余视图手写分页状态；迁移需逐个评估，不做批量重写。
+- [ ] **前端分页词汇双轨**：接口契约是 `PageResult`（`items/page_no/page_size/has_next`），`useTable` 内部用 `ApiResponse`（`records/current/size`）并做一次映射；是否统一为一种词汇需要评审，涉及 `useTable` 与 5 个视图。
 - [ ] **前端模块边界规则**：`tests/module-boundaries.test.cjs` 只约束 `utils` 层的桶导入与循环依赖，尚无 views ↔ api ↔ store 的方向规则。
 
 ## 待确认（需要产品/架构决策，暂不实施）

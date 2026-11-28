@@ -111,7 +111,7 @@ describe("table failure recovery", () => {
     expect(table.loading.value).toBe(true);
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
     expect(wrapper.text()).not.toContain("暂无数据");
-    pending.resolve({ records: [], total: 0, current: 3, size: 10 });
+    pending.resolve({ items: [], total: 0, page_no: 3, page_size: 10, has_next: false });
     await flushPromises();
     expect(table.error.value).toBeNull();
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
@@ -142,16 +142,17 @@ describe("table request lifecycle", () => {
       .fn()
       .mockReturnValueOnce(pending.promise)
       .mockResolvedValue({
-        records: [{ id: 2 }],
+        items: [{ id: 2 }],
         total: 1,
-        current: 1,
-        size: 10,
+        page_no: 1,
+        page_size: 10,
+        has_next: false,
       });
     const { table, wrapper } = createTable(api);
     const first = table.fetchData();
     const duplicate = table.fetchData();
     expect(api).toHaveBeenCalledOnce();
-    pending.resolve({ records: [{ id: 1 }], total: 1, current: 1, size: 10 });
+    pending.resolve({ items: [{ id: 1 }], total: 1, page_no: 1, page_size: 10, has_next: false });
     await Promise.all([first, duplicate]);
     expect(table.data.value).toEqual([{ id: 1 }]);
     await table.refreshUpdate();
@@ -170,9 +171,21 @@ describe("table request lifecycle", () => {
     const { table, wrapper } = createTable(api);
     const first = table.getData({ username: "旧查询" });
     const second = table.getData({ username: "新查询" });
-    newRequest.resolve({ records: [{ id: 2 }], total: 1, current: 1, size: 10 });
+    newRequest.resolve({
+      items: [{ id: 2 }],
+      total: 1,
+      page_no: 1,
+      page_size: 10,
+      has_next: false,
+    });
     await second;
-    oldRequest.resolve({ records: [{ id: 1 }], total: 1, current: 1, size: 10 });
+    oldRequest.resolve({
+      items: [{ id: 1 }],
+      total: 1,
+      page_no: 1,
+      page_size: 10,
+      has_next: false,
+    });
     await first;
     expect(table.data.value).toEqual([{ id: 2 }]);
     expect(table.error.value).toBeNull();
@@ -186,11 +199,17 @@ describe("table shared request isolation", () => {
     const firstApi = vi.fn().mockReturnValue(pending.promise);
     const secondApi = vi
       .fn()
-      .mockResolvedValue({ records: [{ id: 2 }], total: 1, current: 1, size: 10 });
+      .mockResolvedValue({
+        items: [{ id: 2 }],
+        total: 1,
+        page_no: 1,
+        page_size: 10,
+        has_next: false,
+      });
     const first = createTable(firstApi);
     const second = createTable(secondApi);
     const calls = [first.table.fetchData(), second.table.fetchData()];
-    pending.resolve({ records: [{ id: 1 }], total: 1, current: 1, size: 10 });
+    pending.resolve({ items: [{ id: 1 }], total: 1, page_no: 1, page_size: 10, has_next: false });
     await Promise.all(calls);
     expect(secondApi).toHaveBeenCalledOnce();
     expect(first.table.data.value).toEqual([{ id: 1 }]);
@@ -204,12 +223,18 @@ describe("table shared request isolation", () => {
     const api = vi
       .fn()
       .mockReturnValueOnce(pending.promise)
-      .mockResolvedValueOnce({ records: [{ id: 2 }], total: 1, current: 1, size: 10 });
+      .mockResolvedValueOnce({
+        items: [{ id: 2 }],
+        total: 1,
+        page_no: 1,
+        page_size: 10,
+        has_next: false,
+      });
     const first = createTable(api);
     const second = createTable(api);
     const calls = [first.table.fetchData(), second.table.fetchData()];
     await second.table.getData({ username: "新查询" });
-    pending.resolve({ records: [{ id: 1 }], total: 1, current: 1, size: 10 });
+    pending.resolve({ items: [{ id: 1 }], total: 1, page_no: 1, page_size: 10, has_next: false });
     await Promise.all(calls);
     expect(second.table.data.value).toEqual([{ id: 2 }]);
     expect(second.table.error.value).toBeNull();
@@ -222,7 +247,13 @@ describe("table shared request isolation", () => {
     const api = vi
       .fn()
       .mockReturnValueOnce(pending.promise)
-      .mockResolvedValueOnce({ records: [{ id: 2 }], total: 1, current: 1, size: 10 });
+      .mockResolvedValueOnce({
+        items: [{ id: 2 }],
+        total: 1,
+        page_no: 1,
+        page_size: 10,
+        has_next: false,
+      });
     const first = createTable(api);
     const second = createTable(api);
     const calls = [first.table.fetchData(), second.table.fetchData()];
@@ -242,7 +273,7 @@ describe("table shared request isolation", () => {
     const second = createTable(api);
     const calls = [first.table.fetchData(), second.table.fetchData()];
     first.wrapper.unmount();
-    pending.resolve({ records: [{ id: 1 }], total: 1, current: 1, size: 10 });
+    pending.resolve({ items: [{ id: 1 }], total: 1, page_no: 1, page_size: 10, has_next: false });
     await Promise.all(calls);
     expect(api).toHaveBeenCalledOnce();
     expect(second.table.data.value).toEqual([{ id: 1 }]);
@@ -256,14 +287,20 @@ it("does not share pending responses across authentication sessions", async () =
   const api = vi
     .fn()
     .mockReturnValueOnce(pending.promise)
-    .mockResolvedValueOnce({ records: [{ id: 2 }], total: 1, current: 1, size: 10 });
+    .mockResolvedValueOnce({
+      items: [{ id: 2 }],
+      total: 1,
+      page_no: 1,
+      page_size: 10,
+      has_next: false,
+    });
   const first = createTable(api);
   Auth.setTokens("test-session-a", "", false);
   const firstRequest = first.table.fetchData();
   Auth.setTokens("test-session-b", "", false);
   const second = createTable(api);
   await second.table.fetchData();
-  pending.resolve({ records: [{ id: 1 }], total: 1, current: 1, size: 10 });
+  pending.resolve({ items: [{ id: 1 }], total: 1, page_no: 1, page_size: 10, has_next: false });
   await firstRequest;
   expect(api).toHaveBeenCalledTimes(2);
   expect(second.table.data.value).toEqual([{ id: 2 }]);
@@ -288,7 +325,7 @@ it("accepts a pending response after token renewal within the same session", asy
   await Auth.refreshTokens();
   const second = createTable(api);
   const secondRequest = second.table.fetchData();
-  pending.resolve({ records: [{ id: 1 }], total: 1, current: 1, size: 10 });
+  pending.resolve({ items: [{ id: 1 }], total: 1, page_no: 1, page_size: 10, has_next: false });
   await Promise.all([firstRequest, secondRequest]);
   expect(api).toHaveBeenCalledOnce();
   expect(first.table.data.value).toEqual([{ id: 1 }]);

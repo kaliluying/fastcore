@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { createSmartDebounce } from "./request";
+import { createSmartDebounce, defaultResponseAdapter } from "./request";
 
 describe("createSmartDebounce", () => {
   it("resolves all callers when debounced execution completes", async () => {
@@ -35,5 +35,37 @@ describe("createSmartDebounce", () => {
     expect(action).not.toHaveBeenCalled();
 
     vi.useRealTimers();
+  });
+});
+
+describe("defaultResponseAdapter", () => {
+  const pageResult = { items: [{ id: 1 }], total: 1, page_no: 1, page_size: 10, has_next: false };
+
+  it("映射后端唯一的分页形状 PageResult", () => {
+    expect(defaultResponseAdapter(pageResult)).toMatchObject({
+      records: [{ id: 1 }],
+      total: 1,
+      current: 1,
+      size: 10,
+      has_next: false,
+    });
+  });
+
+  it("支持 ApiResponse 包裹", () => {
+    expect(defaultResponseAdapter({ code: 200, data: pageResult })).toMatchObject({ total: 1 });
+  });
+
+  it("不再接受 records/current/size 等历史形状", () => {
+    const error = vi.spyOn(console, "error").mockImplementation(() => {});
+    expect(
+      defaultResponseAdapter({ records: [{ id: 1 }], total: 1, current: 1, size: 10 })
+    ).toEqual({
+      records: [],
+      total: 0,
+      current: 1,
+      size: 10,
+    });
+    expect(error).toHaveBeenCalled();
+    error.mockRestore();
   });
 });

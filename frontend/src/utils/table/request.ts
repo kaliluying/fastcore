@@ -23,54 +23,6 @@ function isPageResultPayload(o: unknown): o is PageResult<unknown> {
   );
 }
 
-/** 将常见分页形状（含 MyBatis-Plus / 旧字段名）规范为全局 `PageResult` */
-function normalizePageResultLike(raw: unknown): PageResult<unknown> | null {
-  if (!raw || typeof raw !== "object" || Array.isArray(raw)) return null;
-  const o = raw as Record<string, unknown>;
-
-  const items =
-    (Array.isArray(o.items) && o.items) ||
-    (Array.isArray(o.records) && o.records) ||
-    (Array.isArray(o.list) && o.list) ||
-    (Array.isArray(o.rows) && o.rows) ||
-    null;
-  if (!items) return null;
-
-  const totalRaw = o.total;
-  const total =
-    typeof totalRaw === "number" ? totalRaw : typeof totalRaw === "string" ? Number(totalRaw) : NaN;
-  if (!Number.isFinite(total)) return null;
-
-  const pageNoRaw = o.page_no ?? o.current ?? o.page;
-  const page_no =
-    typeof pageNoRaw === "number"
-      ? pageNoRaw
-      : typeof pageNoRaw === "string"
-        ? Number(pageNoRaw)
-        : NaN;
-  if (!Number.isFinite(page_no)) return null;
-
-  const pageSizeRaw = o.page_size ?? o.size ?? o.limit ?? o.pageSize;
-  const page_size =
-    typeof pageSizeRaw === "number"
-      ? pageSizeRaw
-      : typeof pageSizeRaw === "string"
-        ? Number(pageSizeRaw)
-        : NaN;
-  if (!Number.isFinite(page_size)) return null;
-
-  let has_next: boolean;
-  if (typeof o.has_next === "boolean") {
-    has_next = o.has_next;
-  } else if (typeof o.hasNext === "boolean") {
-    has_next = o.hasNext;
-  } else {
-    has_next = page_no * page_size < total;
-  }
-
-  return { items, total, page_no, page_size, has_next };
-}
-
 /** useTable 内部使用的规范化分页响应（由 PageResult 映射而来） */
 export interface ApiResponse<T = unknown> {
   records: T[];
@@ -102,7 +54,7 @@ function unwrapAxiosResponseBody(response: unknown): unknown {
 
 /**
  * 从 axios 原始响应或已解包 body 中取出唯一合法的 `PageResult`。
- * 支持：① 严格 `PageResult`；② `ApiResponse.data` 嵌套；③ `records/current/size` 等常见变体。
+ * 支持：① 严格 `PageResult`；② `ApiResponse.data` 嵌套。后端只产出这一种分页形状。
  */
 function extractPageResultPayload(response: unknown): PageResult<unknown> | null {
   const candidates: unknown[] = [];
@@ -118,10 +70,6 @@ function extractPageResultPayload(response: unknown): PageResult<unknown> | null
     const x = candidates[i];
     if (isPageResultPayload(x)) {
       return x;
-    }
-    const normalized = normalizePageResultLike(x);
-    if (normalized) {
-      return normalized;
     }
     if (x && typeof x === "object" && !Array.isArray(x) && "data" in x) {
       const inner = (x as Record<string, unknown>).data;
