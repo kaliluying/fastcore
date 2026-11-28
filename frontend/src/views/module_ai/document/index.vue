@@ -186,20 +186,11 @@
 </template>
 
 <script setup lang="ts">
-import {
-  computed,
-  onActivated,
-  onBeforeUnmount,
-  onDeactivated,
-  onMounted,
-  reactive,
-  ref,
-  watch,
-} from "vue";
+import { onMounted, reactive, ref } from "vue";
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from "element-plus";
 import { Refresh, Search, Upload } from "@element-plus/icons-vue";
 import { useRoute } from "vue-router";
-import { useDocumentVisibility, useMediaQuery } from "@vueuse/core";
+import { useMediaQuery } from "@vueuse/core";
 import KnowledgeAPI, {
   type KnowledgeBase,
   type KnowledgeDocument,
@@ -209,6 +200,7 @@ import FaAiPageHeader from "@/views/module_ai/components/FaAiPageHeader.vue";
 
 import DocumentInspector from "./DocumentInspector.vue";
 import { DOCUMENT_ACCEPT, DOCUMENT_FORMAT_LABEL, isSupportedDocument } from "../documentFormats";
+import { useIndexingList } from "../useIndexingList";
 import { useAuth } from "@/hooks/core/useAuth";
 
 defineOptions({ name: "AiKnowledgeDocument" });
@@ -217,23 +209,11 @@ const route = useRoute();
 const { hasAuth } = useAuth();
 const selectedDocument = ref<KnowledgeDocument | null>(null);
 const isNarrowViewport = useMediaQuery("(max-width: 800px)");
-const loading = ref(false);
-const loadError = ref(false);
-const pollingPaused = ref(false);
 const uploading = ref(false);
 const reindexingIds = ref(new Set<number>());
-const visibility = useDocumentVisibility();
-let viewActive = false;
-let pollTimer: ReturnType<typeof setTimeout> | undefined;
-let pollRemaining = 60;
-let pollFailures = 0;
-let requestSequence = 0;
-const rows = ref<KnowledgeDocument[]>([]);
 const isProcessing = (row: KnowledgeDocument) =>
   row.index_status !== "success" && row.index_status !== "failed";
-const hasProcessingDocuments = computed(() => rows.value.some(isProcessing));
 const bases = ref<KnowledgeBase[]>([]);
-const total = ref(0);
 const uploadDialogVisible = ref(false);
 
 const query = reactive({
@@ -252,55 +232,19 @@ const loadBases = async () => {
   bases.value = (res.data?.data || []).filter((item) => item.id != null);
 };
 
-const stopPolling = () => {
-  clearTimeout(pollTimer);
-  pollTimer = undefined;
-};
-
-const schedulePolling = () => {
-  stopPolling();
-  if (!viewActive || visibility.value !== "visible" || !hasProcessingDocuments.value) return;
-  if (pollRemaining <= 0 || pollFailures >= 3) {
-    pollingPaused.value = true;
-    return;
-  }
-  pollTimer = setTimeout(() => {
-    pollRemaining -= 1;
-    void loadData(true);
-  }, 2000);
-};
-
-const loadData = async (background = false) => {
-  if (!viewActive) return;
-  stopPolling();
-  if (!background) {
-    pollRemaining = 60;
-    pollFailures = 0;
-    pollingPaused.value = false;
-    loading.value = true;
-  }
-  const sequence = ++requestSequence;
-  try {
-    const res = await KnowledgeAPI.listDocument({ ...query });
-    if (!viewActive || sequence !== requestSequence) return;
-    const data = res.data?.data;
-    rows.value = data?.items || [];
-    total.value = data?.total || 0;
-    loadError.value = false;
-    pollFailures = 0;
-    if (!hasProcessingDocuments.value) pollingPaused.value = false;
-  } catch {
-    if (viewActive && sequence === requestSequence) {
-      loadError.value = true;
-      pollFailures += 1;
-    }
-  } finally {
-    if (sequence === requestSequence) {
-      loading.value = false;
-      schedulePolling();
-    }
-  }
-};
+const {
+  rows,
+  total,
+  loading,
+  loadError,
+  pollingPaused,
+  hasProcessing: hasProcessingDocuments,
+  loadData,
+  isActive,
+} = useIndexingList(
+  async () => (await KnowledgeAPI.listDocument({ ...query })).data?.data,
+  isProcessing
+);
 
 const resetQuery = () => {
   query.page_no = 1;
@@ -407,37 +351,17 @@ const documentStatusMeta = (row: KnowledgeDocument) => {
 };
 
 onMounted(async () => {
-  viewActive = true;
   applyRouteQuery();
   try {
     await loadBases();
   } catch {
     ElMessage.warning("知识库选项加载失败，请稍后重新打开页面");
   }
-  if (!viewActive) return;
+  if (!isActive()) return;
   if (route.query.upload === "1") {
     openUploadDialog();
   }
   await loadData();
-});
-
-onActivated(() => {
-  if (viewActive) return;
-  viewActive = true;
-  void loadData(true);
-});
-
-const deactivate = () => {
-  viewActive = false;
-  requestSequence += 1;
-  loading.value = false;
-  stopPolling();
-};
-onDeactivated(deactivate);
-onBeforeUnmount(deactivate);
-watch(visibility, (state) => {
-  if (state !== "visible") stopPolling();
-  else if (viewActive) void loadData(true);
 });
 </script>
 

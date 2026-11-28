@@ -15,3 +15,7 @@ status: accepted
 ### 可解析文档：跨部署单元保留契约投影
 
 后端解析器决定能读什么。前端打包不要求安装 Python，也不为文件选择器引入配置请求；因此保留一份受契约测试约束的 JSON 产物，而不是第二份手写校验器。格式变动时，从 `backend/` 运行 `uv run --frozen python -c 'import json; from app.plugin.module_ai.knowledge.extractors import DOCUMENT_SUFFIXES; print(json.dumps(DOCUMENT_SUFFIXES))' > ../frontend/src/views/module_ai/documentFormats.json` 刷新投影。文件上传权限、大小限制、历史原件的回收资格都不由此列表决定。
+
+### 索引列表：共享刷新策略，不统一业务状态
+
+知识库和文档页有相同的刷新预算、离页停启、失败后保留列表及乱序保护。删除这层会迫使两个调用方各自处理定时器和响应竞态，因此由 `useIndexingList` 持有；每个页面实例有独立状态，不写全局 store。两页判断“仍在处理”的规则不同：知识库看聚合数量，文档看索引终态。页面传入自己的取数函数与判据，并决定初次查询时机。没有把策略塞进通用 `useTable`，以免普通日志和用户列表也承担索引业务的生命周期。

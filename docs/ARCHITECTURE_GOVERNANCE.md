@@ -50,6 +50,7 @@
 | 浏览器保存文件只有一份实现 | `frontend/src/utils/common/index.ts` 的 `saveBlobDownload` / `saveXlsxDownload` | `frontend/tests/download-helper.test.cjs` |
 | AI 模块依赖方向 | `docs/MODULE_DEVELOPMENT.md` | `backend/tests/test_module_boundaries.py`、`frontend/tests/module-boundaries.test.cjs` |
 | 内部显式静态依赖无环 | 后端模块体直接导入；前端可解析的值导入与再导出。具体边界见批次 15 | 两端模块边界测试，由 `.github/workflows/architecture.yml` 在 PR 和主分支推送时执行 |
+| 知识库 / 文档列表只有一个索引轮询策略，筛选、初次加载和处理状态判据仍归各页 | `frontend/src/views/module_ai/useIndexingList.ts` | `frontend/src/views/module_ai/indexPolling.spec.ts`、`frontend/tests/index-polling-e2e.cjs` |
 
 补充约定：
 
@@ -76,7 +77,8 @@
 | 12 | 创建会话与重命名复用字段类型 `SessionTitle`；保留两个独立 OpenAPI 请求模型，不让更新接口继承创建接口未来可能新增的字段 | `8073d8ae` |
 | 13 | 分页响应只沿 `data` 解包一次；分开线上响应、适配器输入和 Hook 返回类型，移除 `useTableImpl` 转发 | `2a5366d7` |
 | 14 | 聊天附件、文档上传和替换共用服务端格式的浏览器投影；修复格式扫描根目录指向 `tests/app` 而空跑的问题 | `db6aa8b4` |
-| 15 | 将静态环检查扩至两端源码，以同一组边界测试接入本地检查及 CI | `test(architecture): 将两端静态依赖约束接入持续验证` |
+| 15 | 将静态环检查扩至两端源码，以同一组边界测试接入本地检查及 CI | `38a28a6d` |
+| 16 | 合并知识库与文档页重复的索引轮询、乱序保护与 KeepAlive 停启；两页保留各自的查询、首载顺序和处理中判据 | `refactor(knowledge): 收敛两页索引状态轮询` |
 
 ## 当前状态
 
@@ -94,12 +96,14 @@
 
 本地全量结果：后端 1323 项通过（仍有依赖弃用等警告）、Ruff 通过；前端 337 项 Vitest、类型检查、生产构建、18 项工具测试通过（其中 10 项为架构检查，非额外 10 项）。工作流通过 `actionlint` 语法与表达式检查，未在 GitHub 执行。批次 13/14 的本地 Chrome 证据分别为 `.local/acceptance/2026-11-28-ZCHzmV/table-menu-results.json` 和 `.local/acceptance/2026-11-28-9bX5JR/document-format-results.json`，不纳入版本管理。
 
+批次 16：迁移前后分别用两个真实页面组件验证乱序响应、离页/恢复、连续失败、手动重试、后台隐藏及轮询预算。另测深链等待知识库选项时离页，不迟开上传框、不补发首载。最终前端 344 项 Vitest、类型检查、生产构建及架构检查通过。Chrome 实测延迟选项时不提前请求列表；放行后、上传前恰有一次携带正确库 ID 的成功列表响应，随后真实 TXT 上传、两页自动刷新与最终读回成功。为稳定触发轮询，仅在浏览器响应中合成首次“处理中”，后续状态来自真实测试服务；本地证据 `.local/acceptance/2026-11-28-ZKM0A5/index-polling-results.json`。
+
 ## 任务池
 
 按价值排序，每项标注可独立实施的前提条件。
 
 - [x] **文件名处理不合并**：`sanitize_filename` 为存储生成清洗后的 basename；`check_path_traversal` 在接收原名时拒绝分隔符；`_sanitize_target_path` 接收允许分隔符的相对目录。模块生成器验证的是生成目标而非用户上传。不以一个宽松的清洗器替代拒绝策略。
-- [ ] **前端表格分页状态**：仅 5 处采用 `useTable`。知识库与文档页还负责轮询、KeepAlive 停启以及用 `requestSequence` 丢弃过期响应；迁移前需以交错响应、切页和离页恢复验收，不能把这些视图替换为普通分页请求。
+- [x] **索引列表的共有状态**：知识库与文档页共用索引轮询，不用普通 `useTable` 替代它。其余分页视图只在查询、刷新和返回契约一致时再迁移；「未使用 `useTable`」本身不是缺陷。
 - [ ] **前端 utils 层的既存反向依赖**：`utils/navigation`、`utils/ui` 读取 setting/worktab store，`utils/table` 渲染表格组件；暂时无法把「utils 不依赖 store/components」变成硬规则，若要收敛需先把这些能力迁到应用层（router 或 hooks）。
 - [ ] **鉴权与用户模型的运行时依赖**：`app/core/dependencies.py` 在函数内读取系统用户、角色模型，不受模块体无环规则覆盖。先锁定禁用账号、撤销角色、会话刷新和菜单派生的运行时契约，再决定是否改变依赖方向；不为了让图变简单而移动导入。
 - [x] **前后端文档格式**：`extractors.DOCUMENT_SUFFIXES` 是有序词表。浏览器保留可独立打包的 JSON 投影，跨端契约测试逐项比对；不因选择文件而请求后端。知识库与聊天仍有不同的大小限制。孤儿文件回收规则是删除许可，而非解析能力，增加可读格式不能自动扩大清理范围。

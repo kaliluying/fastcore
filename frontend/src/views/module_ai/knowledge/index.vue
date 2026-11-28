@@ -147,7 +147,7 @@
 </template>
 
 <script setup lang="ts">
-import { onActivated, onBeforeUnmount, onDeactivated, onMounted, reactive, ref, watch } from "vue";
+import { onMounted, reactive, ref } from "vue";
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from "element-plus";
 import {
   Delete,
@@ -160,30 +160,20 @@ import {
   Upload,
 } from "@element-plus/icons-vue";
 import { useRouter } from "vue-router";
-import { useDocumentVisibility, useMediaQuery } from "@vueuse/core";
+import { useMediaQuery } from "@vueuse/core";
 import KnowledgeAPI, {
   type KnowledgeBase,
   type KnowledgeBaseForm,
 } from "@/api/module_ai/knowledge";
 import FaAiPageHeader from "@/views/module_ai/components/FaAiPageHeader.vue";
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
+import { useIndexingList } from "../useIndexingList";
 
 defineOptions({ name: "AiKnowledge" });
 
 const router = useRouter();
 const isNarrowViewport = useMediaQuery("(max-width: 800px)");
-const loading = ref(false);
-const loadError = ref(false);
-const pollingPaused = ref(false);
-const visibility = useDocumentVisibility();
-let viewActive = false;
-let pollTimer: ReturnType<typeof setTimeout> | undefined;
-let pollRemaining = 60;
-let pollFailures = 0;
-let requestSequence = 0;
 const saving = ref(false);
-const rows = ref<KnowledgeBase[]>([]);
-const total = ref(0);
 const dialogVisible = ref(false);
 const editingId = ref<number | null>(null);
 const formRef = ref<FormInstance>();
@@ -205,60 +195,10 @@ const rules: FormRules = {
   name: [{ required: true, message: "请输入知识库名称", trigger: "blur" }],
 };
 
-const stopPolling = () => {
-  clearTimeout(pollTimer);
-  pollTimer = undefined;
-};
-
-const schedulePolling = () => {
-  stopPolling();
-  if (
-    !viewActive ||
-    visibility.value !== "visible" ||
-    !rows.value.some((row) => row.indexing_document_count > 0)
-  )
-    return;
-  if (pollRemaining <= 0 || pollFailures >= 3) {
-    pollingPaused.value = true;
-    return;
-  }
-  pollTimer = setTimeout(() => {
-    pollRemaining -= 1;
-    void loadData(true);
-  }, 2000);
-};
-
-const loadData = async (background = false) => {
-  if (!viewActive) return;
-  stopPolling();
-  if (!background) {
-    pollRemaining = 60;
-    pollFailures = 0;
-    pollingPaused.value = false;
-    loading.value = true;
-  }
-  const sequence = ++requestSequence;
-  try {
-    const res = await KnowledgeAPI.listKnowledgeBase({ ...query });
-    if (!viewActive || sequence !== requestSequence) return;
-    const data = res.data?.data;
-    rows.value = data?.items || [];
-    total.value = data?.total || 0;
-    loadError.value = false;
-    pollFailures = 0;
-    if (!rows.value.some((row) => row.indexing_document_count > 0)) pollingPaused.value = false;
-  } catch {
-    if (viewActive && sequence === requestSequence) {
-      loadError.value = true;
-      pollFailures += 1;
-    }
-  } finally {
-    if (sequence === requestSequence) {
-      loading.value = false;
-      schedulePolling();
-    }
-  }
-};
+const { rows, total, loading, loadError, pollingPaused, loadData } = useIndexingList(
+  async () => (await KnowledgeAPI.listKnowledgeBase({ ...query })).data?.data,
+  (row) => row.indexing_document_count > 0
+);
 
 const resetQuery = () => {
   query.page_no = 1;
@@ -343,27 +283,7 @@ const remove = async (row: KnowledgeBase) => {
   await loadData();
 };
 
-onMounted(() => {
-  viewActive = true;
-  void loadData();
-});
-onActivated(() => {
-  if (viewActive) return;
-  viewActive = true;
-  void loadData(true);
-});
-const deactivate = () => {
-  viewActive = false;
-  requestSequence += 1;
-  loading.value = false;
-  stopPolling();
-};
-onDeactivated(deactivate);
-onBeforeUnmount(deactivate);
-watch(visibility, (state) => {
-  if (state !== "visible") stopPolling();
-  else if (viewActive) void loadData(true);
-});
+onMounted(loadData);
 </script>
 
 <style scoped>

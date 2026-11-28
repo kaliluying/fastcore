@@ -43,12 +43,15 @@ node frontend/tests/ux-e2e.cjs --preflight
 node frontend/tests/ux-e2e.cjs
 node frontend/tests/category-e2e.cjs
 node frontend/tests/route-lifecycle-e2e.cjs
+node frontend/tests/index-polling-e2e.cjs
 node frontend/tests/documents-e2e.cjs
 node frontend/tests/model-usage-e2e.cjs
 node frontend/tests/quality-e2e.cjs
 ```
 
 脚本建立隔离测试环境，使用临时 SQLite、模拟 Redis 和确定性模型，运行真实浏览器操作；默认测试端口需空闲，具体前提以各脚本为准。它们验证登录、页面、API 和测试数据持久化的链路，不能证明真实供应商或生产部署。
+
+`index-polling-e2e.cjs` 延迟知识库选项以检查深链首载顺序，上传真实 TXT。为避免索引完成过快导致无法观察轮询，浏览器仅对首次响应注入“处理中”，后续列表与终态从本地服务读取。隐藏、切页、并发与失败预算另由 `indexPolling.spec.ts` 使用可控时钟验证。
 
 共用验收器保留的 JSON 与截图位于忽略的 `.local/acceptance/`；其他脚本的输出目录见运行结果。仅分享脱敏结果，避免导出环境文件、数据库或原始日志。工作区有改动时，证据需包含源码差异信息，不能只用提交号代表实际测试代码。
 
