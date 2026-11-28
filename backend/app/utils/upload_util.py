@@ -12,6 +12,7 @@ from fastapi import UploadFile
 from app.config.setting import settings
 from app.core.exceptions import CustomException
 from app.core.logger import logger
+from app.utils.common_util import resolve_within_root
 
 DANGEROUS_EXTENSIONS = {
     ".py",
@@ -559,11 +560,10 @@ class UploadUtil:
 
             filepath = dir_path.joinpath(safe_filename)
 
-            if not filepath.resolve().is_relative_to(settings.UPLOAD_FILE_PATH.resolve()):
+            relative_path = resolve_within_root(filepath, settings.UPLOAD_FILE_PATH)
+            if relative_path is None:
                 logger.error(f"检测到路径穿越攻击，目标路径: {filepath}")
                 raise CustomException(msg="非法的文件路径")
-
-            relative_path = filepath.resolve().relative_to(settings.UPLOAD_FILE_PATH.resolve()).as_posix()
             route_prefix = "public-upload" if upload_type == "avatar" else "private-upload"
             file_url = urljoin(
                 base_url.rstrip("/") + "/",

@@ -7,6 +7,7 @@ from app.config.setting import settings
 from app.core.base_schema import DownloadFileSchema, UploadResponseSchema
 from app.core.exceptions import CustomException
 from app.core.logger import logger
+from app.utils.common_util import resolve_within_root
 from app.utils.upload_util import UploadUtil
 
 
@@ -31,14 +32,11 @@ class FileService:
             raise CustomException(msg="请选择要访问的文件", status_code=400)
 
         upload_root = settings.UPLOAD_FILE_PATH.resolve()
-        raw_path = Path(file_path)
-        candidate = raw_path if raw_path.is_absolute() else upload_root / raw_path
-        resolved = candidate.resolve()
-        try:
-            relative_path = resolved.relative_to(upload_root).as_posix()
-        except ValueError as exc:
+        relative_path = resolve_within_root(file_path, upload_root)
+        if relative_path is None:
             logger.warning("文件路径不在私有上传目录内")
-            raise CustomException(msg="非法的文件路径", status_code=400) from exc
+            raise CustomException(msg="非法的文件路径", status_code=400)
+        resolved = upload_root / relative_path
 
         parts = Path(relative_path).parts
         if public_images_only:
@@ -60,7 +58,7 @@ class FileService:
         target_path: str | None = None,
     ) -> UploadResponseSchema:
         """上传文件。"""
-        
+
         filename, filepath, file_url = await UploadUtil.upload_file(
             file=file,
             base_url=base_url,
@@ -69,7 +67,7 @@ class FileService:
         )
 
         return UploadResponseSchema(
-            file_path=filepath.resolve().relative_to(settings.UPLOAD_FILE_PATH.resolve()).as_posix(),
+            file_path=resolve_within_root(filepath, settings.UPLOAD_FILE_PATH) or filepath.name,
             file_name=filename,
             origin_name=file.filename,
             file_url=f"{file_url}",

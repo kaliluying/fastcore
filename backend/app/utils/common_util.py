@@ -1,6 +1,7 @@
 import importlib
 import uuid
 from collections.abc import Generator, Sequence
+from pathlib import Path
 from typing import Any
 
 from sqlalchemy.orm import DeclarativeBase
@@ -226,3 +227,26 @@ def bytes2file_response(bytes_info: bytes) -> Generator[bytes, Any, None]:
         bytes: 传入的完整字节内容，仅产出一次。
     """
     yield bytes_info
+
+
+def resolve_within_root(file_path: str | Path, root: Path) -> str | None:
+    """把（可能相对的）路径解析到 root 内，返回相对 POSIX 路径。
+
+    上传文件引用、知识库文档路径、恢复扫描等场景共用这一处目录逃逸判断，
+    避免多份实现出现规则分叉。
+
+    Args:
+        file_path (str | Path): 待解析路径，绝对路径或相对 root 的路径。
+        root (Path): 允许访问的根目录。
+
+    Returns:
+        str | None: 位于 root 内的相对 POSIX 路径；越界或非法时返回 None。
+    """
+    resolved_root = Path(root).resolve()
+    candidate = Path(file_path)
+    if not candidate.is_absolute():
+        candidate = resolved_root / candidate
+    try:
+        return candidate.resolve().relative_to(resolved_root).as_posix()
+    except (ValueError, OSError):
+        return None

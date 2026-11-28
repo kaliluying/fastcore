@@ -22,6 +22,7 @@ from app.core.exceptions import CustomException
 from app.core.logger import logger
 from app.core.permission import Permission
 from app.plugin.module_ai.config import settings
+from app.utils.common_util import resolve_within_root
 
 from ._upload_recovery import recover_orphan_uploads as _recover_orphan_uploads
 from .bm25_index import BM25KnowledgeIndex, get_cached_bm25_index
@@ -56,14 +57,10 @@ async def index_document_in_background(document_id: int, user_id: int | None) ->
 
 def resolve_knowledge_path(file_path: str) -> Path:
     """在知识库存储根目录内解析已保存的文档引用。"""
-    root = UPLOAD_DIR.resolve()
-    raw_path = Path(file_path)
-    candidate = raw_path if raw_path.is_absolute() else root / raw_path
-    resolved = candidate.resolve()
-    try:
-        resolved.relative_to(root)
-    except ValueError as exc:
-        raise CustomException(msg="知识库文档路径非法") from exc
+    relative_path = resolve_within_root(file_path, UPLOAD_DIR)
+    if relative_path is None:
+        raise CustomException(msg="知识库文档路径非法")
+    resolved = UPLOAD_DIR.resolve() / relative_path
     if not resolved.is_file():
         raise CustomException(msg="知识库文档文件不存在")
     return resolved
@@ -73,14 +70,7 @@ def safe_knowledge_path(file_path: str | Path | None) -> str | None:
     """将内部文档路径转换为相对于存储根目录的响应值。"""
     if not file_path:
         return None
-    root = UPLOAD_DIR.resolve()
-    candidate = Path(file_path)
-    if not candidate.is_absolute():
-        candidate = root / candidate
-    try:
-        return candidate.resolve().relative_to(root).as_posix()
-    except ValueError:
-        return None
+    return resolve_within_root(file_path, UPLOAD_DIR)
 
 
 def document_output(document: Any) -> KnowledgeDocumentOutSchema:

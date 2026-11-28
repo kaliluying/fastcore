@@ -12,6 +12,7 @@ from sqlalchemy import select, update
 
 from app.core.database import async_db_session
 from app.core.logger import logger
+from app.utils.common_util import resolve_within_root
 
 from .model import KnowledgeBaseModel, KnowledgeDocumentModel
 
@@ -48,13 +49,9 @@ def _referenced_paths(root: Path, rows) -> set[str]:
         for path in paths:
             if not path:
                 continue
-            candidate = Path(path)
-            if not candidate.is_absolute():
-                candidate = root / candidate
-            try:
-                references.add(candidate.resolve().relative_to(root).as_posix())
-            except ValueError:
-                continue
+            relative_path = resolve_within_root(path, root)
+            if relative_path:
+                references.add(relative_path)
     return references
 
 
