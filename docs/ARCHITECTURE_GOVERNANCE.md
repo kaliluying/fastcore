@@ -24,7 +24,7 @@
 | 上传/静态/下载目录只有一处定义 | `app/config/setting.py` 的 `UPLOAD_FILE_PATH` / `STATIC_ROOT` | `backend/tests/core/test_config_paths.py` |
 | 查询操作符词表只有一份 | `app/core/base_crud.py` 的 `build_conditions` / `SEARCH_OPS` | `backend/tests/core/test_base_crud_filters.py` |
 | 状态、账号字段校验只有一份 | `app/core/validator.py` 的 `StatusInt` / `AccountStr` | `backend/tests/core/test_schema_validators.py` |
-| 前端依赖方向：`src/api` 不依赖 views/store/router/components/hooks，`src/store` 不依赖 views/components | `frontend/tests/module-boundaries.test.cjs` |
+| 前端依赖方向：`src/api` 不依赖 views/store/router/components/hooks，`src/store` 不依赖 views/components | `frontend/src/api`、`frontend/src/store` 的既有分层 | `frontend/tests/module-boundaries.test.cjs` |
 | 知识库文档格式只有一处声明 | `app/plugin/module_ai/knowledge/extractors.py` 的 `SUPPORTED_DOCUMENT_SUFFIXES` / `is_supported_document` | `backend/tests/plugin/module_ai/knowledge/test_document_suffix_support.py` |
 | 日期格式只有一处定义 | `frontend/src/utils/common/index.ts` 的 `DATE_FORMAT` / `DATE_TIME_FORMAT` | `frontend/tests/date-format.test.cjs` |
 | 目录逃逸判断只有一份实现 | `app/utils/common_util.py` 的 `resolve_within_root` | `backend/tests/core/test_path_containment.py` |
@@ -50,7 +50,12 @@
 | 6 | 上传/知识库/恢复扫描的目录逃逸判断收敛为 `resolve_within_root` | `e9426e01` |
 | 7 | 删除前端分页响应的历史形状兼容层（`records/list/rows`、`current/size/limit` 等） | `68a10591` |
 | 8 | 日期格式字面量收敛为 `DATE_FORMAT` / `DATE_TIME_FORMAT` | `835c96f1` |
-| 9 | 知识库可解析文档格式声明收敛为 `is_supported_document` | 本批提交 |
+| 9 | 知识库可解析文档格式声明收敛为 `is_supported_document` | `6c168113` |
+| 10 | 前端 `api`/`store` 分层方向转为可执行规则 | `aa0c9b11` |
+
+## 当前状态
+
+已执行 10 批，全部闭合并通过完整验证：后端 `pytest` 1328 passed（含 7 subtests），前端 `vitest` 333 passed，`node --test` 工具链测试 8 passed，`ruff`、`vue-tsc`、`prettier` 均通过。剩余事项都需要新的判断或更大范围改动，已列入任务池与待确认清单，不再属于「低风险可立即实施」范围。
 
 ## 任务池
 
@@ -61,7 +66,6 @@
 - [ ] **前端 utils 层的既存反向依赖**：`utils/navigation`、`utils/ui` 读取 setting/worktab store，`utils/table` 渲染表格组件；暂时无法把「utils 不依赖 store/components」变成硬规则，若要收敛需先把这些能力迁到应用层（router 或 hooks）。
 - [ ] **前后端文档格式规则漂移**：前端 `DocumentInspector.vue` 的 `/\\.(txt|md|pdf|docx)$/i` 与后端 `SUPPORTED_DOCUMENT_SUFFIXES` 是两条独立声明，无法共享代码；格式调整时需同步，或改为由接口下发能力描述。
 - [ ] **前端分页词汇双轨**：接口契约是 `PageResult`（`items/page_no/page_size/has_next`），`useTable` 内部用 `ApiResponse`（`records/current/size`）并做一次映射；是否统一为一种词汇需要评审，涉及 `useTable` 与 5 个视图。
-- [ ] **前端模块边界规则**：`tests/module-boundaries.test.cjs` 只约束 `utils` 层的桶导入与循环依赖，尚无 views ↔ api ↔ store 的方向规则。
 
 ## 待确认（需要产品/架构决策，暂不实施）
 
