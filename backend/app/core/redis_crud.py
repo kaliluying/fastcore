@@ -22,12 +22,52 @@ class RedisCURD:
         Returns:
             list: 返回缓存值列表,如果获取失败则返回空列表
         """
+        if not keys:
+            return []
         try:
             data = await self.redis.mget(*[str(key) for key in keys])
             return data
         except Exception as e:
             logger.error(f"批量获取缓存失败: {e!s}")
             return []
+
+    async def scan_keys(self, pattern: str) -> list[str]:
+        """按模式扫描匹配的 Redis 键名，兼容不支持 scan_iter 的测试替身。"""
+        try:
+            scan_iter = getattr(self.redis, "scan_iter", None)
+            if scan_iter is not None:
+                iterator = scan_iter(match=pattern)
+                if hasattr(iterator, "__aiter__"):
+                    keys: list[str] = []
+                    async for key in iterator:
+                        keys.append(key.decode("utf-8", errors="ignore") if isinstance(key, bytes) else str(key))
+                    return keys
+                if hasattr(iterator, "close"):
+                    iterator.close()
+        except (AttributeError, TypeError):
+            pass
+        except Exception as e:
+            logger.error(f"扫描缓存键失败: {e!s}")
+            return []
+
+        try:
+            raw_keys = await self.redis.keys(pattern)
+            return [key.decode("utf-8", errors="ignore") if isinstance(key, bytes) else str(key) for key in (raw_keys or [])]
+        except Exception as e:
+            logger.error(f"读取缓存键列表失败: {e!s}")
+            return []
+
+    async def clear(self, pattern: str) -> int:
+        """按模式批量删除匹配键并返回删除数量。"""
+        keys = await self.scan_keys(pattern)
+        if not keys:
+            return 0
+        try:
+            deleted = await self.redis.delete(*keys)
+            return int(deleted) if isinstance(deleted, int) else len(keys)
+        except Exception as e:
+            logger.error(f"批量清理缓存失败: {e!s}")
+            return 0
 
     async def get(self, key: str) -> Any:
         """获取缓存。

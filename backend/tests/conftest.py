@@ -14,6 +14,7 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 from unittest.mock import AsyncMock, patch
+from uuid import uuid4
 
 sys.path.insert(0, str(Path(__file__).parent.parent))
 
@@ -48,14 +49,27 @@ settings.CAPTCHA_ENABLE = False  # 测试环境关闭验证码
 # 登录成功后写入的 session 数据可在后续请求中正确读取
 # ============================================================
 
-_mock_redis_store: dict[bytes, bytes] = {}
+_mock_redis_store: dict[bytes | str, bytes | str] = {}
+_mock_redis_sets: dict[str, set[str]] = {}
 
 
-def _redis_get(name: bytes) -> bytes | None:
+def _as_str(value: bytes | str) -> str:
+    return value.decode("utf-8", errors="ignore") if isinstance(value, bytes) else str(value)
+
+
+def _redis_get(name: bytes | str) -> bytes | str | None:
     return _mock_redis_store.get(name)
 
 
-async def _redis_set(name: bytes, value: bytes, ex: int | None = None, nx: bool = False) -> bool | None:
+async def _redis_mget(*names: bytes | str | list[bytes | str] | tuple[bytes | str, ...]) -> list[bytes | str | None]:
+    if len(names) == 1 and isinstance(names[0], (list, tuple)):
+        keys = names[0]
+    else:
+        keys = names
+    return [_mock_redis_store.get(k) for k in keys]
+
+
+async def _redis_set(name: bytes | str, value: bytes | str, ex: int | None = None, nx: bool = False) -> bool | None:
     if nx and name in _mock_redis_store:
         return None
     _mock_redis_store[name] = value
@@ -77,18 +91,54 @@ async def _redis_getdel(name: bytes) -> bytes | None:
     return _mock_redis_store.pop(name, None)
 
 
-async def _redis_delete(*names: bytes) -> int:
+async def _redis_delete(*names: bytes | str) -> int:
     count = 0
     for n in names:
         if _mock_redis_store.pop(n, None) is not None:
             count += 1
+        if _mock_redis_sets.pop(_as_str(n), None) is not None:
+            count += 1
     return count
 
 
-def _redis_keys(pattern: bytes | None = None) -> list[bytes]:
-    if pattern == b"*" or pattern is None:
+def _redis_keys(pattern: bytes | str | None = None) -> list[bytes | str]:
+    if pattern in (None, "*", b"*"):
         return list(_mock_redis_store.keys())
-    return [k for k in _mock_redis_store if pattern == b"*" or k.startswith(pattern.replace(b"*", b""))]
+    prefix = _as_str(pattern).replace("*", "")
+    return [k for k in _mock_redis_store if _as_str(k).startswith(prefix)]
+
+
+async def _redis_scan_iter(match: bytes | str | None = None, **_: Any):
+    for key in _redis_keys(match):
+        yield key
+
+
+async def _redis_sadd(name: bytes | str, *values: bytes | str) -> int:
+    bucket = _mock_redis_sets.setdefault(_as_str(name), set())
+    added = 0
+    for v in values:
+        sv = _as_str(v)
+        if sv not in bucket:
+            bucket.add(sv)
+            added += 1
+    return added
+
+
+async def _redis_srem(name: bytes | str, *values: bytes | str) -> int:
+    bucket = _mock_redis_sets.get(_as_str(name))
+    if not bucket:
+        return 0
+    removed = 0
+    for v in values:
+        sv = _as_str(v)
+        if sv in bucket:
+            bucket.remove(sv)
+            removed += 1
+    return removed
+
+
+async def _redis_smembers(name: bytes | str) -> set[str]:
+    return set(_mock_redis_sets.get(_as_str(name), set()))
 
 
 def _redis_exists(*names: bytes) -> int:
@@ -105,11 +155,13 @@ async def _redis_expire(name: bytes, time: int) -> bool:
 
 async def _redis_flushall(asynchronous: bool = False) -> bool:
     _mock_redis_store.clear()
+    _mock_redis_sets.clear()
     return True
 
 
 async def _redis_flushdb(asynchronous: bool = False) -> bool:
     _mock_redis_store.clear()
+    _mock_redis_sets.clear()
     return True
 
 
@@ -154,11 +206,17 @@ def _redis_dbsize() -> int:
 _mock_redis = AsyncMock()
 _mock_redis.ping = AsyncMock(return_value=True)
 _mock_redis.get = AsyncMock(side_effect=_redis_get)
+_mock_redis.mget = AsyncMock(side_effect=_redis_mget)
 _mock_redis.set = AsyncMock(side_effect=_redis_set)
 _mock_redis.incr = AsyncMock(side_effect=_redis_incr)
 _mock_redis.getdel = AsyncMock(side_effect=_redis_getdel)
 _mock_redis.delete = AsyncMock(side_effect=_redis_delete)
 _mock_redis.keys = AsyncMock(side_effect=_redis_keys)
+_mock_redis.eval = AsyncMock(side_effect=NotImplementedError)
+_mock_redis.scan_iter = _redis_scan_iter
+_mock_redis.sadd = AsyncMock(side_effect=_redis_sadd)
+_mock_redis.srem = AsyncMock(side_effect=_redis_srem)
+_mock_redis.smembers = AsyncMock(side_effect=_redis_smembers)
 _mock_redis.exists = AsyncMock(side_effect=_redis_exists)
 _mock_redis.ttl = AsyncMock(side_effect=_redis_ttl)
 _mock_redis.expire = AsyncMock(side_effect=_redis_expire)
@@ -306,3 +364,58 @@ def assert_route(
 
     response = test_client.request(method, path, **kwargs)
     assert response.status_code == expected_status, f"{method} {path} 期望 {expected_status}，实际 {response.status_code}"
+
+
+def create_user_with_permissions(
+    client: TestClient,
+    admin_headers: dict[str, str],
+    *,
+    permissions: list[str],
+    prefix: str = "test",
+) -> tuple[int, int, str, str]:
+    """创建带指定菜单权限的测试角色和用户，返回 (user_id, role_id, username, password)。"""
+    suffix = uuid4().hex[:8]
+    menu_tree = client.get("/platform/menu/tree", headers=admin_headers)
+    assert menu_tree.status_code == 200, menu_tree.text
+    menu_ids: list[int] = []
+
+    def walk(nodes: list[dict]) -> None:
+        for node in nodes:
+            if node.get("permission") in permissions and node.get("id"):
+                menu_ids.append(node["id"])
+            walk(node.get("children") or [])
+
+    walk(menu_tree.json()["data"])
+    assert len(menu_ids) == len(permissions)
+
+    role_resp = client.post(
+        "/system/role/create",
+        headers=admin_headers,
+        json={"name": f"{prefix}角色{suffix}", "code": f"{prefix}_role_{suffix}", "order": 99, "status": 0, "data_scope": 1},
+    )
+    assert role_resp.status_code == 200, role_resp.text
+    role_id = role_resp.json()["data"]["id"]
+
+    if menu_ids:
+        perm_resp = client.put(
+            "/system/role/permission",
+            headers=admin_headers,
+            json={"role_ids": [role_id], "menu_ids": menu_ids, "data_scope": 1},
+        )
+        assert perm_resp.status_code == 200, perm_resp.text
+
+    username = f"{prefix}_u_{suffix}"
+    password = f"Pwd@{suffix}1"
+    user_resp = client.post(
+        "/system/user/create",
+        headers=admin_headers,
+        json={
+            "username": username,
+            "password": password,
+            "name": f"{prefix}账号{suffix}",
+            "status": 0,
+            "role_ids": [role_id],
+        },
+    )
+    assert user_resp.status_code == 200, user_resp.text
+    return user_resp.json()["data"]["id"], role_id, username, password

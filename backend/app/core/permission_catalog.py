@@ -20,6 +20,8 @@ CORE_PERMISSION_CODES: frozenset[str] = frozenset(
         "module_system:log:query",
         "module_system:login_log:delete",
         "module_system:login_log:query",
+        "module_system:online:delete",
+        "module_system:online:query",
         "module_system:role:create",
         "module_system:role:delete",
         "module_system:role:detail",

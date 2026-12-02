@@ -3,7 +3,7 @@ import hmac
 from datetime import datetime
 
 import jwt
-from fastapi import Form, Request
+from fastapi import Form, Request, Response
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from fastapi.security.utils import get_authorization_scheme_param
 
@@ -28,6 +28,45 @@ def verify_session_credentials(session_info: dict, user_id: int, password_hash: 
         fingerprint, credential_fingerprint(user_id, password_hash),
     ):
         raise CustomException(msg="登录凭证已变更，请重新登录", code=10401, status_code=401)
+
+
+def _refresh_cookie_secure() -> bool:
+    """Cookie Secure：显式配置优先；未配置时仅生产环境默认启用。"""
+    if settings.REFRESH_COOKIE_SECURE is not None:
+        return settings.REFRESH_COOKIE_SECURE
+    return settings.ENVIRONMENT.value == "prod"
+
+
+def is_web_auth_client(request: Request) -> bool:
+    """判断当前认证请求是否来自 Web 客户端。"""
+    return request.headers.get("X-Auth-Client", "").strip().lower() == "web"
+
+
+def set_refresh_cookie(response: Response, refresh_token: str, *, remember: bool = True) -> None:
+    """为浏览器写入 HttpOnly 刷新令牌 Cookie。"""
+    if not refresh_token:
+        return
+    response.set_cookie(
+        key=settings.REFRESH_COOKIE_NAME,
+        value=refresh_token,
+        max_age=settings.REFRESH_TOKEN_EXPIRE_SECONDS if remember else None,
+        httponly=True,
+        secure=_refresh_cookie_secure(),
+        samesite=settings.REFRESH_COOKIE_SAMESITE,
+        domain=settings.REFRESH_COOKIE_DOMAIN or None,
+        path=settings.REFRESH_COOKIE_PATH,
+    )
+
+
+def clear_refresh_cookie(response: Response) -> None:
+    """清除浏览器持有的 HttpOnly 刷新令牌 Cookie。"""
+    response.delete_cookie(
+        key=settings.REFRESH_COOKIE_NAME,
+        path=settings.REFRESH_COOKIE_PATH,
+        secure=_refresh_cookie_secure(),
+        samesite=settings.REFRESH_COOKIE_SAMESITE,
+        domain=settings.REFRESH_COOKIE_DOMAIN or None,
+    )
 
 
 class CustomOAuth2PasswordBearer(OAuth2PasswordBearer):
@@ -97,6 +136,7 @@ class CustomOAuth2PasswordRequestForm(OAuth2PasswordRequestForm):
         captcha_key: str | None = Form(default=""),
         captcha: str | None = Form(default=""),
         login_type: str | None = Form(default="PC端", description="PC端 | 移动端"),
+        remember: bool = Form(default=False, description="是否记住登录状态"),
     ) -> None:
         super().__init__(
             grant_type=grant_type,
@@ -109,6 +149,7 @@ class CustomOAuth2PasswordRequestForm(OAuth2PasswordRequestForm):
         self.captcha_key = captcha_key
         self.captcha = captcha
         self.login_type = login_type
+        self.remember = remember
 
 
 # OAuth2认证配置

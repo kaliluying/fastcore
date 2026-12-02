@@ -112,6 +112,13 @@ export function formatToDateTime(
   return dayjs(date).format(format);
 }
 
+/** 格式化日期时间；空值或非法值返回兜底占位符。 */
+export function formatDateTimeOrFallback(value?: string | null, fallback: string = "-"): string {
+  if (!value) return fallback;
+  const formatted = formatToDateTime(value);
+  return formatted === "Invalid Date" ? value : formatted;
+}
+
 export function formatToDate(date?: dayjs.ConfigType, format: string = DATE_FORMAT): string {
   return dayjs(date).format(format);
 }

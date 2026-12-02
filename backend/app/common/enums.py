@@ -16,6 +16,7 @@ class RedisInitKeyConfig(Enum):
     ACCESS_TOKEN = {"key": "access_token", "remark": "登录令牌信息"}
     REFRESH_TOKEN = {"key": "refresh_token", "remark": "刷新令牌信息"}
     USER_SESSION = {"key": "user_session", "remark": "用户会话信息"}
+    ONLINE_SESSIONS = {"key": "online_sessions", "remark": "在线会话索引"}
     CAPTCHA_CODES = {"key": "captcha_codes", "remark": "图片验证码"}
     @property
     def key(self) -> str:

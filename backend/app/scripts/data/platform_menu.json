@@ -189,6 +189,26 @@
         ]
       },
       {
+        "name": "在线用户",
+        "type": 2,
+        "icon": "ri:user-voice-line",
+        "order": 5,
+        "permission": "module_system:online:query",
+        "route_name": "OnlineUser",
+        "route_path": "online",
+        "component_path": "module_system/online/index",
+        "title": "在线用户",
+        "children": [
+          {
+            "name": "强制下线",
+            "title": "强制下线",
+            "type": 3,
+            "order": 1,
+            "permission": "module_system:online:delete"
+          }
+        ]
+      },
+      {
         "name": "操作日志",
         "type": 2,
         "icon": "ri:file-list-3-line",

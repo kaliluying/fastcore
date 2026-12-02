@@ -55,8 +55,8 @@ class Settings(BaseSettings):
     CORS_ORIGIN_ENABLE: bool = True  # 是否启用跨域
     ALLOW_ORIGINS: list[str] = ["http://127.0.0.1:5173", "http://localhost:5173"]  # 允许的域名列表
     ALLOW_METHODS: list[str] = ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]  # 允许的HTTP方法
-    ALLOW_HEADERS: list[str] = ["Authorization", "Content-Type", "X-Requested-With"]  # 允许的请求头
-    ALLOW_CREDENTIALS: bool = False  # 是否允许携带cookie
+    ALLOW_HEADERS: list[str] = ["Authorization", "Content-Type", "X-Requested-With", "X-Auth-Client"]  # 允许的请求头
+    ALLOW_CREDENTIALS: bool = True  # 允许携带 HttpOnly 刷新凭证 Cookie
     CORS_EXPOSE_HEADERS: list[str] = ["X-Request-ID"]
 
     # ================================================= #
@@ -66,7 +66,14 @@ class Settings(BaseSettings):
     ALGORITHM: str = "HS256"  # JWT算法
     ACCESS_TOKEN_EXPIRE_SECONDS: int = 60 * 30  # access_token过期时间(秒) 30 分钟,泄露窗口短;依靠滑动过期和 refresh_token 续期
     REFRESH_TOKEN_EXPIRE_SECONDS: int = 60 * 60 * 12  # refresh_token过期时间(秒) 12 小时
+    SESSION_MAX_LIFETIME_SECONDS: int = 60 * 60 * 24 * 7  # 单个登录会话绝对最大存活时间(秒) 7 天
     TOKEN_TYPE: str = "Bearer"  # token类型（RFC 6750 标准大小写）
+    REFRESH_COOKIE_NAME: str = "fastcore_refresh_token"
+    REFRESH_COOKIE_PATH: str = "/"
+    REFRESH_COOKIE_DOMAIN: str = ""
+    REFRESH_COOKIE_SAMESITE: Literal["lax", "strict", "none"] = "lax"
+    REFRESH_COOKIE_SECURE: bool | None = None
+    IP2REGION_DB_PATH: Path = BASE_DIR / "data" / "ip2region" / "ip2region_v4.xdb"  # 离线 IP 归属地库路径
     TOKEN_REQUEST_PATH_EXCLUDE: list[str] = ["api/v1/auth/login"]  # JWT / RBAC 路由白名单
     TOKEN_SLIDING_EXPIRE: bool = True  # 是否启用滑动过期(用户操作时自动续期)
     TRUSTED_PROXY_IPS: list[str] = []  # 仅这些反向代理网段的 X-Forwarded-For 才会被信任
