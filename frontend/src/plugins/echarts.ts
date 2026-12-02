@@ -12,13 +12,14 @@
 import * as echarts from "echarts/core";
 
 // 导入图表类型
-import { BarChart, LineChart, PieChart } from "echarts/charts";
+import { BarChart, EffectScatterChart, LineChart, LinesChart, PieChart } from "echarts/charts";
 
 // 导入组件
 import {
   TitleComponent,
   TooltipComponent,
   GridComponent,
+  GeoComponent,
   LegendComponent,
   DataZoomComponent,
   MarkPointComponent,
@@ -33,13 +34,16 @@ import { CanvasRenderer } from "echarts/renderers";
 echarts.use([
   // 图表类型
   BarChart,
+  EffectScatterChart,
   LineChart,
+  LinesChart,
   PieChart,
 
   // 组件
   TitleComponent,
   TooltipComponent,
   GridComponent,
+  GeoComponent,
   LegendComponent,
   DataZoomComponent,
   MarkPointComponent,

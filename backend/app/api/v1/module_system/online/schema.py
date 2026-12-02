@@ -1,3 +1,5 @@
+from datetime import datetime
+
 from fastapi import Query
 from pydantic import BaseModel, Field, field_validator
 
@@ -65,3 +67,17 @@ class OnlineClearOutSchema(BaseModel):
     """批量强退结果模型。"""
 
     cleared_count: int = Field(default=0, ge=0, description="强制下线的会话数量")
+
+
+class LoginRecordOutSchema(BaseModel):
+    """最近登录记录响应模型（只读）。"""
+
+    id: int = Field(..., description="日志ID")
+    username: str = Field(..., description="登录账号")
+    status: int = Field(..., description="登录状态(1成功 2失败)")
+    login_ip: str | None = Field(default=None, description="登录IP")
+    login_location: str | None = Field(default=None, description="登录地点")
+    request_os: str | None = Field(default=None, description="操作系统")
+    request_browser: str | None = Field(default=None, description="浏览器")
+    msg: str | None = Field(default=None, description="提示信息")
+    created_time: datetime = Field(..., description="登录时间")

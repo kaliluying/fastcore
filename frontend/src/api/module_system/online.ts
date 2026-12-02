@@ -39,6 +39,22 @@ export interface OnlineClearResult {
   cleared_count: number;
 }
 
+export interface OnlineLoginRecordQuery extends PageQuery {
+  username?: string;
+}
+
+export interface OnlineLoginRecord {
+  id: number;
+  username: string;
+  status: number;
+  login_ip?: string | null;
+  login_location?: string | null;
+  request_os?: string | null;
+  request_browser?: string | null;
+  msg?: string | null;
+  created_time: string;
+}
+
 const OnlineAPI = {
   list(query?: OnlineQuery) {
     return request<ApiResponse<PageResult<OnlineUserItem>>>({
@@ -52,6 +68,14 @@ const OnlineAPI = {
     return request<ApiResponse<OnlineOverview>>({
       url: `${API_PATH}/overview`,
       method: "get",
+    });
+  },
+
+  loginRecords(query?: OnlineLoginRecordQuery) {
+    return request<ApiResponse<PageResult<OnlineLoginRecord>>>({
+      url: `${API_PATH}/login-records`,
+      method: "get",
+      params: query,
     });
   },
 

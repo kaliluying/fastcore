@@ -198,6 +198,7 @@ def test_online_rbac_permissions(test_client: TestClient) -> None:
 
     assert test_client.get("/system/online/list", headers=plain_headers).status_code == 403
     assert test_client.get("/system/online/overview", headers=plain_headers).status_code == 403
+    assert test_client.get("/system/online/login-records", headers=plain_headers).status_code == 403
     assert test_client.request("DELETE", "/system/online/delete", headers=plain_headers, json={"session_id": plain_sid}).status_code == 403
     assert test_client.delete("/system/online/clear", headers=plain_headers).status_code == 403
     # 任意已登录用户可查看自己的在线会话
@@ -206,7 +207,7 @@ def test_online_rbac_permissions(test_client: TestClient) -> None:
     assert len(current_resp.json()["data"]) == 1
     assert current_resp.json()["data"][0]["session_id"] == plain_sid
 
-    # 仅有查询权限的用户：可查询列表和概览，不能强退
+    # 仅有查询权限的用户：可查询列表、概览和登录记录，不能强退
     _, _, reader_user, reader_pwd = create_user_with_permissions(
         test_client,
         admin_headers,
@@ -218,6 +219,15 @@ def test_online_rbac_permissions(test_client: TestClient) -> None:
 
     assert test_client.get("/system/online/list", headers=reader_headers).status_code == 200
     assert test_client.get("/system/online/overview", headers=reader_headers).status_code == 200
+    records_resp = test_client.get(
+        "/system/online/login-records",
+        headers=reader_headers,
+        params={"page_no": 1, "page_size": 10, "username": reader_user},
+    )
+    assert records_resp.status_code == 200, records_resp.text
+    records_data = records_resp.json()["data"]
+    assert records_data["total"] >= 1
+    assert all(reader_user in item["username"] for item in records_data["items"])
     assert test_client.request("DELETE", "/system/online/delete", headers=reader_headers, json={"session_id": reader_sid}).status_code == 403
     assert test_client.delete("/system/online/clear", headers=reader_headers).status_code == 403
 

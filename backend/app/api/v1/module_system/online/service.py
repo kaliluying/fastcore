@@ -23,7 +23,7 @@ from app.core.session_store import (
     scan_session_keys,
 )
 
-from .schema import OnlineOutSchema, OnlineOverviewSchema, OnlineQueryParam
+from .schema import LoginRecordOutSchema, OnlineOutSchema, OnlineOverviewSchema, OnlineQueryParam
 
 _PUBLIC_FIELDS = tuple(field for field in OnlineOutSchema.model_fields if field != "is_current")
 
@@ -284,3 +284,42 @@ class OnlineService:
             today_unique_users=int(today_unique_users),
             today_failed_count=int(today_failed_count),
         )
+
+    @staticmethod
+    async def get_login_records(
+        db: AsyncSession,
+        *,
+        page_no: int,
+        page_size: int,
+        username: str | None = None,
+    ) -> tuple[list[LoginRecordOutSchema], int]:
+        """分页获取近期登录记录（按登录时间倒序）。"""
+        conditions = [LoginLogModel.is_deleted.is_(False)]
+        if username and username.strip():
+            conditions.append(LoginLogModel.username.like(f"%{username.strip()}%"))
+
+        total = int((await db.execute(select(func.count()).select_from(LoginLogModel).where(*conditions))).scalar() or 0)
+        rows = (
+            await db.execute(
+                select(LoginLogModel)
+                .where(*conditions)
+                .order_by(LoginLogModel.created_time.desc(), LoginLogModel.id.desc())
+                .offset((page_no - 1) * page_size)
+                .limit(page_size)
+            )
+        ).scalars().all()
+        items = [
+            LoginRecordOutSchema(
+                id=row.id,
+                username=row.username,
+                status=row.status,
+                login_ip=row.login_ip,
+                login_location=row.login_location,
+                request_os=row.request_os,
+                request_browser=row.request_browser,
+                msg=row.msg,
+                created_time=row.created_time,
+            )
+            for row in rows
+        ]
+        return items, total

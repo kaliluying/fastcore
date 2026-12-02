@@ -10,3 +10,4 @@ package-lock.json
 .stylelintcache
 .eslintcache
 stats.html
+src/assets/map/world.json

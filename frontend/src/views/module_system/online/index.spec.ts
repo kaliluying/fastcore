@@ -1,6 +1,6 @@
 import { flushPromises, mount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import OnlineAPI, { type OnlineUserItem } from "@/api/module_system/online";
+import OnlineAPI, { type OnlineLoginRecord, type OnlineUserItem } from "@/api/module_system/online";
 import { confirmDelete } from "@/hooks/core/useConfirm";
 import { redirectToLogin } from "@/utils/auth";
 import OnlineUserPage from "./index.vue";
@@ -9,6 +9,7 @@ vi.mock("@/api/module_system/online", () => ({
   default: {
     list: vi.fn(),
     overview: vi.fn(),
+    loginRecords: vi.fn(),
     current: vi.fn(),
     forceLogout: vi.fn(),
     clear: vi.fn(),
@@ -21,6 +22,24 @@ vi.mock("@/hooks/core/useConfirm", () => ({
 
 vi.mock("@/utils/auth", () => ({
   redirectToLogin: vi.fn(),
+}));
+
+vi.mock("element-plus", async () => {
+  const actual = await vi.importActual<typeof import("element-plus")>("element-plus");
+  return {
+    ...actual,
+    ElMessage: { success: vi.fn(), error: vi.fn(), info: vi.fn() },
+  };
+});
+
+vi.mock("./components/OnlineWorldMap.vue", () => ({
+  default: {
+    name: "OnlineWorldMap",
+    props: ["selectedSessionId", "refreshKey"],
+    emits: ["selectUser"],
+    template:
+      '<div data-test="online-world-map" :data-selected="selectedSessionId" :data-refresh="refreshKey" />',
+  },
 }));
 
 let wrapper: VueWrapper | undefined;
@@ -58,6 +77,20 @@ const sampleRows: OnlineUserItem[] = [
   },
 ];
 
+const sampleLoginRecords: OnlineLoginRecord[] = [
+  {
+    id: 11,
+    username: "admin",
+    status: 1,
+    login_ip: "127.0.0.1",
+    login_location: "内网IP",
+    request_os: "macOS",
+    request_browser: "Chrome",
+    msg: "登录成功",
+    created_time: "2026-12-02T10:00:00",
+  },
+];
+
 function createPage() {
   wrapper = mount(OnlineUserPage, {
     global: {
@@ -66,20 +99,16 @@ function createPage() {
         loading: {},
       },
       stubs: {
-        FaPageHeader: {
-          props: ["title", "description"],
-          template: '<div><h1>{{ title }}</h1><slot name="actions" /></div>',
+        FaSvgIcon: true,
+        FaStatusTag: {
+          props: ["label", "type"],
+          template: '<span data-test="login-status">{{ label }}</span>',
         },
-        FaAsyncState: {
-          props: ["state", "title"],
-          template: '<div data-test="async-error">{{ title }}<slot name="action" /></div>',
-        },
-        ElCard: { template: "<div><slot /></div>" },
-        ElForm: { template: "<form><slot /></form>" },
-        ElFormItem: { template: "<div><slot /></div>" },
+        ElTabs: { template: "<div><slot /></div>" },
+        ElTabPane: { template: "<section><slot /></section>" },
         ElInput: {
           props: ["modelValue", "placeholder"],
-          emits: ["update:modelValue"],
+          emits: ["update:modelValue", "clear", "keyup"],
           template:
             '<input :value="modelValue" :placeholder="placeholder" @input="$emit(\'update:modelValue\', $event.target.value)" />',
         },
@@ -88,13 +117,6 @@ function createPage() {
           emits: ["click"],
           template: '<button :disabled="disabled" @click="$emit(\'click\')"><slot /></button>',
         },
-        ElTable: {
-          props: ["data"],
-          template:
-            '<div><div v-for="row in data" :key="row.session_id" data-test="online-row" /></div>',
-        },
-        ElTableColumn: true,
-        ElTag: { template: "<span><slot /></span>" },
         ElPagination: true,
       },
     },
@@ -126,6 +148,17 @@ beforeEach(() => {
       },
     },
   } as Awaited<ReturnType<typeof OnlineAPI.list>>);
+  vi.mocked(OnlineAPI.loginRecords).mockResolvedValue({
+    data: {
+      data: {
+        items: sampleLoginRecords,
+        total: 1,
+        page_no: 1,
+        page_size: 10,
+        has_next: false,
+      },
+    },
+  } as Awaited<ReturnType<typeof OnlineAPI.loginRecords>>);
   vi.mocked(confirmDelete).mockResolvedValue(undefined);
   vi.mocked(OnlineAPI.forceLogout).mockResolvedValue({
     data: { data: null },
@@ -136,11 +169,12 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   wrapper?.unmount();
 });
 
-describe("在线用户页面", () => {
-  it("加载概览统计与在线会话列表，并支持筛选与强退操作", async () => {
+describe("在线用户地图与分栏页面", () => {
+  it("渲染 5 张概览卡片、地图联动选中当前会话、并加载在线与最近登录列表", async () => {
     const page = createPage();
     await flushPromises();
 
@@ -148,48 +182,62 @@ describe("在线用户页面", () => {
     expect(OnlineAPI.list).toHaveBeenCalledWith({
       page_no: 1,
       page_size: 10,
-      name: undefined,
       ipaddr: undefined,
       login_location: undefined,
     });
-    expect(page.findAll(".online-metric")).toHaveLength(5);
-    expect(page.text()).toContain("当前在线会话");
-    expect(page.findAll('[data-test="online-row"]')).toHaveLength(2);
-
-    // 触发筛选
-    const nameInput = page.find('input[placeholder="输入登录账号或昵称"]');
-    await nameInput.setValue("demo");
-    const searchBtn = page.findAll("button").find((btn) => btn.text() === "查询");
-    await searchBtn?.trigger("click");
-    await flushPromises();
-    expect(OnlineAPI.list).toHaveBeenLastCalledWith({
+    expect(OnlineAPI.loginRecords).toHaveBeenCalledWith({
       page_no: 1,
       page_size: 10,
-      name: "demo",
-      ipaddr: undefined,
-      login_location: undefined,
+      username: undefined,
     });
 
-    // 强退其他全部会话
-    const clearBtn = page.findAll("button").find((btn) => btn.text() === "强退其他全部");
-    await clearBtn?.trigger("click");
+    expect(page.findAll(".online-stat-card")).toHaveLength(5);
+    expect(page.text()).toContain("当前在线会话");
+    expect(page.findAll(".online-user-item")).toHaveLength(2);
+    expect(page.findAll(".online-login-item")).toHaveLength(1);
+    expect(page.get('[data-test="online-world-map"]').attributes("data-selected")).toBe(
+      "sess-current"
+    );
+
+    // 强退非当前会话会调用 forceLogout 并递增 refreshKey 重载
+    const kickButtons = page.findAll("button.online-kick");
+    expect(kickButtons).toHaveLength(2);
+    await kickButtons[1]!.trigger("click");
     await flushPromises();
     expect(confirmDelete).toHaveBeenCalled();
-    expect(OnlineAPI.clear).toHaveBeenCalledWith(true);
+    expect(OnlineAPI.forceLogout).toHaveBeenCalledWith("sess-other");
+    expect(redirectToLogin).not.toHaveBeenCalled();
 
     // 强退当前会话会跳转登录页
-    const vm = page.vm as unknown as {
-      handleForceLogout: (row: OnlineUserItem) => Promise<void>;
-    };
-    await vm.handleForceLogout(sampleRows[0]!);
+    await kickButtons[0]!.trigger("click");
+    await flushPromises();
     expect(OnlineAPI.forceLogout).toHaveBeenCalledWith("sess-current");
     expect(redirectToLogin).toHaveBeenCalled();
   });
 
-  it("列表请求失败时显示错误重试视图", async () => {
-    vi.mocked(OnlineAPI.list).mockRejectedValueOnce(new Error("network"));
+  it("支持按 IP 地址与登录位置防抖筛选，并支持强退所有其他会话", async () => {
+    vi.useFakeTimers();
     const page = createPage();
     await flushPromises();
-    expect(page.find('[data-test="async-error"]').exists()).toBe(true);
+
+    const ipInput = page.find('input[placeholder="IP 地址"]');
+    const locationInput = page.find('input[placeholder="登录位置"]');
+    await ipInput.setValue("10.0.0.8");
+    await locationInput.setValue("上海");
+    await vi.advanceTimersByTimeAsync(350);
+    await flushPromises();
+
+    expect(OnlineAPI.list).toHaveBeenLastCalledWith({
+      page_no: 1,
+      page_size: 10,
+      ipaddr: "10.0.0.8",
+      login_location: "上海",
+    });
+
+    const clearBtn = page.findAll("button").find((btn) => btn.text().trim() === "强退所有");
+    expect(clearBtn).toBeDefined();
+    await clearBtn!.trigger("click");
+    await flushPromises();
+    expect(OnlineAPI.clear).toHaveBeenCalledWith(true);
   });
 });

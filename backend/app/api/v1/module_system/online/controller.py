@@ -13,6 +13,7 @@ from app.core.router_class import OperationLogRoute
 from app.core.security import clear_refresh_cookie
 
 from .schema import (
+    LoginRecordOutSchema,
     OnlineClearOutSchema,
     OnlineDeleteSchema,
     OnlineOutSchema,
@@ -62,6 +63,34 @@ async def get_online_overview_controller(
         raise RuntimeError("在线概览查询缺少数据库会话")
     data = await OnlineService.get_overview(db=auth.db, redis=redis)
     return SuccessResponse(data=data, msg="获取在线概览成功")
+
+
+@OnlineRouter.get(
+    "/login-records",
+    summary="分页获取登录记录",
+    response_model=ResponseSchema[PageResultSchema[LoginRecordOutSchema]],
+)
+async def get_login_records_controller(
+    page: Annotated[PaginationQueryParam, Depends()],
+    auth: Annotated[AuthSchema, Depends(AuthPermission(["module_system:online:query"]))],
+    username: Annotated[str | None, Query(description="用户名")] = None,
+) -> JSONResponse:
+    if auth.db is None:
+        raise RuntimeError("登录记录查询缺少数据库会话")
+    items, total = await OnlineService.get_login_records(
+        db=auth.db,
+        page_no=page.page_no,
+        page_size=page.page_size,
+        username=username,
+    )
+    result = PageResultSchema[LoginRecordOutSchema](
+        page_no=page.page_no,
+        page_size=page.page_size,
+        total=total,
+        has_next=page.page_no * page.page_size < total,
+        items=items,
+    )
+    return SuccessResponse(data=result, msg="获取登录记录成功")
 
 
 @OnlineRouter.get(
