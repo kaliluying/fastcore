@@ -37,7 +37,7 @@ INTEGRATION_POSTGRESQL_PASSWORD="$TEMP_POSTGRESQL_PASSWORD" \
 .venv/bin/python integration/approval_acceptance.py both
 
 # 经真实 Magpie 供应商验证模型配置、能力检查、对话与用量落库（需本机 3425 端口）。
-.venv/bin/python integration/magpie_acceptance.py mysql
+.venv/bin/python integration/magpie_acceptance.py both
 
 # 不连接任何服务的安全检查。
 .venv/bin/python -m unittest discover -s integration -p 'test_*.py'

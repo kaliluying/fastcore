@@ -1,8 +1,9 @@
 from typing import Any
 
 from app.core.base_schema import AuthSchema, BatchSetAvailable
-from app.core.dependencies import require_superadmin
+from app.core.dependencies import require_superadmin, schedule_after_commit
 from app.core.exceptions import CustomException
+from app.core.permission_cache import clear_permission_cache
 from app.utils.common_util import (
     get_child_id_map,
     get_child_recursion,
@@ -181,6 +182,7 @@ class MenuService:
             parent = await MenuCRUD(self.auth).get(id=menu_out.parent_id)
             if parent:
                 menu_out.parent_name = parent.name
+        await schedule_after_commit(self.auth.db, lambda: clear_permission_cache(self.auth.redis))
         return menu_out
 
     @require_superadmin
@@ -198,6 +200,7 @@ class MenuService:
 
         delete_ids = list(delete_ids_set)
         await MenuCRUD(self.auth).delete(ids=delete_ids)
+        await schedule_after_commit(self.auth.db, lambda: clear_permission_cache(self.auth.redis))
 
     @require_superadmin
     async def set_available(self, data: BatchSetAvailable) -> None:
@@ -221,3 +224,4 @@ class MenuService:
                 total_ids.update(disable_ids)
 
         await MenuCRUD(self.auth).set(ids=list(total_ids), status=data.status)
+        await schedule_after_commit(self.auth.db, lambda: clear_permission_cache(self.auth.redis))

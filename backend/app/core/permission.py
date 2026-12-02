@@ -89,20 +89,23 @@ class Permission:
 
         只显示用户角色授权的菜单，不再叠加额外运营级约束。
         """
-        roles = self._active_roles()
-        if not roles:
-            id_attr = getattr(self.model, "id", None)
-            if id_attr is not None:
-                return id_attr == -1
-            return None
+        if self.auth.menu_ids is not None:
+            menu_ids = self.auth.menu_ids
+        else:
+            roles = self._active_roles()
+            if not roles:
+                id_attr = getattr(self.model, "id", None)
+                if id_attr is not None:
+                    return id_attr == -1
+                return None
 
-        menu_ids = {
-            menu.id
-            for role in roles
-            if hasattr(role, "menus") and role.menus
-            for menu in role.menus
-            if menu.status == 0 and not getattr(menu, "is_deleted", False)
-        }
+            menu_ids = {
+                menu.id
+                for role in roles
+                if hasattr(role, "menus") and role.menus
+                for menu in role.menus
+                if menu.status == 0 and not getattr(menu, "is_deleted", False)
+            }
 
         if menu_ids:
             id_attr = getattr(self.model, "id", None)

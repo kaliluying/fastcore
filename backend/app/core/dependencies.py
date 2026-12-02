@@ -1,13 +1,14 @@
 import json
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from dataclasses import replace
+from datetime import UTC, datetime
 from typing import Any
 
 from fastapi import Depends, Request
 from redis.asyncio.client import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import selectinload
+from sqlalchemy.orm import raiseload, selectinload
 
 from app.common.enums import RedisInitKeyConfig
 from app.config.setting import settings
@@ -15,25 +16,51 @@ from app.core.base_schema import AuthSchema
 from app.core.database import async_db_session
 from app.core.exceptions import CustomException
 from app.core.logger import logger
+from app.core.permission_cache import get_permission_cache, set_permission_cache
 from app.core.redis_crud import RedisCURD
 from app.core.request_context import RequestContext
 from app.core.security import OAuth2Schema, decode_access_token, verify_session_credentials
+from app.core.session_store import delete_session_keys
 
 
 def _write_request_transaction(method: str) -> bool:
     return method.upper() in {"POST", "PUT", "PATCH", "DELETE"}
 
 
+async def schedule_after_commit(db: AsyncSession | None, callback: Callable[[], Awaitable[Any]]) -> None:
+    """将缓存失效或会话清理绑定到请求事务提交之后；无事务托管时立即执行。"""
+    session_info = getattr(db, "info", None)
+    if isinstance(session_info, dict) and session_info.get("_managed_by_db_getter"):
+        callbacks = session_info.setdefault("_after_commit", [])
+        callbacks.append(callback)
+        return
+    await callback()
+
+
 async def db_getter(request: Request) -> AsyncGenerator[AsyncSession, None]:
     """在依赖退出前提交写请求、回滚读请求或失败请求，并关闭会话。"""
     async with async_db_session() as session:
+        session_info = getattr(session, "info", None)
+        if isinstance(session_info, dict):
+            session_info["_managed_by_db_getter"] = True
         try:
             yield session
             if _write_request_transaction(request.method):
                 await session.commit()
+                if isinstance(session_info, dict):
+                    callbacks = session_info.pop("_after_commit", [])
+                    for callback in callbacks:
+                        try:
+                            await callback()
+                        except Exception as exc:
+                            logger.warning(f"提交后异步回调执行失败: {exc}")
             else:
+                if isinstance(session_info, dict):
+                    session_info.pop("_after_commit", None)
                 await session.rollback()
         except BaseException:
+            if isinstance(session_info, dict):
+                session_info.pop("_after_commit", None)
             await session.rollback()
             raise
 
@@ -116,24 +143,66 @@ async def _try_sliding_refresh(redis: Redis, session_id: str) -> None:
             key=f"{RedisInitKeyConfig.REFRESH_TOKEN.key}:{session_id}",
             expire=settings.REFRESH_TOKEN_EXPIRE_SECONDS,
         )
+        await RedisCURD(redis).expire(
+            key=f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}",
+            expire=settings.REFRESH_TOKEN_EXPIRE_SECONDS,
+        )
 
 
-def _build_permission_map(user: Any) -> dict[str, int]:
+def _build_permission_data(user: Any) -> tuple[dict[str, int], frozenset[int]]:
     permissions: dict[str, int] = {}
+    menu_ids: set[int] = set()
     for role in getattr(user, "roles", []) or []:
         if getattr(role, "status", None) != 0 or getattr(role, "is_deleted", False):
             continue
         for menu in getattr(role, "menus", []) or []:
+            if getattr(menu, "status", None) != 0 or getattr(menu, "is_deleted", False):
+                continue
+            menu_id = getattr(menu, "id", None)
+            if isinstance(menu_id, int):
+                menu_ids.add(menu_id)
             permission = getattr(menu, "permission", None)
-            if getattr(menu, "status", None) == 0 and not getattr(menu, "is_deleted", False) and permission:
+            if permission:
                 permissions[permission] = menu.id
+    return permissions, frozenset(menu_ids)
+
+
+def _build_permission_map(user: Any) -> dict[str, int]:
+    permissions, _ = _build_permission_data(user)
     return permissions
 
 
+def _session_exceeded_max_lifetime(user_info: dict[str, Any]) -> bool:
+    created_at_raw = user_info.get("created_at")
+    max_lifetime = settings.SESSION_MAX_LIFETIME_SECONDS
+    if not created_at_raw or max_lifetime <= 0:
+        return False
+    try:
+        created_at = datetime.fromisoformat(str(created_at_raw))
+        if created_at.tzinfo is None:
+            created_at = created_at.replace(tzinfo=UTC)
+        return (datetime.now(UTC) - created_at).total_seconds() > max_lifetime
+    except ValueError:
+        return False
+
+
+async def enforce_session_max_lifetime(user_info: dict[str, Any], redis: Redis, session_id: str) -> None:
+    """校验会话是否超过绝对最大存活期；超时则清理会话并抛出 401。"""
+    if not _session_exceeded_max_lifetime(user_info):
+        return
+    await delete_session_keys(redis, session_id)
+    raise CustomException(msg="登录会话已达到最大有效期，请重新登录", code=10401, status_code=401)
+
+
 async def _load_user_from_db(
-    db: AsyncSession, username: str | None = None, *, user_id: int | None = None, populate_existing: bool = False,
+    db: AsyncSession,
+    username: str | None = None,
+    *,
+    user_id: int | None = None,
+    populate_existing: bool = False,
+    load_menus: bool = True,
 ):
-    """从数据库加载用户（含角色、菜单等关联的全量预加载）。
+    """从数据库加载用户（按需预加载角色与菜单关联）。
 
     使用原始查询以绕过 CRUDBase 的权限过滤，确保用户认证阶段不受数据权限影响。
     角色/菜单链均 eager-loaded，调用方可在会话关闭后安全访问对象属性。
@@ -143,6 +212,7 @@ async def _load_user_from_db(
         username: 兼容已有按用户名读取的调用方；会话认证必须传 user_id。
         user_id: 会话绑定的用户主键
         populate_existing: 从当前读快照刷新用户及关联的权限数据
+        load_menus: 是否联查角色的菜单列表（命中权限缓存时用 raiseload 跳过）
 
     Returns:
         UserModel: 已加载认证所需关联的用户 ORM 对象
@@ -150,11 +220,14 @@ async def _load_user_from_db(
     from app.api.v1.module_system.role.model import RoleModel
     from app.api.v1.module_system.user.model import UserModel
 
+    role_loader = (
+        selectinload(UserModel.roles).options(selectinload(RoleModel.menus), raiseload(RoleModel.users))
+        if load_menus
+        else selectinload(UserModel.roles).options(raiseload(RoleModel.menus), raiseload(RoleModel.users))
+    )
     stmt = (
         select(UserModel)
-        .options(
-            selectinload(UserModel.roles).selectinload(RoleModel.menus),
-        )
+        .options(role_loader)
         .where(
             UserModel.id == user_id if user_id is not None else UserModel.username == username,
             UserModel.is_deleted == False,  # noqa: E712
@@ -172,16 +245,37 @@ async def _load_user_from_db(
     return user
 
 
-async def _load_authenticated_user(user_id: int, db: AsyncSession | None = None):
+async def _load_authenticated_user(user_id: int, db: AsyncSession | None = None, *, load_menus: bool = True):
     """加载认证用户并脱离会话，避免请求回滚导致认证对象属性过期。"""
     if not isinstance(user_id, int) or isinstance(user_id, bool) or user_id <= 0:
         raise CustomException(msg="认证已失效", code=10401, status_code=401)
     if db is not None:
-        user = await _load_user_from_db(db, user_id=user_id)
+        user = await _load_user_from_db(db, user_id=user_id) if load_menus else await _load_user_from_db(db, user_id=user_id, load_menus=False)
         db.expunge_all()
         return user
     async with async_db_session() as auth_db:
-        return await _load_user_from_db(auth_db, user_id=user_id)
+        return await _load_user_from_db(auth_db, user_id=user_id) if load_menus else await _load_user_from_db(auth_db, user_id=user_id, load_menus=False)
+
+
+async def _load_user_with_cached_permissions(
+    user_id: int,
+    *,
+    db: AsyncSession,
+    redis: Redis,
+) -> tuple[Any, dict[str, int], frozenset[int]]:
+    if not isinstance(user_id, int) or isinstance(user_id, bool) or user_id <= 0:
+        raise CustomException(msg="认证已失效", code=10401, status_code=401)
+
+    cached = await get_permission_cache(redis, user_id)
+    if cached is not None:
+        permission_map, menu_ids = cached
+        user = await _load_authenticated_user(user_id, db=db, load_menus=False)
+        return user, permission_map, menu_ids
+
+    user = await _load_authenticated_user(user_id, db=db, load_menus=True)
+    permission_map, menu_ids = _build_permission_data(user)
+    await set_permission_cache(redis, user.id, permission_map, menu_ids)
+    return user, permission_map, menu_ids
 
 
 async def get_current_user(
@@ -226,13 +320,13 @@ async def get_current_user(
     if not session_id:
         raise CustomException(msg="认证已失效", code=10401, status_code=401)
 
-    # Redis 在线检查 + 滑动续期
+    # Redis 在线检查 + 最大存活时长 + 滑动续期
     await _check_token_online(redis, session_id)
+    await enforce_session_max_lifetime(user_info, redis, session_id)
     await _try_sliding_refresh(redis, session_id)
 
-    user = await _load_authenticated_user(user_info.get("user_id"), db=db)
+    user, permission_map, menu_ids = await _load_user_with_cached_permissions(user_info.get("user_id"), db=db, redis=redis)
     verify_session_credentials(user_info, user.id, user.password)
-    permission_map = _build_permission_map(user)
 
     # 设置请求上下文（仅在当前 request 对象上，业务方通过 request.state.ctx 读取）
     request.state.ctx = replace(
@@ -244,7 +338,14 @@ async def get_current_user(
     )
 
     # 返回的 auth.db 指向请求级事务会话，供后续读写操作使用
-    auth = AuthSchema(db=db, redis=redis, permission_map=permission_map, check_data_scope=False, session_id=session_id)
+    auth = AuthSchema(
+        db=db,
+        redis=redis,
+        permission_map=permission_map,
+        menu_ids=menu_ids,
+        check_data_scope=False,
+        session_id=session_id,
+    )
     auth.user = user
     return auth
 
@@ -261,9 +362,17 @@ async def _verify_session(session_id: str, db: AsyncSession, redis: Redis) -> Au
         user_info = json.loads(session_raw)
     except (TypeError, json.JSONDecodeError):
         raise CustomException(msg="认证已失效", code=10401, status_code=401)
-    user = await _load_authenticated_user(user_info.get("user_id"), db=db)
+    await enforce_session_max_lifetime(user_info, redis, session_id)
+    user, permission_map, menu_ids = await _load_user_with_cached_permissions(user_info.get("user_id"), db=db, redis=redis)
     verify_session_credentials(user_info, user.id, user.password)
-    auth = AuthSchema(db=db, redis=redis, permission_map=_build_permission_map(user), check_data_scope=False, session_id=session_id)
+    auth = AuthSchema(
+        db=db,
+        redis=redis,
+        permission_map=permission_map,
+        menu_ids=menu_ids,
+        check_data_scope=False,
+        session_id=session_id,
+    )
     auth.user = user
     return auth
 
@@ -313,8 +422,8 @@ class AuthPermission:
         if not auth.user or not auth.user.roles:
             raise CustomException(msg="无权限操作", code=10403, status_code=403)
 
-        # 收集角色菜单权限。
-        role_perms = auth.permission_map or _build_permission_map(auth.user)
+        # 收集角色菜单权限；若已显式传入 permission_map 或已由认证阶段填充 menu_ids，则不再访问可能未加载的 role.menus。
+        role_perms = auth.permission_map if (auth.permission_map or auth.menu_ids is not None) else _build_permission_map(auth.user)
 
         if not role_perms:
             raise CustomException(msg="无权限操作", code=10403, status_code=403)

@@ -18,19 +18,22 @@ const AuthAPI = {
       headers: {
         "Content-Type": "multipart/form-data",
         Authorization: "no-auth",
+        "X-Auth-Client": "web",
       },
       data: body,
     });
   },
 
-  refreshToken(body: RefreshToekenBody) {
+  refreshToken(body?: Partial<RefreshToekenBody>) {
     return request<ApiResponse<JWTOut>>({
       url: `${API_PATH}/token/refresh`,
       method: "post",
       headers: {
         Authorization: "no-auth",
+        "X-Auth-Client": "web",
       },
-      data: body,
+      showSuccessMessage: false,
+      data: body ?? {},
     });
   },
 
@@ -54,7 +57,10 @@ const AuthAPI = {
     return request<ApiResponse<JWTOut>>({
       url: `${API_PATH}/oauth/exchange`,
       method: "post",
-      headers: { Authorization: "no-auth" },
+      headers: {
+        Authorization: "no-auth",
+        "X-Auth-Client": "web",
+      },
       data: body,
     });
   },

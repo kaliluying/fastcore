@@ -6,11 +6,8 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "aiofiles==25.1.0",
-    "aiosqlite==0.22.1",
     "alembic==1.20.0",
     "anyio==4.15.1",
-    "asyncmy==0.2.16",
-    "asyncpg>=0.32.0",
     "cryptography>=50.0.2",
     "email-validator==2.3.0",
     # fastapi-limiter 的 Redis 实现依赖 0.137 之前的扁平路由列表。
@@ -21,11 +18,10 @@ dependencies = [
     "loguru==0.7.3",
     "openpyxl==3.1.5",
     "pillow==12.3.0",
-    "psycopg[binary]>=3.3.6",
+    "py-ip2region>=3.0.4",
     "pydantic==2.14.1",
     "pydantic-settings==2.15.0",
     "pyjwt==2.15.1",
-    "pymysql==1.2.3",
     "python-dotenv==1.2.4",
     "python-multipart==0.0.32",
     "redis==8.1.0",
@@ -36,6 +32,27 @@ dependencies = [
     "ua-parser==1.0.2",
     "uvicorn[standard]==0.54.0",
 ]
+
+[project.optional-dependencies]
+mysql = [
+    "asyncmy==0.2.16",
+    "pymysql==1.2.3",
+]
+postgres = [
+    "asyncpg>=0.32.0",
+    "psycopg[binary]>=3.3.6",
+]
+sqlite = [
+    "aiosqlite==0.22.1",
+]
+all-db = [
+    "asyncmy==0.2.16",
+    "pymysql==1.2.3",
+    "asyncpg>=0.32.0",
+    "psycopg[binary]>=3.3.6",
+    "aiosqlite==0.22.1",
+]
+
 [dependency-groups]
 ai = [
     "chromadb==1.5.9",
@@ -50,6 +67,7 @@ ai = [
     "whoosh==2.7.4",
 ]
 dev = [
+    "aiosqlite==0.22.1",
     "fakeredis>=2.39.0,<3",   # 测试：内存 Redis，配合 TESTING
     "httpx2==2.13.1",        # Anthropic 1.x SDK 的 MockTransport
     "pytest==9.1.1",

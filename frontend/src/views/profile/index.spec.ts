@@ -7,6 +7,9 @@ const {
   getProfile,
   updateProfile,
   updatePassword,
+  listCurrentSessions,
+  revokeCurrentSession,
+  confirmDeleteMock,
   refreshUser,
   logout,
   validateProfile,
@@ -15,6 +18,9 @@ const {
   getProfile: vi.fn(),
   updateProfile: vi.fn(),
   updatePassword: vi.fn(),
+  listCurrentSessions: vi.fn(),
+  revokeCurrentSession: vi.fn(),
+  confirmDeleteMock: vi.fn(),
   refreshUser: vi.fn(),
   logout: vi.fn(),
   validateProfile: vi.fn(),
@@ -34,6 +40,18 @@ vi.mock("@/api/module_system/user", () => ({
     updateCurrentUserInfo: updateProfile,
     changeCurrentUserPassword: updatePassword,
   },
+}));
+vi.mock("@/api/module_system/online", () => ({
+  default: {
+    current: listCurrentSessions,
+    revokeCurrentSession,
+  },
+}));
+vi.mock("@/hooks/core/useConfirm", () => ({
+  confirmDelete: confirmDeleteMock,
+}));
+vi.mock("@/utils/auth", () => ({
+  redirectToLogin: vi.fn(),
 }));
 vi.mock("element-plus", () => ({ ElMessage: { success: vi.fn(), info: vi.fn(), error: vi.fn() } }));
 vi.mock("@/components/layouts/fa-page-header/index.vue", () => ({
@@ -73,6 +91,7 @@ function renderProfile() {
           template: "<button :type=\"nativeType || 'button'\"><slot /></button>",
         },
         ElAlert: { props: ["title"], template: '<div role="alert">{{ title }}<slot /></div>' },
+        ElTag: { template: "<span><slot /></span>" },
         FaSvgIcon: true,
       },
     },
@@ -98,6 +117,9 @@ describe("profile feedback and submission", () => {
     });
     updateProfile.mockResolvedValue({});
     updatePassword.mockResolvedValue({});
+    listCurrentSessions.mockResolvedValue({ data: { data: [] } });
+    revokeCurrentSession.mockResolvedValue({});
+    confirmDeleteMock.mockResolvedValue(undefined);
     refreshUser.mockResolvedValue(undefined);
     logout.mockResolvedValue(undefined);
     validateProfile.mockResolvedValue(true);
@@ -172,6 +194,41 @@ describe("profile feedback and submission", () => {
     expect(getProfile).toHaveBeenCalledTimes(2);
     expect(wrapper.get(".identity-account").text()).toBe("owner");
     expect(updateProfile).not.toHaveBeenCalled();
+    wrapper.unmount();
+  });
+
+  it("loads and revokes active devices in sessions tab", async () => {
+    route.query = { tab: "sessions" };
+    listCurrentSessions.mockResolvedValue({
+      data: {
+        data: [
+          {
+            session_id: "sess-1",
+            user_id: 4,
+            is_superuser: false,
+            user_status: 0,
+            browser: "Chrome",
+            os: "macOS",
+            ipaddr: "127.0.0.1",
+            login_location: "内网IP",
+            login_time: "2026-12-02T10:00:00",
+            login_type: "PC端",
+            is_current: false,
+          },
+        ],
+      },
+    });
+    const wrapper = renderProfile();
+    await flushPromises();
+    expect(listCurrentSessions).toHaveBeenCalledOnce();
+    expect(wrapper.text()).toContain("Chrome · macOS");
+
+    const revokeBtn = wrapper.findAll("button").find((btn) => btn.text().includes("下线此设备"));
+    await revokeBtn?.trigger("click");
+    await flushPromises();
+    expect(confirmDeleteMock).toHaveBeenCalledOnce();
+    expect(revokeCurrentSession).toHaveBeenCalledWith("sess-1");
+    expect(listCurrentSessions).toHaveBeenCalledTimes(2);
     wrapper.unmount();
   });
 });

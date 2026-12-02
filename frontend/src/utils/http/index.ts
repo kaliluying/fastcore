@@ -193,6 +193,7 @@ function createHttpError(
 export const request: AxiosInstance = axios.create({
   baseURL: import.meta.env.VITE_APP_BASE_API,
   timeout: Number(import.meta.env.VITE_API_TIMEOUT) || 15000,
+  withCredentials: true,
   headers: { "Content-Type": "application/json;charset=utf-8" },
   paramsSerializer: (params) => qs.stringify(params, { indices: false }),
 });
@@ -264,6 +265,7 @@ request.interceptors.response.use(
       response.config.method?.toUpperCase() !== "GET" &&
       !response.config.url?.includes("login") &&
       !response.config.url?.includes("logout") &&
+      !response.config.url?.includes("token/refresh") &&
       response.config.showSuccessMessage !== false
     ) {
       ElMessage.success(data.msg);

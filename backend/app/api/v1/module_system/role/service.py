@@ -1,8 +1,9 @@
 ﻿from typing import Any
 
 from app.core.base_schema import AuthSchema, BatchSetAvailable
-from app.core.dependencies import require_superadmin
+from app.core.dependencies import require_superadmin, schedule_after_commit
 from app.core.exceptions import CustomException
+from app.core.permission_cache import clear_permission_cache
 from app.utils.excel_util import ExcelUtil
 
 from .crud import RoleCRUD
@@ -132,6 +133,7 @@ class RoleService:
         if exist_code and exist_code.id != id:
             raise CustomException(msg="更新失败，角色编码已存在")
         updated_role = await RoleCRUD(self.auth).update(id=id, data=data)
+        await schedule_after_commit(self.auth.db, lambda: clear_permission_cache(self.auth.redis))
         return RoleOutSchema.model_validate(updated_role)
 
     @require_superadmin
@@ -151,6 +153,7 @@ class RoleService:
             raise CustomException(msg="删除失败，部分ID不存在")
 
         await RoleCRUD(self.auth).delete(ids=ids)
+        await schedule_after_commit(self.auth.db, lambda: clear_permission_cache(self.auth.redis))
 
     @require_superadmin
     async def set_permission(self, data: RolePermissionSettingSchema) -> None:
@@ -167,6 +170,7 @@ class RoleService:
         role_ids = [role.id for role in roles]
         await RoleCRUD(self.auth).set_role_menus_crud(role_ids=role_ids, menu_ids=data.menu_ids)
         await RoleCRUD(self.auth).set(ids=role_ids, data_scope=data.data_scope)
+        await schedule_after_commit(self.auth.db, lambda: clear_permission_cache(self.auth.redis))
 
     @require_superadmin
     async def set_available(self, data: BatchSetAvailable) -> None:
@@ -182,6 +186,7 @@ class RoleService:
             if rid not in role_map:
                 raise CustomException(msg="该数据不存在")
         await RoleCRUD(self.auth).set(ids=data.ids, status=data.status)
+        await schedule_after_commit(self.auth.db, lambda: clear_permission_cache(self.auth.redis))
 
     @staticmethod
     def export_list(role_list: list[RoleOutSchema | dict[str, Any]]) -> bytes:

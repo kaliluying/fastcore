@@ -142,6 +142,14 @@ def verify_http() -> dict:
             formula_user = data(client.post("/system/user/create", headers=headers, json={
                 "username": "http-formula", "name": "=1+1", "password": "isolated-formula", "role_ids": [],
             }))
+            disabled_user = data(client.post("/system/user/create", headers=headers, json={
+                "username": "http-disabled", "name": "停用验收用户", "password": "isolated-disabled", "role_ids": [], "status": 1,
+            }))
+            enabled_page = data(client.get("/system/user/list", headers=headers, params={"status": 0, "page_size": 100}))
+            disabled_page = data(client.get("/system/user/list", headers=headers, params={"status": 1, "page_size": 100}))
+            assert enabled_page["items"] and all(item["status"] == 0 for item in enabled_page["items"]), enabled_page
+            assert "admin" in {item["username"] for item in enabled_page["items"]}, enabled_page
+            assert [item["username"] for item in disabled_page["items"]] == ["http-disabled"], disabled_page
             formula_role = data(client.post("/system/role/create", headers=headers, json={
                 "name": "=1+1", "code": "http_formula", "status": 0, "data_scope": 4,
             }))
@@ -260,6 +268,7 @@ def verify_http() -> dict:
             data(client.patch("/system/user/status/batch", headers=headers, json={"ids": [formula_user["id"]], "status": 1}))
             data(client.patch("/system/role/status/batch", headers=headers, json={"ids": [formula_role["id"]], "status": 1}))
             data(client.request("DELETE", "/system/user/delete", headers=headers, json=[formula_user["id"]]))
+            data(client.request("DELETE", "/system/user/delete", headers=headers, json=[disabled_user["id"]]))
             data(client.request("DELETE", "/system/role/delete", headers=headers, json=[formula_role["id"]]))
             with engine.connect() as connection:
                 assert connection.execute(text("SELECT count(*) FROM ai_knowledge_base WHERE name=:name AND is_deleted=false"), {"name": "浏览器全链路验收"}).scalar_one() == 1
@@ -270,6 +279,7 @@ def verify_http() -> dict:
         "passed": True, "transport": "TCP HTTP to standalone Uvicorn process",
         "checks": ["readiness checks real database and Redis", "login, unauthorized request and RBAC denial",
                    "user and role XLSX exports preserve untrusted formula-like text as literal strings",
+                   "user list status filter keeps 0/1 semantics for enabled and disabled accounts",
                    "menu create/reparent uses status cascade; disabling ancestor revokes assigned API permission",
                    "create user, validation failure and knowledge base CRUD", "upload, indexing, BM25 retrieval and original download",
                    "SSE retrieval citations, completion and SQL persistence", "process restart preserves Redis session and SQL data",

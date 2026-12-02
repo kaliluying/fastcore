@@ -8,10 +8,13 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.v1.module_platform.menu.crud import MenuCRUD
 from app.api.v1.module_platform.menu.schema import MenuOutSchema, MenuTreeOutSchema
+from app.api.v1.module_system.online.service import OnlineService
 from app.config.setting import settings
 from app.core.base_schema import AuthSchema, BatchSetAvailable
+from app.core.dependencies import schedule_after_commit
 from app.core.exceptions import CustomException
 from app.core.logger import logger
+from app.core.permission_cache import clear_permission_cache
 from app.utils.common_util import traversal_to_tree
 from app.utils.excel_util import ExcelUtil
 from app.utils.hash_bcrpy_util import PwdUtil
@@ -118,7 +121,34 @@ class UserService:
         if "role_ids" in data.model_fields_set:
             await UserCRUD(self.auth).set_user_roles(user_ids=[id], role_ids=data.role_ids or [])
 
+        await self._schedule_user_cleanup(
+            cache_user_ids=[id] if ("role_ids" in data.model_fields_set or "status" in data.model_fields_set) else (),
+            revoke_user_ids=[id] if data.status == 1 else (),
+        )
+
         return UserOutSchema.model_validate(new_user)
+
+    async def _schedule_user_cleanup(
+        self,
+        *,
+        cache_user_ids: tuple[int, ...] | list[int] | set[int] = (),
+        revoke_user_ids: tuple[int, ...] | list[int] | set[int] = (),
+    ) -> None:
+        redis = self.auth.redis
+        if redis is None:
+            return
+        cache_ids = list(dict.fromkeys(cache_user_ids))
+        revoke_ids = list(dict.fromkeys(revoke_user_ids))
+        if not cache_ids and not revoke_ids:
+            return
+
+        async def _cleanup() -> None:
+            for uid in cache_ids:
+                await clear_permission_cache(redis, user_id=uid)
+            for uid in revoke_ids:
+                await OnlineService.revoke_user_sessions(redis, uid)
+
+        await schedule_after_commit(self.auth.db, _cleanup)
 
     async def delete(self, ids: list[int]) -> None:
         if len(ids) < 1:
@@ -138,6 +168,7 @@ class UserService:
 
         await UserCRUD(self.auth).set_user_roles(user_ids=ids, role_ids=[])
         await UserCRUD(self.auth).delete(ids=ids)
+        await self._schedule_user_cleanup(cache_user_ids=ids, revoke_user_ids=ids)
 
     async def current_info(self) -> UserOutSchema:
         if not self.auth.user or not self.auth.user.id:
@@ -151,13 +182,16 @@ class UserService:
             )
             menus = [MenuOutSchema.model_validate(menu) for menu in menu_all]
         else:
-            menu_ids = {
-                menu.id
-                for role in self.auth.user.roles or []
-                if role.status == 0 and not getattr(role, "is_deleted", False)
-                for menu in role.menus
-                if menu.status == 0 and not getattr(menu, "is_deleted", False)
-            }
+            if self.auth.menu_ids is not None:
+                menu_ids = set(self.auth.menu_ids)
+            else:
+                menu_ids = {
+                    menu.id
+                    for role in self.auth.user.roles or []
+                    if role.status == 0 and not getattr(role, "is_deleted", False)
+                    for menu in role.menus
+                    if menu.status == 0 and not getattr(menu, "is_deleted", False)
+                }
 
             menus = (
                 [
@@ -174,18 +208,36 @@ class UserService:
 
         menus = [menu for menu in menus if menu_is_active(permission=menu.permission, route_name=menu.route_name)]
         user_dict.modules = [module.name for module in get_modules() if module.active]
-        user_dict.permissions = self._collect_permissions()
+        user_dict.permissions = self._collect_permissions(menus)
         user_dict.menus = [
             MenuTreeOutSchema.model_validate(menu)
             for menu in traversal_to_tree([menu.model_dump() for menu in menus])
         ]
         return user_dict
 
-    def _collect_permissions(self) -> list[str]:
+    def _collect_permissions(self, loaded_menus: list[MenuOutSchema] | None = None) -> list[str]:
         from app.core.modules import menu_is_active
 
         if self.auth.user and self.auth.user.is_superuser:
             return ["*:*:*"]
+
+        if loaded_menus is not None:
+            return sorted(
+                {
+                    menu.permission
+                    for menu in loaded_menus
+                    if menu.status == 0
+                    and menu.permission
+                    and menu_is_active(permission=menu.permission, route_name=menu.route_name)
+                }
+            )
+
+        if self.auth.menu_ids is not None:
+            return sorted(
+                perm
+                for perm in self.auth.permission_map
+                if perm and menu_is_active(permission=perm, route_name=None)
+            )
 
         permissions: set[str] = set()
         for role in self.auth.user.roles or []:
@@ -230,6 +282,10 @@ class UserService:
             if user.is_superuser:
                 raise CustomException(msg="超级管理员状态不能修改")
         await crud.set(ids=data.ids, status=data.status)
+        await self._schedule_user_cleanup(
+            cache_user_ids=data.ids,
+            revoke_user_ids=data.ids if data.status == 1 else (),
+        )
 
     async def change_password(self, data: UserChangePasswordSchema) -> UserOutSchema:
         if not self.auth.user or not self.auth.user.id:
@@ -245,6 +301,7 @@ class UserService:
 
         new_password_hash = PwdUtil.hash_password(password=data.new_password)
         new_user = await UserCRUD(self.auth).change_password(id=user.id, password_hash=new_password_hash)
+        await self._schedule_user_cleanup(revoke_user_ids=[user.id])
         return UserOutSchema.model_validate(new_user)
 
     async def reset_password(self, data: ResetPasswordSchema) -> UserOutSchema:
@@ -260,6 +317,7 @@ class UserService:
 
         new_password_hash = PwdUtil.hash_password(password=data.password)
         new_user = await UserCRUD(self.auth).change_password(id=data.id, password_hash=new_password_hash)
+        await self._schedule_user_cleanup(revoke_user_ids=[data.id])
         return UserOutSchema.model_validate(new_user)
 
     async def batch_import(self, file: UploadFile, update_support: bool = False) -> dict[str, Any]:
@@ -313,6 +371,8 @@ class UserService:
 
             success_count = 0
             errors = []
+            updated_user_ids: list[int] = []
+            disabled_user_ids: list[int] = []
             gender_codes = {"男": "0", "女": "1", "未知": "2", "0": "0", "1": "1", "2": "2"}
             default_password_hash = PwdUtil.hash_password(password="123456")
 
@@ -382,6 +442,9 @@ class UserService:
                                 raise CustomException(msg=f"用户 {user_data['username']} 已存在")
                             user_update_data = UserUpdateSchema(**user_data)
                             await UserCRUD(self.auth).update(id=exists_user.id, data=user_update_data)
+                            updated_user_ids.append(exists_user.id)
+                            if user_data["status"] == 1:
+                                disabled_user_ids.append(exists_user.id)
                         else:
                             new_user_data = {
                                 **user_data,
@@ -401,6 +464,11 @@ class UserService:
                     errors.append({"row": row_number, "message": message})
                 except Exception:
                     errors.append({"row": row_number, "message": "数据写入失败，请检查数据格式或唯一字段"})
+
+            await self._schedule_user_cleanup(
+                cache_user_ids=updated_user_ids,
+                revoke_user_ids=disabled_user_ids,
+            )
 
             message = f"成功导入 {success_count} 条数据"
             if errors:

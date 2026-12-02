@@ -159,5 +159,6 @@ class UserQueryParam(BaseQueryParam, UserByQueryParam):
             self.mobile = ("like", self.mobile)
         if self.email:
             self.email = ("like", self.email)
-        if self.status:
+        if self.status is not None:
+            # status=0 是"启用"；显式判断 None，让 0/1 都归一为等值条件，与角色、日志查询参数一致。
             self.status = ("eq", self.status)

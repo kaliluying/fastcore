@@ -68,7 +68,11 @@ export class Auth {
     const storage = rememberMe ? localStorage : sessionStorage;
     const otherStorage = rememberMe ? sessionStorage : localStorage;
     storage.setItem(AUTH_KEYS.ACCESS_TOKEN, accessToken);
-    storage.setItem(AUTH_KEYS.REFRESH_TOKEN, refreshToken);
+    if (refreshToken) {
+      storage.setItem(AUTH_KEYS.REFRESH_TOKEN, refreshToken);
+    } else {
+      storage.removeItem(AUTH_KEYS.REFRESH_TOKEN);
+    }
     storage.setItem(AUTH_KEYS.SESSION_KEY, sessionKey);
     for (const key of [AUTH_KEYS.ACCESS_TOKEN, AUTH_KEYS.REFRESH_TOKEN, AUTH_KEYS.SESSION_KEY]) {
       otherStorage.removeItem(key);
@@ -84,17 +88,20 @@ export class Auth {
     const existing = refreshPromises.get(sessionKey);
     if (existing) return existing;
 
+    const accessToken = this.getAccessToken();
     const refreshToken = this.getRefreshToken();
     const rememberMe = this.getRememberMe();
     const refreshing = (async () => {
-      if (!refreshToken) throw new Error("没有有效的刷新令牌");
+      if (!refreshToken && !accessToken) throw new Error("没有有效的刷新令牌");
       const { default: AuthAPI } = await import("@/api/module_system/auth");
       if (sessionKey !== this.getSessionKey()) throw new Error("登录会话已变更");
-      const response = await AuthAPI.refreshToken({ refresh_token: refreshToken });
+      const response = await AuthAPI.refreshToken(
+        refreshToken ? { refresh_token: refreshToken } : {}
+      );
       if (sessionKey !== this.getSessionKey()) throw new Error("登录会话已变更");
       const data = response.data.data;
-      if (!data?.access_token || !data.refresh_token) throw new Error("刷新令牌响应无效");
-      this.storeTokens(data.access_token, data.refresh_token, rememberMe, sessionKey);
+      if (!data?.access_token) throw new Error("刷新令牌响应无效");
+      this.storeTokens(data.access_token, data.refresh_token || "", rememberMe, sessionKey);
     })().finally(() => refreshPromises.delete(sessionKey));
     refreshPromises.set(sessionKey, refreshing);
     return refreshing;

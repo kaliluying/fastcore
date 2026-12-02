@@ -413,7 +413,13 @@ async def complete_oauth_login(
     await db.commit()
 
     login_type = f"oauth_{provider}"
-    token = await LoginService.create_token(request=request, redis=redis, user=user, login_type=login_type)
+    token = await LoginService.create_token(
+        request=request,
+        redis=redis,
+        user=user,
+        login_type=login_type,
+        remember=True,
+    )
     return token, frontend
 
 

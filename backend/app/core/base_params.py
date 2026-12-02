@@ -19,7 +19,8 @@ class QueryParam:
             if callable(fn) and fn is not QueryParam.__post_init__:
                 hooks.append(fn)
 
-        hooks.reverse()  # MRO 顺序（_unwrap → 父类 → 子类）
+        # 反转后为「子类 → 父类 → _unwrap_query_defaults 兜底」；最后一步负责清掉未赋值的 Query 残留。
+        hooks.reverse()
 
         def chained_post_init(self: object) -> None:
             for hook in hooks:

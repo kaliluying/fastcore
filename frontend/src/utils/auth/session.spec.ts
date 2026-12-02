@@ -521,3 +521,18 @@ it("migrates a legacy session and removes inactive storage on remember changes",
   expect(localStorage.getItem("auth_session")).toBeNull();
   expect(localStorage.getItem("access_token")).toBeNull();
 });
+
+it("supports HttpOnly cookie refresh without storing refresh_token and stays silent", async () => {
+  const { ElMessage } = await import("element-plus");
+  Auth.setTokens("cookie-access", "", true);
+  expect(localStorage.getItem("refresh_token")).toBeNull();
+  const refreshPromise = Auth.refreshTokens();
+  const refreshReq = await take("/system/auth/token/refresh");
+  expect(refreshReq.config.headers["X-Auth-Client"]).toBe("web");
+  expect(refreshReq.config.showSuccessMessage).toBe(false);
+  succeed(refreshReq, { access_token: "cookie-access-2", refresh_token: "" });
+  await refreshPromise;
+  expect(Auth.getAccessToken()).toBe("cookie-access-2");
+  expect(localStorage.getItem("refresh_token")).toBeNull();
+  expect(ElMessage.success).not.toHaveBeenCalled();
+});

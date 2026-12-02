@@ -15,7 +15,7 @@
       <Transition :name="actualTransition" mode="out-in">
         <div v-if="Component" class="route-view-shell flex min-h-0 min-w-0 w-full flex-1 flex-col">
           <!-- KeepAlive 必须常驻；缓存取舍由 include/exclude 表达，不能按当前路由 v-if 卸载整个缓存容器。 -->
-          <KeepAlive :max="10" :include="keepAliveInclude" :exclude="effectiveKeepAliveExclude">
+          <KeepAlive :include="keepAliveInclude" :exclude="effectiveKeepAliveExclude">
             <component
               class="fa-page-view min-h-0 min-w-0 w-full flex-1"
               :is="Component"

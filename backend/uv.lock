@@ -396,11 +396,8 @@ source = { virtual = "." }
 default-groups = ["ai", "dev"]
 dependencies = [
     { name = "aiofiles" },
-    { name = "aiosqlite" },
     { name = "alembic" },
     { name = "anyio" },
-    { name = "asyncmy" },
-    { name = "asyncpg" },
     { name = "cryptography" },
     { name = "email-validator" },
     { name = "fastapi" },
@@ -410,11 +407,10 @@ dependencies = [
     { name = "loguru" },
     { name = "openpyxl" },
     { name = "pillow" },
-    { name = "psycopg", extra = ["binary"] },
+    { name = "py-ip2region" },
     { name = "pydantic" },
     { name = "pydantic-settings" },
     { name = "pyjwt" },
-    { name = "pymysql" },
     { name = "python-dotenv" },
     { name = "python-multipart" },
     { name = "redis" },
@@ -424,6 +420,26 @@ dependencies = [
     { name = "typer" },
     { name = "ua-parser" },
     { name = "uvicorn", extra = ["standard"] },
+]
+
+[package.optional-dependencies]
+all-db = [
+    { name = "aiosqlite" },
+    { name = "asyncmy" },
+    { name = "asyncpg" },
+    { name = "psycopg", extra = ["binary"] },
+    { name = "pymysql" },
+]
+mysql = [
+    { name = "asyncmy" },
+    { name = "pymysql" },
+]
+postgres = [
+    { name = "asyncpg" },
+    { name = "psycopg", extra = ["binary"] },
+]
+sqlite = [
+    { name = "aiosqlite" },
 ]
 
 [package.dev-dependencies]
@@ -440,6 +456,7 @@ ai = [
     { name = "whoosh" },
 ]
 dev = [
+    { name = "aiosqlite" },
     { name = "fakeredis" },
     { name = "httpx2" },
     { name = "pytest" },
@@ -451,11 +468,14 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "aiofiles", specifier = "==25.1.0" },
-    { name = "aiosqlite", specifier = "==0.22.1" },
+    { name = "aiosqlite", marker = "extra == 'all-db'", specifier = "==0.22.1" },
+    { name = "aiosqlite", marker = "extra == 'sqlite'", specifier = "==0.22.1" },
     { name = "alembic", specifier = "==1.20.0" },
     { name = "anyio", specifier = "==4.15.1" },
-    { name = "asyncmy", specifier = "==0.2.16" },
-    { name = "asyncpg", specifier = ">=0.32.0" },
+    { name = "asyncmy", marker = "extra == 'all-db'", specifier = "==0.2.16" },
+    { name = "asyncmy", marker = "extra == 'mysql'", specifier = "==0.2.16" },
+    { name = "asyncpg", marker = "extra == 'all-db'", specifier = ">=0.32.0" },
+    { name = "asyncpg", marker = "extra == 'postgres'", specifier = ">=0.32.0" },
     { name = "cryptography", specifier = ">=50.0.2" },
     { name = "email-validator", specifier = "==2.3.0" },
     { name = "fastapi", specifier = "==0.136.3" },
@@ -465,11 +485,14 @@ requires-dist = [
     { name = "loguru", specifier = "==0.7.3" },
     { name = "openpyxl", specifier = "==3.1.5" },
     { name = "pillow", specifier = "==12.3.0" },
-    { name = "psycopg", extras = ["binary"], specifier = ">=3.3.6" },
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'all-db'", specifier = ">=3.3.6" },
+    { name = "psycopg", extras = ["binary"], marker = "extra == 'postgres'", specifier = ">=3.3.6" },
+    { name = "py-ip2region", specifier = ">=3.0.4" },
     { name = "pydantic", specifier = "==2.14.1" },
     { name = "pydantic-settings", specifier = "==2.15.0" },
     { name = "pyjwt", specifier = "==2.15.1" },
-    { name = "pymysql", specifier = "==1.2.3" },
+    { name = "pymysql", marker = "extra == 'all-db'", specifier = "==1.2.3" },
+    { name = "pymysql", marker = "extra == 'mysql'", specifier = "==1.2.3" },
     { name = "python-dotenv", specifier = "==1.2.4" },
     { name = "python-multipart", specifier = "==0.0.32" },
     { name = "redis", specifier = "==8.1.0" },
@@ -480,6 +503,7 @@ requires-dist = [
     { name = "ua-parser", specifier = "==1.0.2" },
     { name = "uvicorn", extras = ["standard"], specifier = "==0.54.0" },
 ]
+provides-extras = ["mysql", "postgres", "sqlite", "all-db"]
 
 [package.metadata.requires-dev]
 ai = [
@@ -495,6 +519,7 @@ ai = [
     { name = "whoosh", specifier = "==2.7.4" },
 ]
 dev = [
+    { name = "aiosqlite", specifier = "==0.22.1" },
     { name = "fakeredis", specifier = ">=2.39.0,<3" },
     { name = "httpx2", specifier = "==2.13.1" },
     { name = "pytest", specifier = "==9.1.1" },
@@ -2912,6 +2937,15 @@ wheels = [
     { url = "https://files.pythonhosted.org/packages/5d/0f/62113dc6b1df65983a1f2fc816c04b1edfa22f2ae9d4abee74ed267f4a96/psycopg_binary-3.3.6-cp315-cp315-musllinux_1_2_riscv64.whl", hash = "sha256:c7753871eb57e6a5f4646f6168590c6653073dea5e9e720b201c8875332df4c8", size = 4027121, upload-time = "2026-09-18T13:22:38.334Z" },
     { url = "https://files.pythonhosted.org/packages/5d/d5/cf0cbd1ea5a7d8167fe2c6953efde19101f7b193bd61a23e6d622ad6854c/psycopg_binary-3.3.6-cp315-cp315-musllinux_1_2_x86_64.whl", hash = "sha256:303732e798fe6729f8e12021b9c96107df8e95ecec4dd487c67b98ec2a59435e", size = 4336388, upload-time = "2026-09-18T13:22:45.576Z" },
     { url = "https://files.pythonhosted.org/packages/98/33/e2a5b36edf8aa422f6fa4b894756eb33dc93b36df5f65121280bb8b929c4/psycopg_binary-3.3.6-cp315-cp315-win_amd64.whl", hash = "sha256:2f122603f36050937982abf9668d8bc4769a79f7c93a65013b1c49f1cab7b56b", size = 3756154, upload-time = "2026-09-18T13:22:51.283Z" },
+]
+
+[[package]]
+name = "py-ip2region"
+version = "3.0.6"
+source = { registry = "https://pypi.org/simple" }
+sdist = { url = "https://files.pythonhosted.org/packages/ff/f0/eb0391aa7412f74bccd39a8c206b46f0e21c0b556e5d073a75381ed70455/py_ip2region-3.0.6.tar.gz", hash = "sha256:d02e5731adb64aa640701ba8ca62273055b4f8ee4e19d8fe57d56865e2878d8c", size = 17946, upload-time = "2026-10-18T02:37:10.904Z" }
+wheels = [
+    { url = "https://files.pythonhosted.org/packages/35/bd/458c269892659b7ebdfe3b27b32bc7980d8aeb0ff759fc93873f805dc45b/py_ip2region-3.0.6-py3-none-any.whl", hash = "sha256:c39ecbe7a5a34a5fac902551c8e718dfe8256b79980ef91ec61d509178a0f03e", size = 13664, upload-time = "2026-10-18T02:37:09.351Z" },
 ]
 
 [[package]]

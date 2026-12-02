@@ -82,10 +82,10 @@ TOOLS = (delete_suppliers,)  # 装饰器返回原函数，这里放函数引用
 从 `backend/` 执行：
 
 ```bash
-# 默认完整安装的生产依赖
-uv export --no-hashes --no-dev --no-emit-project --group ai --output-file requirements.txt
-# 不含 AI 与开发工具的基础生产依赖
-uv export --no-hashes --no-default-groups --no-emit-project --output-file requirements-core.txt
+# 默认完整安装的生产依赖（含全数据库驱动与 AI）
+uv export --no-hashes --no-dev --no-emit-project --extra all-db --group ai --output-file requirements.txt
+# 不含 AI 与开发工具的基础生产依赖（可按需改为 --extra mysql 或 --extra postgres）
+uv export --no-hashes --no-default-groups --no-emit-project --extra all-db --output-file requirements-core.txt
 # 模块与菜单清理回归
 uv run --no-sync pytest tests/core/test_modules.py tests/core/test_startup_policy.py tests/test_standard_category.py -q
 # 隔离副本、真实 Redis、真实浏览器和裁剪后的独立基础 Python 环境

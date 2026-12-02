@@ -137,6 +137,19 @@ def run(database_type: str = "mysql") -> None:
         (root / "magpie-results.json").write_text(json.dumps({"checks": checks}, ensure_ascii=False, indent=2))
 
 
-if __name__ == "__main__":
+def main() -> None:
     arguments = sys.argv[1:] or ["mysql"]
-    run(arguments[0])
+    database_types = ["mysql", "postgresql"] if arguments[0] == "both" else arguments[:1]
+    failed = False
+    for database_type in database_types:
+        try:
+            run(database_type)
+        except Exception as error:  # noqa: BLE001
+            failed = True
+            print(f"{database_type}: FAIL: {error}", flush=True)
+    if failed:
+        raise SystemExit(1)
+
+
+if __name__ == "__main__":
+    main()

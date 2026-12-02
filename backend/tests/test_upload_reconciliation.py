@@ -21,6 +21,7 @@ from app.plugin.module_ai.knowledge import _upload_recovery as uploads
 from app.plugin.module_ai.knowledge import document_lifecycle as knowledge
 from app.plugin.module_ai.knowledge import recovery
 from app.plugin.module_ai.knowledge.document_lifecycle import KnowledgeDocumentLifecycle
+from app.plugin.module_ai.knowledge.extractors import DOCUMENT_SUFFIXES
 from app.plugin.module_ai.knowledge.model import KnowledgeBaseModel, KnowledgeDocumentModel
 
 
@@ -397,3 +398,25 @@ async def test_worker_loops_run_independently_and_cancel_cleanly(monkeypatch, bl
         with pytest.raises(asyncio.CancelledError):
             await worker
     assert worker.done()
+
+
+def test_upload_name_pattern_covers_every_supported_suffix():
+    for suffix in DOCUMENT_SUFFIXES:
+        name = f"doc-7-{uuid.uuid4().hex}{suffix}"
+        match = uploads._UPLOAD_NAME.fullmatch(name)
+        assert match is not None, name
+        assert (match[1], int(match[2])) == ("doc", 7)
+    assert uploads._UPLOAD_NAME.fullmatch(f"kb-1-{uuid.uuid4().hex}.exe") is None
+
+
+def test_scan_uploads_recognizes_files_of_every_supported_suffix(tmp_path, monkeypatch):
+    monkeypatch.setattr(uploads, "UPLOAD_RECOVERY_DELAY_SECONDS", 0)
+    names = set()
+    for suffix in DOCUMENT_SUFFIXES:
+        name = f"kb-3-{uuid.uuid4().hex}{suffix}"
+        (tmp_path / name).write_bytes(b"orphan")
+        names.add(name)
+    (tmp_path / f"kb-3-{uuid.uuid4().hex}.exe").write_bytes(b"unsupported")
+    found = uploads._scan_uploads(tmp_path)
+    assert set(found) == {("kb", 3)}
+    assert {name for name, _ in found[("kb", 3)]} == names

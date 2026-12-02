@@ -10,7 +10,7 @@ from pathlib import Path
 def verify_legacy_upgrade() -> dict:
     from alembic import command
     from alembic.config import Config
-    from sqlalchemy import Column, Integer, MetaData, Table, create_engine, inspect, text
+    from sqlalchemy import Column, DateTime, Integer, MetaData, Table, create_engine, inspect, text
     from sqlalchemy.engine import make_url
 
     from app.config.setting import settings
@@ -33,7 +33,8 @@ def verify_legacy_upgrade() -> dict:
         try:
             command.downgrade(config, "20261022_memory_jobs")
         except RuntimeError as exc:
-            assert "诊断任务及证据" in str(exc)
+            # 诊断证据与审批记录的降级保护可能由任一后续迁移触发，这里只校验保护语义。
+            assert "需要保留" in str(exc), exc
         else:
             raise AssertionError("存在 Agent 历史时降级应被拒绝")
         assert jobs() == expected
@@ -55,7 +56,13 @@ def verify_legacy_upgrade() -> dict:
                 suffix = " CHARACTER SET utf8mb4" if settings.DATABASE_TYPE == "mysql" else ""
                 connection.execute(text(f"CREATE DATABASE {quote(legacy_name)}{suffix}"))
                 created = True
-            Table("sys_user", MetaData(), Column("id", Integer, primary_key=True)).create(legacy)
+            Table(
+                "sys_user",
+                MetaData(),
+                Column("id", Integer, primary_key=True),
+                # 20261114 之前的旧库已有带时区的 last_login；夹具需还原真实旧表结构。
+                Column("last_login", DateTime(timezone=True), nullable=True),
+            ).create(legacy)
             settings.DATABASE_NAME = legacy_name
             command.stamp(config, "20261011_ai_quality")
             command.upgrade(config, "20261022_memory_jobs")

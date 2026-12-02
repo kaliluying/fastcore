@@ -2,7 +2,7 @@
 import secrets
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, Path, Query, Request
+from fastapi import APIRouter, Body, Depends, Path, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from redis.asyncio.client import Redis
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -19,7 +19,13 @@ from app.core.exceptions import CustomException
 from app.core.logger import logger
 from app.core.redis_crud import RedisCURD
 from app.core.router_class import OperationLogRoute
-from app.core.security import CustomOAuth2PasswordRequestForm
+from app.core.security import (
+    CustomOAuth2PasswordRequestForm,
+    clear_refresh_cookie,
+    decode_access_token,
+    is_web_auth_client,
+    set_refresh_cookie,
+)
 
 from .oauth_service import (
     STATE_PREFIX,
@@ -49,6 +55,12 @@ from .service import (
 AuthRouter = APIRouter(route_class=OperationLogRoute, prefix="/auth", tags=["系统管理", "认证授权"])
 
 
+def _mask_refresh_for_web(request: Request, token_model: JWTOutSchema | LoginSchema) -> JWTOutSchema | LoginSchema:
+    if is_web_auth_client(request):
+        return token_model.model_copy(update={"refresh_token": ""})
+    return token_model
+
+
 @AuthRouter.post(
     "/login",
     summary="登录",
@@ -66,7 +78,10 @@ async def login_for_access_token_controller(
 
     if settings.DOCS_URL in request.headers.get("referer", ""):
         return login_result
-    return SuccessResponse(data=login_result, msg="登录成功")
+    refresh_token = login_result.refresh_token
+    response = SuccessResponse(data=_mask_refresh_for_web(request, login_result), msg="登录成功")
+    set_refresh_cookie(response, refresh_token, remember=bool(getattr(login_form, "remember", True)))
+    return response
 
 
 @AuthRouter.post(
@@ -75,12 +90,27 @@ async def login_for_access_token_controller(
     response_model=ResponseSchema[JWTOutSchema],
 )
 async def get_new_token_controller(
-    payload: RefreshTokenPayloadSchema,
+    request: Request,
     db: Annotated[AsyncSession, Depends(db_getter, scope="function")],
     redis: Annotated[Redis, Depends(redis_getter)],
+    payload: Annotated[RefreshTokenPayloadSchema | None, Body()] = None,
 ) -> JSONResponse:
-    new_token = await LoginService.refresh_token(db=db, redis=redis, refresh_token=payload)
-    return SuccessResponse(data=new_token, msg="刷新成功")
+    raw_refresh = (payload.refresh_token if payload else "").strip()
+    if not raw_refresh:
+        raw_refresh = (request.cookies.get(settings.REFRESH_COOKIE_NAME) or "").strip()
+    if not raw_refresh:
+        raise CustomException(msg="刷新令牌不能为空", code=10401, status_code=401)
+    new_token = await LoginService.refresh_token(
+        db=db,
+        redis=redis,
+        refresh_token=RefreshTokenPayloadSchema(refresh_token=raw_refresh),
+    )
+    refresh_token = new_token.refresh_token
+    session_id = decode_access_token(new_token.access_token).sub
+    remember = await LoginService.is_session_remembered(redis, session_id)
+    response = SuccessResponse(data=_mask_refresh_for_web(request, new_token), msg="刷新成功")
+    set_refresh_cookie(response, refresh_token, remember=remember)
+    return response
 
 
 @AuthRouter.get(
@@ -109,8 +139,11 @@ async def logout_controller(
     session_id = getattr(getattr(request.state, "ctx", None), "session_id", None)
     if await LoginService.logout(redis=redis, session_id=session_id or ""):
         logger.info("退出成功")
-        return SuccessResponse(msg="退出成功")
-    return ErrorResponse(msg="退出失败")
+        response = SuccessResponse(msg="退出成功")
+    else:
+        response = ErrorResponse(msg="退出失败")
+    clear_refresh_cookie(response)
+    return response
 
 
 @AuthRouter.get(
@@ -158,7 +191,10 @@ async def auto_login_controller(
 ) -> JSONResponse:
     login_token = await AutoLoginService.auto_login(request=request, redis=redis, db=db, token=token)
     logger.info("用户免登录成功")
-    return SuccessResponse(data=login_token, msg="登录成功")
+    refresh_token = login_token.refresh_token
+    response = SuccessResponse(data=_mask_refresh_for_web(request, login_token), msg="登录成功")
+    set_refresh_cookie(response, refresh_token, remember=True)
+    return response
 
 
 
@@ -269,9 +305,13 @@ async def oauth_callback_controller(
     response_model=ResponseSchema[JWTOutSchema],
 )
 async def oauth_ticket_exchange_controller(
+    request: Request,
     payload: OAuthTicketSchema,
     redis: Annotated[Redis, Depends(redis_getter)],
 ) -> JSONResponse:
     """将浏览器安全的 OAuth 票据一次性兑换为 JWT。"""
     token = await exchange_oauth_ticket(redis=redis, ticket=payload.ticket)
-    return SuccessResponse(data=token, msg="OAuth 登录成功")
+    refresh_token = token.refresh_token
+    response = SuccessResponse(data=_mask_refresh_for_web(request, token), msg="OAuth 登录成功")
+    set_refresh_cookie(response, refresh_token, remember=True)
+    return response

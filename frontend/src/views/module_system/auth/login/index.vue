@@ -199,11 +199,12 @@ async function consumeOAuthTicket(): Promise<boolean> {
 
   const response = await AuthAPI.exchangeOAuthTicket({ ticket });
   const data = response.data.data;
-  if (!data?.access_token || !data.refresh_token) {
+  if (!data?.access_token) {
     throw new Error("OAuth 登录凭证无效");
   }
-  Auth.setTokens(data.access_token, data.refresh_token, true);
-  userStore.setToken(data.access_token, data.refresh_token);
+  const refreshToken = data.refresh_token || "";
+  Auth.setTokens(data.access_token, refreshToken, true);
+  userStore.setToken(data.access_token, refreshToken);
   await userStore.getUserInfo();
   userStore.setLoginStatus(true);
   const cleanQuery = { ...route.query };

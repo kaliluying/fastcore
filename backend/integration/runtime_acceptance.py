@@ -269,7 +269,8 @@ def run_child(phase: str) -> None:
     if phase in {"bootstrap", "upgrade"}:
         from main import fastcore_cli
 
-        fastcore_cli(args=[phase, "--env=prod"])
+        # 阶段名沿用 upgrade 以保持证据文件名稳定；CLI 上的对应命令是 migrate。
+        fastcore_cli(args=["bootstrap" if phase == "bootstrap" else "migrate", "--env=prod"])
     elif phase == "empty-schema":
         from main import create_app
 

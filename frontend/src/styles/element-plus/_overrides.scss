@@ -218,6 +218,12 @@ html.dark .el-card {
   padding: 0 8px !important;
 }
 
+// 全局消息必须高于 ElDialog / 遮罩层
+.el-message,
+.el-notification {
+  z-index: 5000 !important;
+}
+
 // el-message 样式优化
 .el-message {
   background-color: var(--fa-color-surface-raised) !important;

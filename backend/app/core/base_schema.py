@@ -2,6 +2,7 @@
 from typing import TYPE_CHECKING, Any, TypeVar
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.validator import DateTimeStr
@@ -11,6 +12,20 @@ if TYPE_CHECKING:
     from app.api.v1.module_system.user.model import UserModel
 
 UserT = TypeVar("UserT")
+_AUDIT_REL_ATTRS = frozenset({"created_by", "updated_by", "deleted_by"})
+
+
+class _UnloadedAuditProxy:
+    """在 Pydantic ``from_attributes`` 校验时，将未加载的审计关系平滑视作 ``None``。"""
+
+    def __init__(self, target: Any, unloaded: set[str] | frozenset[str]) -> None:
+        self._target = target
+        self._unloaded = unloaded
+
+    def __getattr__(self, name: str) -> Any:
+        if name in _AUDIT_REL_ATTRS and name in self._unloaded:
+            return None
+        return getattr(self._target, name)
 
 
 class CommonSchema(BaseModel):
@@ -39,6 +54,15 @@ class UserBySchema(BaseModel):
     """通用创建模型，包含基础字段和审计字段。"""
 
     model_config = ConfigDict(from_attributes=True)
+
+    @model_validator(mode="before")
+    @classmethod
+    def _mask_unloaded_audit_relations(cls, data: Any) -> Any:
+        if hasattr(data, "_sa_instance_state"):
+            unloaded = sa_inspect(data).unloaded & _AUDIT_REL_ATTRS
+            if unloaded:
+                return _UnloadedAuditProxy(data, unloaded)
+        return data
 
     created_id: int | None = Field(default=None, description="创建人ID")
     created_by: CommonSchema | None = Field(default=None, description="创建人信息")
@@ -93,6 +117,7 @@ class AuthSchema(BaseModel):
     db: AsyncSession | None = Field(default=None, description="数据库会话", exclude=True)
     redis: Any = Field(default=None, description="Redis连接", exclude=True)
     permission_map: dict[str, int] = Field(default_factory=dict, description="权限到菜单ID映射", exclude=True)
+    menu_ids: frozenset[int] | None = Field(default=None, description="已授权启用菜单ID集合", exclude=True)
     session_id: str | None = Field(default=None, exclude=True)
 
     def get_user(self) -> "UserModel | None":
@@ -125,7 +150,7 @@ class JWTOutSchema(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
     access_token: str = Field(..., min_length=1, description="访问token")
-    refresh_token: str = Field(..., min_length=1, description="刷新token")
+    refresh_token: str = Field(default="", description="刷新token")
     token_type: str = Field(default="Bearer", description="token类型")
     expires_in: int = Field(..., gt=0, description="过期时间(秒)")
 
@@ -133,7 +158,7 @@ class JWTOutSchema(BaseModel):
 class RefreshTokenPayloadSchema(BaseModel):
     """刷新Token载荷模型。"""
 
-    refresh_token: str = Field(..., min_length=1, description="刷新token")
+    refresh_token: str = Field(default="", description="刷新token（Web 端可省略，自动读取 HttpOnly Cookie）")
 
 
 class LogoutPayloadSchema(BaseModel):

@@ -3,22 +3,44 @@ import { computed, defineComponent, onMounted, reactive, ref, watch } from "vue"
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import Login from "./index.vue";
 
-const { login, validate, replace, notification, getCaptcha } = vi.hoisted(() => ({
+const {
+  login,
+  validate,
+  replace,
+  notification,
+  getCaptcha,
+  exchangeOAuthTicket,
+  setTokens,
+  setStoreToken,
+  getUserInfo,
+  setLoginStatus,
+} = vi.hoisted(() => ({
   login: vi.fn(),
   validate: vi.fn(),
   replace: vi.fn(),
   notification: vi.fn(),
   getCaptcha: vi.fn(),
+  exchangeOAuthTicket: vi.fn(),
+  setTokens: vi.fn(),
+  setStoreToken: vi.fn(),
+  getUserInfo: vi.fn(),
+  setLoginStatus: vi.fn(),
 }));
 vi.mock("@stores", () => ({
-  useUserStore: () => ({ login, isLogin: false }),
+  useUserStore: () => ({
+    login,
+    isLogin: false,
+    setToken: setStoreToken,
+    getUserInfo,
+    setLoginStatus,
+  }),
   useSettingsStore: () => ({ showGuide: false }),
   useAppStore: () => ({ showGuide: vi.fn() }),
 }));
 vi.mock("@/api/module_system/auth", () => ({
-  default: { getCaptcha },
+  default: { getCaptcha, exchangeOAuthTicket },
 }));
-vi.mock("@utils", () => ({ Auth: {}, HttpError: class extends Error {} }));
+vi.mock("@utils", () => ({ Auth: { setTokens }, HttpError: class extends Error {} }));
 
 const routeState = { query: {} as Record<string, unknown> };
 vi.mock("element-plus", () => ({ ElNotification: notification }));
@@ -56,6 +78,7 @@ describe("login submission locking", () => {
     validate.mockResolvedValue(true);
     replace.mockResolvedValue(undefined);
     getCaptcha.mockResolvedValue({ data: { data: { enable: false } } });
+    getUserInfo.mockResolvedValue(undefined);
   });
 
   function renderLogin() {
@@ -163,6 +186,28 @@ describe("login submission locking", () => {
     await wrapper.get("button").trigger("click");
     await flushPromises();
     expect(replace).toHaveBeenCalledWith({ path: "/" });
+    wrapper.unmount();
+  });
+
+  it("completes OAuth ticket login in Web HttpOnly cookie mode when refresh_token is empty", async () => {
+    routeState.query = { oauth_ticket: "ticket-1", redirect: "/dashboard" };
+    exchangeOAuthTicket.mockResolvedValueOnce({
+      data: {
+        data: {
+          access_token: "oauth-access",
+          refresh_token: "",
+        },
+      },
+    });
+    const wrapper = renderLogin();
+    await flushPromises();
+    expect(exchangeOAuthTicket).toHaveBeenCalledWith({ ticket: "ticket-1" });
+    expect(setTokens).toHaveBeenCalledWith("oauth-access", "", true);
+    expect(setStoreToken).toHaveBeenCalledWith("oauth-access", "");
+    expect(getUserInfo).toHaveBeenCalledOnce();
+    expect(setLoginStatus).toHaveBeenCalledWith(true);
+    expect(notification).not.toHaveBeenCalled();
+    expect(replace).toHaveBeenCalledWith({ path: "/dashboard", query: {} });
     wrapper.unmount();
   });
 });

@@ -168,6 +168,66 @@
               </div>
             </ElForm>
           </ElTabPane>
+
+          <ElTabPane label="登录设备" name="sessions">
+            <div class="panel-intro sessions-header">
+              <div>
+                <h3>登录设备</h3>
+                <p>查看当前账号在各端的活跃会话，并下线不再使用的设备。</p>
+              </div>
+              <ElButton :loading="sessionsLoading" @click="loadSessions">刷新设备</ElButton>
+            </div>
+
+            <ElAlert
+              v-if="sessionsError"
+              :title="sessionsError"
+              type="error"
+              show-icon
+              :closable="false"
+              class="load-alert"
+            >
+              <template #default>
+                <ElButton link type="primary" :loading="sessionsLoading" @click="loadSessions"
+                  >重新加载</ElButton
+                >
+              </template>
+            </ElAlert>
+
+            <div v-else v-loading="sessionsLoading" class="session-list">
+              <div v-if="!sessions.length && !sessionsLoading" class="session-empty">
+                暂无活跃设备记录
+              </div>
+              <article v-for="item in sessions" :key="item.session_id" class="session-item">
+                <div class="session-item__main">
+                  <div class="session-item__title">
+                    <strong
+                      >{{ item.browser || "未知浏览器" }} · {{ item.os || "未知系统" }}</strong
+                    >
+                    <ElTag v-if="item.is_current" size="small" type="success" effect="light">
+                      当前设备
+                    </ElTag>
+                    <ElTag v-if="item.login_type" size="small" type="info" effect="plain">
+                      {{ item.login_type }}
+                    </ElTag>
+                  </div>
+                  <p class="session-item__meta">
+                    <span>IP：{{ item.ipaddr || "-" }}</span>
+                    <span>地点：{{ item.login_location || "-" }}</span>
+                    <span>登录时间：{{ formatDateTimeOrFallback(item.login_time) }}</span>
+                  </p>
+                </div>
+                <ElButton
+                  link
+                  type="danger"
+                  :loading="revokingSessionId === item.session_id"
+                  :disabled="revokingSessionId !== null"
+                  @click="revokeSession(item)"
+                >
+                  下线此设备
+                </ElButton>
+              </article>
+            </div>
+          </ElTabPane>
         </ElTabs>
       </div>
     </section>
@@ -179,8 +239,12 @@ import { computed, onMounted, reactive, ref, watch } from "vue";
 import { useRoute, useRouter } from "vue-router";
 import { ElMessage, type FormInstance, type FormRules } from "element-plus";
 import { useUserStore } from "@stores";
+import OnlineAPI, { type OnlineUserItem } from "@/api/module_system/online";
 import UserAPI, { type UserInfo } from "@/api/module_system/user";
 import FaPageHeader from "@/components/layouts/fa-page-header/index.vue";
+import { confirmDelete } from "@/hooks/core/useConfirm";
+import { redirectToLogin } from "@/utils/auth";
+import { formatDateTimeOrFallback } from "@/utils/common";
 
 defineOptions({ name: "Profile" });
 
@@ -191,9 +255,13 @@ const activeTab = ref("info");
 const loading = ref(false);
 const saving = ref(false);
 const changingPassword = ref(false);
+const sessionsLoading = ref(false);
+const revokingSessionId = ref<string | null>(null);
 const loadError = ref("");
 const profileError = ref("");
 const passwordError = ref("");
+const sessionsError = ref("");
+const sessions = ref<OnlineUserItem[]>([]);
 const avatarFailed = ref(false);
 const currentUser = ref<UserInfo>();
 const profileFormRef = ref<FormInstance>();
@@ -244,13 +312,24 @@ const passwordRules: FormRules = {
 watch(
   () => route.query.tab,
   (tab) => {
-    activeTab.value = tab === "password" ? "password" : "info";
+    if (tab === "password" || tab === "sessions") {
+      activeTab.value = tab;
+      if (tab === "sessions") {
+        void loadSessions();
+      }
+      return;
+    }
+    activeTab.value = "info";
   },
   { immediate: true }
 );
 
 function changeTab(tab: string | number): void {
-  void router.replace({ name: "Profile", query: tab === "password" ? { tab: "password" } : {} });
+  const next = tab === "password" || tab === "sessions" ? tab : "info";
+  if (next === "sessions") {
+    void loadSessions();
+  }
+  void router.replace({ name: "Profile", query: next === "info" ? {} : { tab: next } });
 }
 
 async function loadProfile(): Promise<void> {
@@ -345,6 +424,45 @@ async function changePassword(): Promise<void> {
       : "密码修改失败，请检查当前密码后重试。";
   } finally {
     changingPassword.value = false;
+  }
+}
+
+async function loadSessions(): Promise<void> {
+  if (sessionsLoading.value) return;
+  sessionsLoading.value = true;
+  sessionsError.value = "";
+  try {
+    const response = await OnlineAPI.current();
+    sessions.value = response.data.data ?? [];
+  } catch {
+    sessionsError.value = "登录设备列表加载失败，请稍后重试。";
+  } finally {
+    sessionsLoading.value = false;
+  }
+}
+
+async function revokeSession(item: OnlineUserItem): Promise<void> {
+  const label = `${item.browser || "未知浏览器"} · ${item.os || "未知系统"}`;
+  const prompt = item.is_current
+    ? `确认下线当前设备（${label}）？下线后您将立即退出登录。`
+    : `确认下线设备「${label}」？`;
+  try {
+    await confirmDelete(prompt);
+  } catch {
+    return;
+  }
+
+  revokingSessionId.value = item.session_id;
+  try {
+    await OnlineAPI.revokeCurrentSession(item.session_id);
+    if (item.is_current) {
+      await redirectToLogin("当前设备已下线，请重新登录");
+      return;
+    }
+    ElMessage.success("设备下线成功");
+    await loadSessions();
+  } finally {
+    revokingSessionId.value = null;
   }
 }
 
@@ -597,5 +715,55 @@ onMounted(loadProfile);
     min-height: 44px;
   }
 }
+
+.sessions-header {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.session-list {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.session-item {
+  display: flex;
+  gap: 16px;
+  align-items: center;
+  justify-content: space-between;
+  padding: 14px 16px;
+  border: 1px solid var(--fa-color-border, var(--el-border-color));
+  border-radius: var(--fa-radius-control, 10px);
+}
+
+.session-item__main {
+  min-width: 0;
+}
+
+.session-item__title {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 6px;
+}
+
+.session-item__meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 16px;
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--fa-color-text-muted, var(--el-text-color-secondary));
+}
+
+.session-empty {
+  padding: 24px 0;
+  font-size: 13px;
+  color: var(--fa-color-text-muted, var(--el-text-color-secondary));
+  text-align: center;
+}
 </style>
-gap: 16px; align-items: center;

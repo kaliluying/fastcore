@@ -3,7 +3,7 @@ import hashlib
 import json
 import secrets
 import uuid
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
 from typing import NewType
 
 import ua_parser
@@ -32,6 +32,7 @@ from app.core.security import (
     decode_access_token,
     verify_session_credentials,
 )
+from app.core.session_store import add_session_index, delete_session_keys
 from app.utils.captcha_util import CaptchaUtil
 from app.utils.common_util import get_random_character
 from app.utils.hash_bcrpy_util import PwdUtil
@@ -246,6 +247,7 @@ class LoginService:
             redis=redis,
             user=user,
             login_type=login_form.login_type,
+            remember=bool(getattr(login_form, "remember", False)),
         )
         user_info = {
             "id": user.id,
@@ -275,10 +277,21 @@ class LoginService:
         )
 
     @classmethod
-    async def create_token(cls, request: Request, redis: Redis, user: UserModel, login_type: str) -> JWTOutSchema:
+    async def create_token(
+        cls,
+        request: Request,
+        redis: Redis,
+        user: UserModel,
+        login_type: str,
+        *,
+        remember: bool = False,
+    ) -> JWTOutSchema:
         """创建访问令牌和刷新令牌。"""
         session_id = str(uuid.uuid4())
         request_ip = _resolve_request_ip(request)
+        ua_result = ua_parser.parse(request.headers.get("user-agent") or "")
+        login_os = ua_result.os.family if ua_result.os else "Unknown"
+        login_browser = ua_result.user_agent.family if ua_result.user_agent else "Unknown"
 
         login_location = await IpLocalUtil.resolve_location_for_log(request_ip)
 
@@ -301,10 +314,17 @@ class LoginService:
         session_info = {
             "session_id": session_id,
             "user_id": user.id,
+            "name": getattr(user, "name", None) or user.username,
             "username": user.username,
             "user_name": user.username,
+            "ipaddr": request_ip,
+            "login_location": login_location,
+            "os": login_os,
+            "browser": login_browser,
             "login_type": login_type,
             "login_time": now.isoformat(),
+            "created_at": datetime.now(UTC).isoformat(),
+            "remember": bool(remember),
             "credential_fingerprint": credential_fingerprint(user.id, user.password),
         }
         access_token = create_access_token(
@@ -341,6 +361,7 @@ class LoginService:
             value=session_info,
             expire=settings.REFRESH_TOKEN_EXPIRE_SECONDS,
         )
+        await add_session_index(redis, session_id)
 
         return JWTOutSchema(
             access_token=access_token,
@@ -386,6 +407,10 @@ class LoginService:
             raise CustomException(msg="用户已被停用")
 
         verify_session_credentials(session_data, user.id, user.password)
+        from app.core.dependencies import enforce_session_max_lifetime
+
+        await enforce_session_max_lifetime(session_data, redis, session_id)
+
         refresh_key = f"{RedisInitKeyConfig.REFRESH_TOKEN.key}:{session_id}"
         if not await RedisCURD(redis).compare_and_delete(refresh_key, refresh_token.refresh_token):
             raise CustomException(msg="刷新令牌已失效，请重新登录")
@@ -399,6 +424,7 @@ class LoginService:
             key=f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}",
             expire=settings.REFRESH_TOKEN_EXPIRE_SECONDS,
         )
+        await add_session_index(redis, session_id)
 
         access_token = create_access_token(
             payload=JWTPayloadSchema(
@@ -443,13 +469,25 @@ class LoginService:
         if not session_id:
             raise CustomException(msg="非法凭证,无法获取会话编号")
 
-        await RedisCURD(redis).delete(f"{RedisInitKeyConfig.ACCESS_TOKEN.key}:{session_id}")
-        await RedisCURD(redis).delete(f"{RedisInitKeyConfig.REFRESH_TOKEN.key}:{session_id}")
-        await RedisCURD(redis).delete(f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}")
+        await delete_session_keys(redis, session_id)
 
         logger.info(f"用户退出登录成功,会话编号:{session_id}")
 
         return True
+
+    @staticmethod
+    async def is_session_remembered(redis: Redis, session_id: str) -> bool:
+        """读取会话是否勾选了「记住登录状态」。"""
+        raw = await RedisCURD(redis).get(f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}")
+        if not raw:
+            return False
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8")
+        try:
+            data = json.loads(raw)
+        except (TypeError, json.JSONDecodeError):
+            return False
+        return bool(isinstance(data, dict) and data.get("remember"))
 
 
 class CaptchaService:
@@ -613,7 +651,13 @@ class AutoLoginService:
         verify_session_credentials(token_data, user.id, user.password)
         await RedisCURD(redis).delete(token_key)
 
-        jwt_token = await LoginService.create_token(request=request, redis=redis, user=user, login_type="PC端")
+        jwt_token = await LoginService.create_token(
+            request=request,
+            redis=redis,
+            user=user,
+            login_type="PC端",
+            remember=True,
+        )
 
         logger.info(f"用户{user.username}免登录成功")
 

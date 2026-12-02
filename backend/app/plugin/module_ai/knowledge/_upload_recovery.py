@@ -14,10 +14,13 @@ from app.core.database import async_db_session
 from app.core.logger import logger
 from app.utils.common_util import resolve_within_root
 
+from .extractors import DOCUMENT_SUFFIXES
 from .model import KnowledgeBaseModel, KnowledgeDocumentModel
 
 UPLOAD_RECOVERY_DELAY_SECONDS = 3600
-_UPLOAD_NAME = re.compile(r"(kb|doc)-([1-9][0-9]*)-[0-9a-f]{32}\.(txt|md|pdf|docx)")
+# 后缀与上传校验共用 DOCUMENT_SUFFIXES，新增格式后孤儿上传仍可被识别回收。
+_UPLOAD_SUFFIX_PATTERN = "|".join(re.escape(suffix.lstrip(".")) for suffix in DOCUMENT_SUFFIXES)
+_UPLOAD_NAME = re.compile(rf"(kb|doc)-([1-9][0-9]*)-[0-9a-f]{{32}}\.(?:{_UPLOAD_SUFFIX_PATTERN})")
 
 
 def _scan_uploads(root: Path) -> dict[tuple[str, int], list[tuple[str, os.stat_result]]]:
