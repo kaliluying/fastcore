@@ -23,6 +23,7 @@ from app.api.v1.module_system.user.model import UserModel
 from app.core.ai_tools import AIToolSpec, tool_spec
 from app.core.base_model import MappedBase
 from app.core.base_schema import AuthSchema
+from app.core.database import dialect_supports_skip_locked
 from app.core.exceptions import CustomException
 from app.core.security import credential_fingerprint
 from app.plugin.module_ai.agent import runtime
@@ -1169,3 +1170,36 @@ async def test_approval_rejects_changed_preview_and_revoked_permission(runs, mon
         await decide(runs, identifier, approval.approval_id, "approve")
     assert error.value.status_code == 409
     assert spec.handler.await_count == 0
+
+
+def test_dialect_supports_skip_locked_versions():
+    assert dialect_supports_skip_locked(SimpleNamespace(name="mysql", server_version_info=(5, 7, 44), is_mariadb=False)) is False
+    assert dialect_supports_skip_locked(SimpleNamespace(name="mysql", server_version_info=(8, 0, 1), is_mariadb=False)) is True
+    assert dialect_supports_skip_locked(SimpleNamespace(name="mysql", server_version_info=(10, 5, 10), is_mariadb=True)) is False
+    assert dialect_supports_skip_locked(SimpleNamespace(name="mysql", server_version_info=(10, 6, 0), is_mariadb=True)) is True
+    assert dialect_supports_skip_locked(SimpleNamespace(name="postgresql", server_version_info=(16, 2))) is True
+    assert dialect_supports_skip_locked(SimpleNamespace(name="sqlite", server_version_info=(3, 45, 0))) is False
+
+
+async def test_claim_run_without_skip_locked_claims_once_and_fails_atomically(runs, monkeypatch):
+    monkeypatch.setattr(runtime, "supports_skip_locked", AsyncMock(return_value=False))
+    run_id = await enqueue(runs)
+    claimed = await runtime.claim_run()
+    assert claimed is not None
+    assert claimed.run_id == run_id
+    assert await runtime.claim_run() is None
+
+    async with runs() as db, db.begin():
+        await db.execute(
+            update(Run)
+            .where(Run.run_id == run_id)
+            .values(attempts=runtime.MAX_ATTEMPTS, lease_until=datetime.now() - timedelta(seconds=5))
+        )
+
+    assert await runtime.claim_run() is None
+    assert await runtime.claim_run() is None
+    async with runs() as db:
+        row = await db.scalar(select(Run).where(Run.run_id == run_id))
+        events = (await db.scalars(select(Event).where(Event.run_id == run_id, Event.type == "failed"))).all()
+        assert row.status == "failed"
+        assert len(events) == 1

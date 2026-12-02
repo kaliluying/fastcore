@@ -10,7 +10,7 @@ from pathlib import Path
 import anyio
 from sqlalchemy import select, update
 
-from app.core.database import async_db_session
+from app.core.database import async_db_session, supports_skip_locked
 from app.core.logger import logger
 from app.utils.common_util import resolve_within_root
 
@@ -86,7 +86,12 @@ async def recover_orphan_uploads(root: Path) -> None:
                     if locked.rowcount != 1:
                         continue
                 elif dialect in ("mysql", "postgresql"):
-                    locked = await db.execute(select(model.id).where(model.id == owner_id).with_for_update(skip_locked=True))
+                    lock_stmt = select(model.id).where(model.id == owner_id)
+                    if await supports_skip_locked(db):
+                        lock_stmt = lock_stmt.with_for_update(skip_locked=True)
+                    else:
+                        lock_stmt = lock_stmt.with_for_update()
+                    locked = await db.execute(lock_stmt)
                     if locked.scalar_one_or_none() is None:
                         continue
                 else:

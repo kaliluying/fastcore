@@ -1,3 +1,5 @@
+from typing import Any
+
 from fastapi import FastAPI
 from redis import exceptions
 from redis.asyncio import Redis
@@ -167,3 +169,23 @@ async def redis_connect(app: FastAPI, status: bool) -> Redis | None:
     else:
         await app.state.redis.close()
         logger.info("✅️ Redis连接已关闭")
+
+
+def dialect_supports_skip_locked(dialect: Any) -> bool:
+    """判断给定 SQLAlchemy 方言是否支持 ``FOR UPDATE SKIP LOCKED``。"""
+    dialect_name = str(getattr(dialect, "name", "") or "").lower()
+    version = getattr(dialect, "server_version_info", None)
+    if dialect_name == "postgresql":
+        return version is None or tuple(version) >= (9, 5)
+    if dialect_name == "mysql":
+        if version is None:
+            return False
+        is_mariadb = bool(getattr(dialect, "is_mariadb", False))
+        return tuple(version) >= ((10, 6) if is_mariadb else (8, 0, 1))
+    return False
+
+
+async def supports_skip_locked(db: AsyncSession) -> bool:
+    """基于异步会话绑定的实际数据库连接版本判断是否支持 ``SKIP LOCKED``。"""
+    conn = await db.connection()
+    return dialect_supports_skip_locked(conn.dialect)
