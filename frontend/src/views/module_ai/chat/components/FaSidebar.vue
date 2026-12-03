@@ -116,23 +116,6 @@
         </div>
       </template>
     </ElScrollbar>
-
-    <div class="sidebar-footer">
-      <div v-if="!props.isCollapsed" class="user-info">
-        <ElAvatar :size="32" :src="userInfo.avatar">
-          <ElIcon><User /></ElIcon>
-        </ElAvatar>
-        <div class="user-details">
-          <div class="user-name">{{ userInfo.name }}</div>
-          <div class="user-status">{{ t("ai.sidebar.currentAccount") }}</div>
-        </div>
-      </div>
-      <div v-else class="collapsed-user">
-        <ElAvatar :size="32" :src="userInfo.avatar">
-          <ElIcon><User /></ElIcon>
-        </ElAvatar>
-      </div>
-    </div>
   </div>
 </template>
 
@@ -142,15 +125,13 @@ import { ElMessage, ElMessageBox, ElScrollbar } from "element-plus";
 import {
   ChatDotRound,
   ChatLineRound,
-  User,
   MoreFilled,
   Plus,
   Search,
   ArrowDown,
 } from "@element-plus/icons-vue";
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
-import { useUserStoreHook } from "@stores";
-import { ChatSession, SessionGroup, UserInfo } from "@/api/module_ai/chat";
+import { ChatSession, SessionGroup } from "@/api/module_ai/chat";
 import AiChatAPI from "@/api/module_ai/chat";
 import { t } from "@/locales";
 
@@ -170,8 +151,6 @@ const props = withDefaults(defineProps<Props>(), {
 });
 const emit = defineEmits<Emits>();
 
-const userStore = useUserStoreHook();
-
 const sessions = ref<ChatSession[]>([]);
 const loading = ref(false);
 const loadError = ref(false);
@@ -179,14 +158,6 @@ let listGeneration = 0;
 let unmounted = false;
 const searchQuery = ref("");
 const collapsedGroups = ref<Set<string>>(new Set());
-
-const userInfo = computed<UserInfo>(() => ({
-  id: userStore.basicInfo.id || 0,
-  name: userStore.basicInfo.name || t("ai.sidebar.defaultUser"),
-  username: userStore.basicInfo.username || "",
-  avatar: userStore.basicInfo.avatar || "",
-  email: userStore.basicInfo.email || "",
-}));
 
 const filteredSessions = computed<ChatSession[]>(() => {
   if (!searchQuery.value.trim()) {
@@ -694,42 +665,6 @@ defineExpose({
           color: var(--el-text-color-secondary);
         }
       }
-    }
-  }
-
-  .sidebar-footer {
-    padding: 12px 14px;
-    border-top: 1px solid var(--fa-glass-border);
-
-    .user-info {
-      display: flex;
-      gap: 10px;
-      align-items: center;
-
-      .user-details {
-        flex: 1;
-        overflow: hidden;
-
-        .user-name {
-          overflow: hidden;
-          text-overflow: ellipsis;
-          font-size: 13.5px;
-          font-weight: 500;
-          color: var(--el-text-color-primary);
-          white-space: nowrap;
-        }
-
-        .user-status {
-          font-size: 11.5px;
-          color: var(--fa-color-text-muted);
-        }
-      }
-    }
-
-    .collapsed-user {
-      display: flex;
-      align-items: center;
-      justify-content: center;
     }
   }
 }

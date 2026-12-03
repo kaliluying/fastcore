@@ -204,14 +204,6 @@ export interface SessionGroup {
   sessions: ChatSession[];
 }
 
-export interface UserInfo {
-  id: number;
-  name: string;
-  username: string;
-  avatar: string;
-  email: string;
-}
-
 export interface AiChatResponse {
   response: string;
   session_id: string;
