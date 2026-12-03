@@ -1,4 +1,5 @@
 ﻿import io
+import secrets
 from typing import Any
 
 from fastapi import UploadFile
@@ -374,7 +375,7 @@ class UserService:
             updated_user_ids: list[int] = []
             disabled_user_ids: list[int] = []
             gender_codes = {"男": "0", "女": "1", "未知": "2", "0": "0", "1": "1", "2": "2"}
-            default_password_hash = PwdUtil.hash_password(password="123456")
+            created_passwords: list[dict[str, str]] = []
 
             def _clean_str(val: Any) -> str:
                 if val is None:
@@ -446,13 +447,16 @@ class UserService:
                             if user_data["status"] == 1:
                                 disabled_user_ids.append(exists_user.id)
                         else:
+                            temporary_password = secrets.token_urlsafe(9)
                             new_user_data = {
                                 **user_data,
-                                "password": default_password_hash,
+                                "password": PwdUtil.hash_password(temporary_password),
+                                "must_change_password": True,
                             }
                             user_create_schema = UserCreateSchema(**new_user_data)
                             user_create_data = user_create_schema.model_dump(exclude_unset=True, exclude={"role_ids"})
                             new_user = await UserCRUD(self.auth).create(data=user_create_data)
+                            created_passwords.append({"username": user_data["username"], "password": temporary_password})
                             if user_create_schema.role_ids:
                                 await UserCRUD(self.auth).set_user_roles(user_ids=[new_user.id], role_ids=user_create_schema.role_ids)
                     success_count += 1
@@ -473,7 +477,13 @@ class UserService:
             message = f"成功导入 {success_count} 条数据"
             if errors:
                 message += "\n错误信息:\n" + "\n".join(f"第{error['row']}行: {error['message']}" for error in errors)
-            return {"success_count": success_count, "failed_count": len(errors), "errors": errors, "message": message}
+            return {
+                "success_count": success_count,
+                "failed_count": len(errors),
+                "errors": errors,
+                "created_passwords": created_passwords,
+                "message": message,
+            }
 
         except Exception as e:
             logger.error(f"批量导入用户失败: {e!s}")

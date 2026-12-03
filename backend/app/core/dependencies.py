@@ -50,10 +50,7 @@ async def db_getter(request: Request) -> AsyncGenerator[AsyncSession, None]:
                 if isinstance(session_info, dict):
                     callbacks = session_info.pop("_after_commit", [])
                     for callback in callbacks:
-                        try:
-                            await callback()
-                        except Exception as exc:
-                            logger.warning(f"提交后异步回调执行失败: {exc}")
+                        await callback()
             else:
                 if isinstance(session_info, dict):
                     session_info.pop("_after_commit", None)
@@ -363,7 +360,9 @@ async def _verify_session(session_id: str, db: AsyncSession, redis: Redis) -> Au
     except (TypeError, json.JSONDecodeError):
         raise CustomException(msg="认证已失效", code=10401, status_code=401)
     await enforce_session_max_lifetime(user_info, redis, session_id)
-    user, permission_map, menu_ids = await _load_user_with_cached_permissions(user_info.get("user_id"), db=db, redis=redis)
+    # 会话复核属于实时鉴权路径：不复用权限缓存，避免授权已被撤销时仍在缓存 TTL 内生效。
+    user = await _load_authenticated_user(user_info.get("user_id"), db=db, load_menus=True)
+    permission_map, menu_ids = _build_permission_data(user)
     verify_session_credentials(user_info, user.id, user.password)
     auth = AuthSchema(
         db=db,

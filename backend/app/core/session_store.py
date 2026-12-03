@@ -1,3 +1,5 @@
+import json
+
 from redis.asyncio.client import Redis
 
 from app.common.enums import RedisInitKeyConfig
@@ -6,6 +8,10 @@ from app.core.redis_crud import RedisCURD
 
 ONLINE_SESSIONS_INDEX = RedisInitKeyConfig.ONLINE_SESSIONS.key
 ONLINE_SESSIONS_READY = f"{ONLINE_SESSIONS_INDEX}:ready"
+
+
+def user_sessions_key(user_id: int) -> str:
+    return f"{ONLINE_SESSIONS_INDEX}:user:{user_id}"
 
 
 async def list_session_index_members(redis: Redis) -> list[str] | None:
@@ -20,26 +26,30 @@ async def list_session_index_members(redis: Redis) -> list[str] | None:
     return [v.decode("utf-8", errors="ignore") if isinstance(v, bytes) else str(v) for v in (values or [])]
 
 
-async def add_session_index(redis: Redis, *session_ids: str) -> None:
+async def add_session_index(redis: Redis, *session_ids: str, user_id: int | None = None) -> None:
     """将活跃会话编号写入在线索引集合。"""
     ids = [sid for sid in session_ids if sid]
     if not ids:
         return
     try:
         await redis.sadd(ONLINE_SESSIONS_INDEX, *ids)
+        if user_id is not None:
+            await redis.sadd(user_sessions_key(user_id), *ids)
     except (AttributeError, TypeError):
         pass
     except Exception:
         logger.exception("写入在线会话索引失败（不影响登录）")
 
 
-async def remove_session_index(redis: Redis, *session_ids: str) -> None:
+async def remove_session_index(redis: Redis, *session_ids: str, user_id: int | None = None) -> None:
     """从在线索引集合移除会话编号。"""
     ids = [sid for sid in session_ids if sid]
     if not ids:
         return
     try:
         await redis.srem(ONLINE_SESSIONS_INDEX, *ids)
+        if user_id is not None:
+            await redis.srem(user_sessions_key(user_id), *ids)
     except (AttributeError, TypeError):
         pass
     except Exception:
@@ -58,17 +68,37 @@ async def rebuild_session_index(redis: Redis, keys: list[str]) -> None:
     await RedisCURD(redis).set(ONLINE_SESSIONS_READY, "1")
 
 
-async def collect_candidate_session_ids(redis: Redis) -> list[str]:
-    """汇总索引成员与真实扫描到的会话编号。"""
-    members = await list_session_index_members(redis) or []
+async def collect_candidate_session_ids(redis: Redis, user_id: int | None = None) -> list[str]:
+    """汇总会话编号。指定用户时只读该用户集合，集合不可用才回退全量扫描。"""
+    if user_id is not None:
+        try:
+            values = await redis.smembers(user_sessions_key(user_id))
+        except (AttributeError, TypeError):
+            values = None
+        if values is not None:
+            return [v.decode("utf-8", errors="ignore") if isinstance(v, bytes) else str(v) for v in values]
+    members = await list_session_index_members(redis)
+    if members is not None and await RedisCURD(redis).get(ONLINE_SESSIONS_READY):
+        return list(dict.fromkeys(members))
     scanned_keys = await scan_session_keys(redis)
     scanned_ids = [key.split(":")[-1] for key in scanned_keys]
-    return list(dict.fromkeys(members + scanned_ids))
+    return list(dict.fromkeys((members or []) + scanned_ids))
 
 
-async def delete_session_keys(redis: Redis, session_id: str) -> None:
+async def delete_session_keys(redis: Redis, session_id: str, user_id: int | None = None) -> None:
     """删除单个会话关联的全部 Redis 键及在线索引。"""
-    await remove_session_index(redis, session_id)
+    if user_id is None:
+        raw = await RedisCURD(redis).get(f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}")
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8", errors="ignore")
+        if isinstance(raw, str):
+            try:
+                payload = json.loads(raw)
+                if isinstance(payload, dict) and isinstance(payload.get("user_id"), int):
+                    user_id = payload["user_id"]
+            except json.JSONDecodeError:
+                user_id = None
+    await remove_session_index(redis, session_id, user_id=user_id)
     await RedisCURD(redis).delete(
         f"{RedisInitKeyConfig.ACCESS_TOKEN.key}:{session_id}",
         f"{RedisInitKeyConfig.REFRESH_TOKEN.key}:{session_id}",

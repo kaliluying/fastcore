@@ -205,7 +205,7 @@ class OnlineService:
         exclude_session_id: str | None = None,
     ) -> int:
         """清理指定用户的全部（或除当前外）在线会话及索引。"""
-        candidate_ids = await collect_candidate_session_ids(redis)
+        candidate_ids = await collect_candidate_session_ids(redis, user_id)
         if not candidate_ids:
             return 0
 
@@ -223,7 +223,7 @@ class OnlineService:
             except Exception:
                 continue
             if data.get("user_id") == user_id:
-                await delete_session_keys(redis, sid)
+                await delete_session_keys(redis, sid, user_id=user_id)
                 revoked += 1
         return revoked
 
@@ -244,6 +244,7 @@ class OnlineService:
 
         if exclude_session_id is None:
             await RedisCURD(redis).delete(ONLINE_SESSIONS_INDEX, ONLINE_SESSIONS_READY)
+            await RedisCURD(redis).clear(f"{ONLINE_SESSIONS_INDEX}:user:*")
             await RedisCURD(redis).clear(f"{RedisInitKeyConfig.ACCESS_TOKEN.key}:*")
             await RedisCURD(redis).clear(f"{RedisInitKeyConfig.REFRESH_TOKEN.key}:*")
             await RedisCURD(redis).clear(f"{RedisInitKeyConfig.USER_SESSION.key}:*")

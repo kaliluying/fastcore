@@ -130,6 +130,14 @@
               <h3>{{ t("system.profile.securityIntroTitle") }}</h3>
               <p>{{ t("system.profile.securityIntroDesc") }}</p>
             </div>
+            <ElAlert
+              v-if="currentUser?.must_change_password"
+              :title="t('system.profile.mustChangePassword')"
+              type="warning"
+              show-icon
+              :closable="false"
+              class="form-feedback"
+            />
             <p class="form-hint">
               <FaSvgIcon icon="ri:information-line" />{{ t("system.profile.passwordHint") }}
             </p>

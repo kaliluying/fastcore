@@ -31,7 +31,7 @@ class RedisCURD:
             logger.error(f"批量获取缓存失败: {e!s}")
             return []
 
-    async def scan_keys(self, pattern: str) -> list[str]:
+    async def scan_keys(self, pattern: str, *, required: bool = False) -> list[str]:
         """按模式扫描匹配的 Redis 键名，兼容不支持 scan_iter 的测试替身。"""
         try:
             scan_iter = getattr(self.redis, "scan_iter", None)
@@ -48,6 +48,8 @@ class RedisCURD:
             pass
         except Exception as e:
             logger.error(f"扫描缓存键失败: {e!s}")
+            if required:
+                raise
             return []
 
         try:
@@ -55,19 +57,17 @@ class RedisCURD:
             return [key.decode("utf-8", errors="ignore") if isinstance(key, bytes) else str(key) for key in (raw_keys or [])]
         except Exception as e:
             logger.error(f"读取缓存键列表失败: {e!s}")
+            if required:
+                raise
             return []
 
-    async def clear(self, pattern: str) -> int:
+    async def clear(self, pattern: str, *, required: bool = False) -> int:
         """按模式批量删除匹配键并返回删除数量。"""
-        keys = await self.scan_keys(pattern)
+        keys = await self.scan_keys(pattern, required=required)
         if not keys:
             return 0
-        try:
-            deleted = await self.redis.delete(*keys)
-            return int(deleted) if isinstance(deleted, int) else len(keys)
-        except Exception as e:
-            logger.error(f"批量清理缓存失败: {e!s}")
-            return 0
+        deleted = await self.redis.delete(*keys)
+        return int(deleted) if isinstance(deleted, int) else len(keys)
 
     async def get(self, key: str) -> Any:
         """获取缓存。
@@ -261,14 +261,10 @@ class RedisCURD:
             keys (str): 缓存键名
 
         Returns:
-            bool: 如果删除缓存成功则返回True,否则返回False
+            bool: 删除请求已发出时返回 True。Redis 删除失败会抛出异常。
         """
-        try:
-            await self.redis.delete(*keys)
-            return True
-        except Exception as e:
-            logger.error(f"删除缓存失败: {e!s}")
-            return False
+        await self.redis.delete(*keys)
+        return True
 
     async def exists(self, key: str) -> bool:
         """判断缓存是否存在。

@@ -102,6 +102,7 @@ class UserCreateSchema(CurrentUserUpdateSchema):
     description: str | None = Field(default=None, max_length=255, description="备注")
     is_superuser: bool | None = Field(default=False, description="是否超管")
     role_ids: list[int] | None = Field(default=[], description="角色ID列表")
+    must_change_password: bool = Field(default=False, description="下次登录必须修改密码")
 
 
 class UserUpdateSchema(CurrentUserUpdateSchema):
@@ -130,6 +131,7 @@ class UserOutSchema(UserUpdateSchema, BaseSchema, UserBySchema):
     menus: list[MenuTreeOutSchema] | None = Field(default=[], description="菜单")
     permissions: list[str] = Field(default_factory=list, description="权限标识列表")
     modules: list[str] = Field(default_factory=list, description="当前环境已注册的业务模块")
+    must_change_password: bool = Field(default=False, description="下次登录必须修改密码")
 
 
 @dataclass

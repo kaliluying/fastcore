@@ -96,6 +96,19 @@ def test_permission_cache_hit_and_invalidation(test_client: TestClient) -> None:
         assert test_client.get("/system/online/list", headers=user_headers).status_code == 403
         assert load_flags == [True, False, True]
 
+        async def failed_clear(*_args, **_kwargs):
+            raise RuntimeError("redis unavailable")
+
+        with (
+            patch("app.api.v1.module_system.role.service.clear_permission_cache", side_effect=failed_clear),
+            pytest.raises(BaseException, match="redis unavailable"),
+        ):
+            test_client.put(
+                "/system/role/permission",
+                headers=admin_headers,
+                json={"role_ids": [role_id], "menu_ids": [], "data_scope": 1},
+            )
+
 
 @pytest.mark.asyncio
 async def test_ip_local_util_offline_and_fallback(monkeypatch, tmp_path) -> None:
@@ -228,9 +241,21 @@ def test_user_disable_password_reset_and_self_device_revoke(test_client: TestCli
     assert test_client.get("/system/user/current/info", headers=headers_b).status_code == 401
 
     # 停用用户会立即清理其全部在线会话
-    assert test_client.patch("/system/user/status/batch", headers=admin_headers, json={"ids": [user_id], "status": 1}).status_code == 200
+    other_key = f"{RedisInitKeyConfig.USER_SESSION.key}:other-user-session"
+    _mock_redis_store[other_key] = json.dumps({"user_id": user_id + 1000, "session_id": "other-user-session"})
+    scanned: list[str] = []
+    original_scan = session_store.scan_session_keys
+
+    async def tracking_scan(redis):
+        scanned.append("scan")
+        return await original_scan(redis)
+
+    with patch.object(session_store, "scan_session_keys", side_effect=tracking_scan):
+        assert test_client.patch("/system/user/status/batch", headers=admin_headers, json={"ids": [user_id], "status": 1}).status_code == 200
+    assert scanned == []
     assert test_client.get("/system/user/current/info", headers=headers_a).status_code == 401
     assert f"{RedisInitKeyConfig.USER_SESSION.key}:{sid_a}" not in _mock_redis_store
+    assert other_key in _mock_redis_store
 
 
 def test_unloaded_audit_relations_do_not_trigger_sql_or_noload() -> None:

@@ -66,11 +66,8 @@ async def set_permission_cache(
 async def clear_permission_cache(redis: Redis | None, user_id: int | None = None) -> None:
     """清理权限缓存；角色/菜单变更传 ``None`` 清全部，单用户变更可传 ``user_id``。"""
     if redis is None:
+        raise RuntimeError("权限缓存不可用，无法确认授权已撤销")
+    if user_id is not None:
+        await RedisCURD(redis).delete(f"{_PREFIX}{user_id}")
         return
-    try:
-        if user_id is not None:
-            await RedisCURD(redis).delete(f"{_PREFIX}{user_id}")
-            return
-        await RedisCURD(redis).clear(f"{_PREFIX}*")
-    except Exception as exc:
-        logger.warning(f"清理权限缓存失败: {exc}")
+    await RedisCURD(redis).clear(f"{_PREFIX}*", required=True)

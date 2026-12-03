@@ -173,6 +173,13 @@ async def test_downloaded_template_imports_gender_labels_and_persists(batch_auth
     async with session_factory() as persisted:
         users = (await persisted.scalars(select(UserModel).order_by(UserModel.username))).all()
         assert [user.gender for user in users] == ["0", "1", "2"]
+        assert all(user.must_change_password for user in users)
+        assert all(not PwdUtil.verify_password("123456", user.password) for user in users)
+    issued = {item["username"]: item["password"] for item in result["created_passwords"]}
+    assert set(issued) == {"person0", "person1", "person2"}
+    async with session_factory() as persisted:
+        for user in (await persisted.scalars(select(UserModel))).all():
+            assert PwdUtil.verify_password(issued[user.username], user.password)
 
 
 async def test_partial_import_isolates_constraint_failure_and_reports_excel_rows(batch_auth):

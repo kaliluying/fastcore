@@ -165,6 +165,10 @@ async function handleRouteGuard(
   const loginRedirect = handleLoginStatus(to, userStore);
   if (loginRedirect) return loginRedirect;
 
+  if (userStore.info?.must_change_password && to.path !== "/profile") {
+    return { path: "/profile", query: { tab: "password" }, replace: true };
+  }
+
   if (routeInitFailed) {
     return to.matched.length > 0 ? true : { name: "500", replace: true };
   }

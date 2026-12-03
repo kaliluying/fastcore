@@ -108,6 +108,7 @@ export const systemZh = {
     securityIntroTitle: "账号安全",
     securityIntroDesc: "定期更新密码，保护您的账号。",
     passwordHint: "修改后将退出当前登录，请使用新密码重新登录。",
+    mustChangePassword: "这是导入时发放的一次性密码，请先修改后再使用其他功能。",
     currentPasswordLabel: "当前密码",
     newPasswordLabel: "新密码",
     confirmPasswordLabel: "确认新密码",
@@ -251,6 +252,7 @@ export const systemZh = {
     selectRolesPlaceholder: "请选择角色",
     importResultTitle: "导入结果：成功 {success} 条，失败 {failed} 条",
     importRowError: "第 {row} 行：{message}",
+    importTempPassword: "{username} 的一次性密码：{password}。首次登录后必须修改。",
     resetPwdAction: "重置密码",
     idCol: "编号",
     avatarCol: "头像",
@@ -544,6 +546,8 @@ export const systemEn = {
     securityIntroDesc: "Update your password periodically to protect your account.",
     passwordHint:
       "Changing password logs out your current session; sign in again with your new password.",
+    mustChangePassword:
+      "This one-time import password must be changed before using other features.",
     currentPasswordLabel: "Current Password",
     newPasswordLabel: "New Password",
     confirmPasswordLabel: "Confirm Password",
@@ -688,6 +692,7 @@ export const systemEn = {
     selectRolesPlaceholder: "Select roles",
     importResultTitle: "Import result: {success} succeeded, {failed} failed",
     importRowError: "Row {row}: {message}",
+    importTempPassword: "One-time password for {username}: {password}. Change it at first login.",
     resetPwdAction: "Reset Password",
     idCol: "ID",
     avatarCol: "Avatar",

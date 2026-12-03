@@ -66,6 +66,7 @@ class UserCRUD(CRUDBase[UserModel, UserCreateSchema, UserUpdateSchema]):
         """
         user = await self.get_or_404(id=id)
         user.password = password_hash
+        user.must_change_password = False
         if self.auth.user:
             user.updated_id = self.auth.user.id
         await self.auth.db.flush()

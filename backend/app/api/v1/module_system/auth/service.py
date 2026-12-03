@@ -255,6 +255,7 @@ class LoginService:
             "name": user.name,
             "avatar": user.avatar,
             "is_superuser": user.is_superuser,
+            "must_change_password": bool(user.must_change_password),
         }
 
         await _write_login_log(
@@ -361,7 +362,7 @@ class LoginService:
             value=session_info,
             expire=settings.REFRESH_TOKEN_EXPIRE_SECONDS,
         )
-        await add_session_index(redis, session_id)
+        await add_session_index(redis, session_id, user_id=user.id)
 
         return JWTOutSchema(
             access_token=access_token,
@@ -424,7 +425,7 @@ class LoginService:
             key=f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}",
             expire=settings.REFRESH_TOKEN_EXPIRE_SECONDS,
         )
-        await add_session_index(redis, session_id)
+        await add_session_index(redis, session_id, user_id=user.id)
 
         access_token = create_access_token(
             payload=JWTPayloadSchema(

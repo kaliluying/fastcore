@@ -190,6 +190,14 @@
           <li v-for="error in importResult.errors" :key="error.row">
             {{ t("system.user.importRowError", { row: error.row, message: error.message }) }}
           </li>
+          <li v-for="item in importResult.created_passwords || []" :key="item.username">
+            {{
+              t("system.user.importTempPassword", {
+                username: item.username,
+                password: item.password,
+              })
+            }}
+          </li>
         </ul>
       </ElAlert>
 

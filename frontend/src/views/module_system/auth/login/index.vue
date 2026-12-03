@@ -208,6 +208,10 @@ async function consumeOAuthTicket(): Promise<boolean> {
   userStore.setToken(data.access_token, refreshToken);
   await userStore.getUserInfo();
   userStore.setLoginStatus(true);
+  if (userStore.info?.must_change_password) {
+    await router.replace({ path: "/profile", query: { tab: "password" } });
+    return true;
+  }
   const cleanQuery = { ...route.query };
   delete cleanQuery.oauth_ticket;
   await router.replace(resolveRedirectTarget(cleanQuery));
@@ -248,6 +252,10 @@ const handleSubmit = async () => {
     if (!valid) return;
 
     await userStore.login(loginForm);
+    if (userStore.info?.must_change_password) {
+      await router.replace({ path: "/profile", query: { tab: "password" } });
+      return;
+    }
     await router.replace(resolveRedirectTarget(route.query));
 
     if (settingStore.showGuide) {

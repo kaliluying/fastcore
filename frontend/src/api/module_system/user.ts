@@ -127,6 +127,7 @@ export interface UserImportResult {
   success_count: number;
   failed_count: number;
   errors: Array<{ row: number; message: string }>;
+  created_passwords?: Array<{ username: string; password: string }>;
   message: string;
 }
 
@@ -167,6 +168,7 @@ export interface UserInfo extends BaseType {
   qq_login?: string;
   status?: number;
   description?: string;
+  must_change_password?: boolean;
 }
 
 export interface roleSelectorType {
