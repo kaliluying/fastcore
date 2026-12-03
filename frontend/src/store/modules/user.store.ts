@@ -5,9 +5,11 @@ import { LanguageEnum } from "@/enums/appEnum";
 import { router } from "@/router/instance";
 import { useWorktabStore } from "./worktab.store";
 import { useMenuStore } from "./menu.store";
+import { useAppStore } from "./app.store";
 import { AppRouteRecord } from "@/types/router";
 import { Auth } from "@/utils/auth";
 import { setPageTitle } from "@/utils/navigation";
+import { setAppLanguage } from "@/locales";
 import { StorageConfig } from "@/utils/storage";
 import AuthAPI from "@/api/module_system/auth";
 import UserAPI from "@/api/module_system/user";
@@ -88,8 +90,10 @@ export const useUserStore = defineStore(
      * @param lang 语言枚举值。
      */
     const setLanguage = (lang: LanguageEnum) => {
+      const normalized = setAppLanguage(lang);
+      language.value = normalized;
+      useAppStore().changeLanguage(normalized);
       setPageTitle(router.currentRoute.value);
-      language.value = lang;
     };
 
     /**

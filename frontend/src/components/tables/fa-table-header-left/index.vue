@@ -25,7 +25,7 @@
             @click="$emit('add')"
             plain
           >
-            新增
+            {{ t("tableExtra.toolbarAdd") }}
           </ElButton>
           <ElButton
             v-if="permImport"
@@ -37,7 +37,7 @@
             @click="$emit('import')"
             plain
           >
-            导入
+            {{ t("tableExtra.toolbarImport") }}
           </ElButton>
           <ElButton
             v-if="permExport"
@@ -49,7 +49,7 @@
             @click="$emit('export')"
             plain
           >
-            导出
+            {{ t("tableExtra.toolbarExport") }}
           </ElButton>
           <ElButton
             v-if="permDelete"
@@ -61,7 +61,7 @@
             @click="$emit('delete')"
             plain
           >
-            批量删除
+            {{ t("tableExtra.toolbarBatchDelete") }}
           </ElButton>
           <ElDropdown v-if="permPatch" v-hasPerm="permPatch" trigger="click">
             <ElButton
@@ -72,13 +72,15 @@
               <template #icon>
                 <ArrowDown />
               </template>
-              更多
+              {{ t("tableExtra.toolbarMore") }}
             </ElButton>
             <template #dropdown>
               <ElDropdownMenu>
-                <ElDropdownItem icon="Check" @click="$emit('more', 0)">批量启用</ElDropdownItem>
+                <ElDropdownItem icon="Check" @click="$emit('more', 0)">
+                  {{ t("tableExtra.toolbarBatchEnable") }}
+                </ElDropdownItem>
                 <ElDropdownItem icon="CircleClose" @click="$emit('more', 1)">
-                  批量停用
+                  {{ t("tableExtra.toolbarBatchDisable") }}
                 </ElDropdownItem>
               </ElDropdownMenu>
             </template>
@@ -92,6 +94,7 @@
 <script setup lang="ts">
 import { ArrowDown, Delete, Download, Plus, Upload } from "@element-plus/icons-vue";
 import { computed } from "vue";
+import { t } from "@/locales";
 import type { FaTableHeaderLeftConfigButton } from "@/components/modal/types";
 
 defineOptions({ name: "FaTableHeaderLeft" });

@@ -5,7 +5,7 @@
       <span class="inline-flex outline-none leading-none">
         <FaIconButton
           :icon="resolveIconForFaSvgIcon('size')"
-          label="选择控件尺寸"
+          :label="t('sizeSelect.tooltip')"
           class="size-select-btn text-[19px]"
         />
       </span>

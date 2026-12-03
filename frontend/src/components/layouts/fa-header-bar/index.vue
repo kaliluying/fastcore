@@ -42,7 +42,7 @@
           <FaIconButton
             v-if="isLeftMenu && shouldShowMenuButton"
             icon="ri:menu-2-fill"
-            :label="menuOpen ? '收起导航' : '展开导航'"
+            :label="menuOpen ? t('header.collapseNav') : t('header.expandNav')"
             :aria-expanded="menuOpen"
             class="ml-3 max-sm:ml-[7px]"
             @click="visibleMenu"
@@ -52,7 +52,7 @@
           <FaIconButton
             v-if="shouldShowRefreshButton"
             icon="ri:refresh-line"
-            label="刷新当前页面"
+            :label="t('header.refreshPage')"
             class="ml-3! refresh-btn max-sm:hidden!"
             :style="{ marginLeft: !isLeftMenu ? '10px' : '0' }"
             @click="reload"
@@ -96,7 +96,7 @@
           <FaIconButton
             v-if="shouldShowFullscreen"
             :icon="isFullscreen ? 'ri:fullscreen-exit-line' : 'ri:fullscreen-fill'"
-            :label="isFullscreen ? '退出全屏' : '进入全屏'"
+            :label="isFullscreen ? t('header.exitFullscreen') : t('header.enterFullscreen')"
             :class="[!isFullscreen ? 'full-screen-btn' : 'exit-full-screen-btn', 'ml-3']"
             class="max-md:hidden!"
             @click="toggleFullScreen"
@@ -116,7 +116,11 @@
             popper-class="langDropDownStyle"
             v-if="shouldShowLanguage"
           >
-            <FaIconButton icon="ri:translate-2" label="切换语言" class="language-btn text-[19px]" />
+            <FaIconButton
+              icon="ri:translate-2"
+              :label="t('header.switchLanguage')"
+              class="language-btn text-[19px]"
+            />
             <template #dropdown>
               <ElDropdownMenu>
                 <div v-for="item in languageOptions" :key="item.value" class="lang-btn-item">
@@ -137,7 +141,7 @@
             v-if="shouldShowThemeToggle"
             @click="themeAnimation"
             :icon="isDark ? 'ri:sun-fill' : 'ri:moon-line'"
-            :label="isDark ? '切换浅色主题' : '切换深色主题'"
+            :label="isDark ? t('header.switchLightTheme') : t('header.switchDarkTheme')"
           />
 
           <!-- 用户头像、菜单 -->
@@ -158,7 +162,7 @@ import { useFullscreen, useWindowSize } from "@vueuse/core";
 import { LanguageEnum, MenuTypeEnum } from "@/enums/appEnum";
 import { useSettingsStore, useMenuStore, useUserStore } from "@stores";
 import AppConfig from "@/config";
-import { languageOptions } from "@/locales";
+import { languageOptions, t } from "@/locales";
 import { mittBus, themeAnimation } from "@utils";
 import { useCommon } from "@/hooks/core/useCommon";
 import { useHeaderBar } from "@/hooks/core/useHeaderBar";
@@ -249,7 +253,8 @@ const reload = (time: number = 0): void => {
  * 初始化语言设置
  */
 const initLanguage = (): void => {
-  locale.value = language.value;
+  userStore.setLanguage(language.value || LanguageEnum.ZH);
+  locale.value = userStore.language;
 };
 
 /**
@@ -257,10 +262,9 @@ const initLanguage = (): void => {
  * @param {LanguageEnum} lang - 目标语言类型
  */
 const changeLanguage = (lang: LanguageEnum): void => {
-  if (locale.value === lang) return;
+  if (locale.value === lang && userStore.language === lang) return;
   locale.value = lang;
   userStore.setLanguage(lang);
-  reload(50);
 };
 
 /**

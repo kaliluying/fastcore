@@ -1,94 +1,117 @@
 <template>
   <ElCard shadow="never" class="quality-panel">
     <ElTabs v-model="tab">
-      <ElTabPane label="批量检索评测" name="evaluation">
+      <ElTabPane :label="t('ai.qualityPanel.evalTab')" name="evaluation">
         <p>
-          用固定问题和预期文档检查检索效果。不会调用对话模型；向量检索可能使用当前配置的 Embedding
-          服务。
+          {{ t("ai.qualityPanel.evalDesc") }}
         </p>
         <ElForm :label-position="isNarrow ? 'top' : 'right'" label-width="90px">
-          <ElFormItem label="评测名称"
-            ><ElInput v-model="name" maxlength="100" placeholder="例如：产品手册回归"
+          <ElFormItem :label="t('ai.qualityPanel.evalNameLabel')"
+            ><ElInput
+              v-model="name"
+              maxlength="100"
+              :placeholder="t('ai.qualityPanel.evalNamePlaceholder')"
           /></ElFormItem>
-          <ElFormItem label="知识库"
-            ><ElSelect v-model="baseIds" multiple aria-label="评测知识库"
+          <ElFormItem :label="t('ai.qualityPanel.kbLabel')"
+            ><ElSelect v-model="baseIds" multiple :aria-label="t('ai.qualityPanel.kbAria')"
               ><ElOption
                 v-for="base in bases"
                 :key="base.id"
                 :label="base.name"
                 :value="base.id!" /></ElSelect
           ></ElFormItem>
-          <ElFormItem label="片段数量"
+          <ElFormItem :label="t('ai.qualityPanel.topKLabel')"
             ><ElInputNumber v-model="topK" :min="1" :max="20"
           /></ElFormItem>
-          <ElFormItem label="问题集">
+          <ElFormItem :label="t('ai.qualityPanel.datasetLabel')">
             <ElInput
               v-model="datasetText"
               type="textarea"
               :rows="8"
-              aria-label="评测问题集 JSON"
-              placeholder='[{"query":"问题", "expected_document_ids":[文档编号]}]'
+              :aria-label="t('ai.qualityPanel.datasetAria')"
+              :placeholder="t('ai.qualityPanel.datasetPlaceholder')"
             />
           </ElFormItem>
           <p class="quality-hint">
-            JSON 数组，每项填写 query 和 expected_document_ids，最多 20
-            个问题。文档编号可在文档管理中查看。问题集和结果会保存到本人评测历史。
+            {{ t("ai.qualityPanel.datasetHint") }}
           </p>
-          <ElButton type="primary" :loading="running" @click="evaluate">运行评测</ElButton>
+          <ElButton type="primary" :loading="running" @click="evaluate">{{
+            t("ai.qualityPanel.runEvalBtn")
+          }}</ElButton>
         </ElForm>
         <p v-if="runError" role="alert">{{ runError }}</p>
-        <section v-if="result" aria-label="评测结果" class="quality-result">
+        <section
+          v-if="result"
+          :aria-label="t('ai.qualityPanel.resultSectionAria')"
+          class="quality-result"
+        >
           <h3>{{ result.name }}</h3>
           <ElDescriptions :column="isNarrow ? 1 : 3" border>
-            <ElDescriptionsItem label="命中率">{{
+            <ElDescriptionsItem :label="t('ai.qualityPanel.hitRateLabel')">{{
               percent(result.report.hit_rate)
             }}</ElDescriptionsItem>
-            <ElDescriptionsItem label="文档召回率">{{
+            <ElDescriptionsItem :label="t('ai.qualityPanel.recallLabel')">{{
               percent(result.report.recall)
             }}</ElDescriptionsItem>
-            <ElDescriptionsItem label="首个正确片段排名倒数">{{
+            <ElDescriptionsItem :label="t('ai.qualityPanel.mrrLabel')">{{
               result.report.mrr.toFixed(3)
             }}</ElDescriptionsItem>
           </ElDescriptions>
           <p v-if="previous" class="quality-hint">
-            与同问题集、同知识库和片段数量的上次结果相比：命中率
-            {{ delta(result.report.hit_rate, previous.report.hit_rate) }}，召回率
-            {{ delta(result.report.recall, previous.report.recall) }}，排名倒数
-            {{ (result.report.mrr - previous.report.mrr).toFixed(3) }}。
+            {{
+              t("ai.qualityPanel.comparePrevious", {
+                hitDelta: delta(result.report.hit_rate, previous.report.hit_rate),
+                recallDelta: delta(result.report.recall, previous.report.recall),
+                mrrDelta: (result.report.mrr - previous.report.mrr).toFixed(3),
+              })
+            }}
           </p>
           <ElTable :data="result.report.cases">
-            <ElTableColumn prop="query" label="问题" min-width="180" />
-            <ElTableColumn label="预期文档" min-width="100"
+            <ElTableColumn prop="query" :label="t('ai.qualityPanel.colQuery')" min-width="180" />
+            <ElTableColumn :label="t('ai.qualityPanel.colExpectedDocs')" min-width="100"
               ><template #default="{ row }">{{
                 row.expected_document_ids.join(", ")
               }}</template></ElTableColumn
             >
-            <ElTableColumn label="实际文档（片段顺序）" min-width="160"
+            <ElTableColumn :label="t('ai.qualityPanel.colRetrievedDocs')" min-width="160"
               ><template #default="{ row }">{{
-                row.retrieved_document_ids.join(", ") || "未召回"
+                row.retrieved_document_ids.join(", ") || t("ai.qualityPanel.unretrieved")
               }}</template></ElTableColumn
             >
-            <ElTableColumn label="召回率" width="100"
+            <ElTableColumn :label="t('ai.qualityPanel.colRecall')" width="100"
               ><template #default="{ row }">{{ percent(row.recall) }}</template></ElTableColumn
             >
           </ElTable>
         </section>
         <div class="quality-toolbar">
-          <h3>本人评测历史</h3>
-          <ElButton :loading="historyLoading" @click="loadHistory">刷新历史</ElButton>
+          <h3>{{ t("ai.qualityPanel.historyHeading") }}</h3>
+          <ElButton :loading="historyLoading" @click="loadHistory">{{
+            t("ai.qualityPanel.refreshHistory")
+          }}</ElButton>
         </div>
-        <FaAsyncState v-if="historyError" state="error" title="评测历史加载失败"
-          ><template #action><ElButton @click="loadHistory">重试</ElButton></template></FaAsyncState
+        <FaAsyncState
+          v-if="historyError"
+          state="error"
+          :title="t('ai.qualityPanel.historyErrorTitle')"
+          ><template #action
+            ><ElButton @click="loadHistory">{{ t("ai.common.retry") }}</ElButton></template
+          ></FaAsyncState
         >
-        <ElTable v-else :data="history" empty-text="暂无评测，填写问题集开始检查">
-          <ElTableColumn prop="name" label="名称" min-width="150" />
-          <ElTableColumn prop="retrieval_mode" label="检索方式" width="110" />
-          <ElTableColumn prop="created_time" label="时间" min-width="165" />
+        <ElTable v-else :data="history" :empty-text="t('ai.qualityPanel.historyEmpty')">
+          <ElTableColumn prop="name" :label="t('ai.qualityPanel.colName')" min-width="150" />
+          <ElTableColumn prop="retrieval_mode" :label="t('ai.qualityPanel.colMode')" width="110" />
+          <ElTableColumn
+            prop="created_time"
+            :label="t('ai.qualityPanel.colTime')"
+            min-width="165"
+          />
           <!-- @vue-generic {Evaluation} -->
-          <ElTableColumn label="操作" width="150"
+          <ElTableColumn :label="t('ai.common.actions')" width="150"
             ><template #default="{ row }"
-              ><ElButton link @click="result = row">查看结果</ElButton
-              ><ElButton link @click="reuse(row)">复用问题集</ElButton></template
+              ><ElButton link @click="result = row">{{ t("ai.qualityPanel.viewResult") }}</ElButton
+              ><ElButton link @click="reuse(row)">{{
+                t("ai.qualityPanel.reuseDataset")
+              }}</ElButton></template
             ></ElTableColumn
           >
         </ElTable>
@@ -101,35 +124,52 @@
           @current-change="loadHistory"
         />
       </ElTabPane>
-      <ElTabPane v-if="isAdmin" label="回答反馈处理" name="feedback">
+      <ElTabPane v-if="isAdmin" :label="t('ai.qualityPanel.feedbackTab')" name="feedback">
         <div class="quality-toolbar">
           <ElSelect
             v-model="feedbackStatus"
-            aria-label="反馈状态"
+            :aria-label="t('ai.qualityPanel.feedbackStatusAria')"
             @change="
               feedbackPage = 1;
               loadFeedback();
             "
-            ><ElOption label="待处理" value="pending" /><ElOption
-              label="已处理"
+            ><ElOption :label="t('ai.qualityPanel.statusPending')" value="pending" /><ElOption
+              :label="t('ai.qualityPanel.statusResolved')"
               value="resolved" /></ElSelect
-          ><ElButton :loading="feedbackLoading" @click="loadFeedback">刷新反馈</ElButton>
+          ><ElButton :loading="feedbackLoading" @click="loadFeedback">{{
+            t("ai.qualityPanel.refreshFeedback")
+          }}</ElButton>
         </div>
-        <FaAsyncState v-if="feedbackError" state="error" title="回答反馈加载失败"
+        <FaAsyncState
+          v-if="feedbackError"
+          state="error"
+          :title="t('ai.qualityPanel.feedbackErrorTitle')"
           ><template #action
-            ><ElButton @click="loadFeedback">重试</ElButton></template
+            ><ElButton @click="loadFeedback">{{ t("ai.common.retry") }}</ElButton></template
           ></FaAsyncState
         >
-        <ElTable v-else :data="feedback" empty-text="暂无此状态的反馈">
-          <ElTableColumn prop="question" label="问题" min-width="180" show-overflow-tooltip />
-          <ElTableColumn label="评价" width="100"
+        <ElTable v-else :data="feedback" :empty-text="t('ai.qualityPanel.feedbackEmpty')">
+          <ElTableColumn
+            prop="question"
+            :label="t('ai.qualityPanel.colQuestion')"
+            min-width="180"
+            show-overflow-tooltip
+          />
+          <ElTableColumn :label="t('ai.qualityPanel.colRating')" width="100"
             ><template #default="{ row }">{{
-              row.rating === "helpful" ? "有帮助" : "存在问题"
+              row.rating === "helpful"
+                ? t("ai.qualityPanel.ratingHelpful")
+                : t("ai.qualityPanel.ratingIncorrect")
             }}</template></ElTableColumn
           >
-          <ElTableColumn prop="comment" label="反馈内容" min-width="200" show-overflow-tooltip />
+          <ElTableColumn
+            prop="comment"
+            :label="t('ai.qualityPanel.colComment')"
+            min-width="200"
+            show-overflow-tooltip
+          />
           <!-- @vue-generic {AnswerFeedback} -->
-          <ElTableColumn label="操作" width="90"
+          <ElTableColumn :label="t('ai.common.actions')" width="90"
             ><template #default="{ row }"
               ><ElButton
                 link
@@ -137,7 +177,7 @@
                   selectedFeedback = row;
                   resolution = row.resolution;
                 "
-                >查看处理</ElButton
+                >{{ t("ai.qualityPanel.reviewBtn") }}</ElButton
               ></template
             ></ElTableColumn
           >
@@ -154,21 +194,27 @@
     </ElTabs>
     <ElDialog
       :model-value="!!selectedFeedback"
-      title="处理回答反馈"
+      :title="t('ai.qualityPanel.reviewDialogTitle')"
       width="min(92vw, 680px)"
       append-to-body
       :close-on-click-modal="false"
       @update:model-value="selectedFeedback = undefined"
     >
       <template v-if="selectedFeedback">
-        <h4>原问题</h4>
+        <h4>{{ t("ai.qualityPanel.originalQuestion") }}</h4>
         <p class="quality-text">{{ selectedFeedback.question }}</p>
-        <h4>原回答</h4>
+        <h4>{{ t("ai.qualityPanel.originalAnswer") }}</h4>
         <p class="quality-text">{{ selectedFeedback.answer }}</p>
-        <h4>用户反馈</h4>
-        <p>{{ selectedFeedback.rating === "helpful" ? "有帮助" : "存在问题" }}</p>
-        <p class="quality-text">{{ selectedFeedback.comment || "未填写补充说明。" }}</p>
-        <label for="feedback-resolution">处理说明</label
+        <h4>{{ t("ai.qualityPanel.userFeedback") }}</h4>
+        <p>
+          {{
+            selectedFeedback.rating === "helpful"
+              ? t("ai.qualityPanel.ratingHelpful")
+              : t("ai.qualityPanel.ratingIncorrect")
+          }}
+        </p>
+        <p class="quality-text">{{ selectedFeedback.comment || t("ai.qualityPanel.noComment") }}</p>
+        <label for="feedback-resolution">{{ t("ai.qualityPanel.resolutionLabel") }}</label
         ><ElInput
           id="feedback-resolution"
           v-model="resolution"
@@ -177,15 +223,17 @@
           maxlength="2000"
         />
         <p class="quality-hint">
-          保存处理说明不会自动修改知识库或记忆。请先核对资料，再到文档管理修正内容。
+          {{ t("ai.qualityPanel.resolutionHint") }}
         </p>
         <p v-if="reviewError" role="alert">{{ reviewError }}</p>
       </template>
       <template #footer
-        ><ElButton :disabled="reviewing" @click="selectedFeedback = undefined">关闭</ElButton
-        ><ElButton type="primary" :loading="reviewing" @click="review"
-          >标记已处理</ElButton
-        ></template
+        ><ElButton :disabled="reviewing" @click="selectedFeedback = undefined">{{
+          t("ai.common.close")
+        }}</ElButton
+        ><ElButton type="primary" :loading="reviewing" @click="review">{{
+          t("ai.qualityPanel.markResolvedBtn")
+        }}</ElButton></template
       >
     </ElDialog>
   </ElCard>
@@ -202,6 +250,7 @@ import QualityAPI, {
   type EvaluationCase,
 } from "@/api/module_ai/quality";
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
+import { t } from "@/locales";
 
 defineProps<{ bases: KnowledgeBase[] }>();
 const isNarrow = useMediaQuery("(max-width: 640px)");
@@ -240,7 +289,9 @@ const reviewError = ref("");
 
 const percent = (value: number) => `${(value * 100).toFixed(1)}%`;
 const delta = (value: number, before: number) =>
-  `${value >= before ? "+" : ""}${((value - before) * 100).toFixed(1)} 个百分点`;
+  t("ai.qualityPanel.percentagePoints", {
+    delta: `${value >= before ? "+" : ""}${((value - before) * 100).toFixed(1)}`,
+  });
 
 async function evaluate() {
   if (running.value) return;
@@ -264,12 +315,11 @@ async function evaluate() {
     )
       throw new Error();
   } catch {
-    runError.value =
-      "问题集格式不正确，请填写包含 query 和正整数文档编号数组 expected_document_ids 的 JSON 数组（1–20 项）。";
+    runError.value = t("ai.qualityPanel.invalidDatasetError");
     return;
   }
   if (!name.value.trim() || !baseIds.value.length) {
-    runError.value = "请填写评测名称并选择知识库。";
+    runError.value = t("ai.qualityPanel.missingNameOrKbError");
     return;
   }
   running.value = true;
@@ -284,7 +334,7 @@ async function evaluate() {
     historyPage.value = 1;
     await loadHistory();
   } catch {
-    runError.value = "评测失败，问题集已保留；请检查文档权限和检索服务后重试。";
+    runError.value = t("ai.qualityPanel.evalFailedError");
   } finally {
     running.value = false;
   }
@@ -345,7 +395,7 @@ async function review() {
   if (!selectedFeedback.value || reviewing.value) return;
   reviewError.value = "";
   if (!resolution.value.trim()) {
-    reviewError.value = "请填写处理说明。";
+    reviewError.value = t("ai.qualityPanel.missingResolutionError");
     return;
   }
   reviewing.value = true;
@@ -360,8 +410,8 @@ async function review() {
   } catch (error: any) {
     reviewError.value =
       error?.response?.status === 409
-        ? "反馈已更新，处理说明已保留；请关闭并刷新列表，核对后再处理。"
-        : "保存失败，处理说明已保留，请重试。";
+        ? t("ai.qualityPanel.conflictError")
+        : t("ai.qualityPanel.saveFeedbackError");
   } finally {
     reviewing.value = false;
   }

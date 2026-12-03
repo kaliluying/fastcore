@@ -8,15 +8,17 @@
   >
     <template #status="scope">
       <ElTag :type="scope.row[scope.prop] === '0' ? 'success' : 'danger'">
-        {{ scope.row[scope.prop] === "0" ? "启用" : "停用" }}
+        {{ scope.row[scope.prop] === "0" ? t("userSelect.enabled") : t("userSelect.disabled") }}
       </ElTag>
     </template>
   </FaTableSelect>
 </template>
 
 <script setup lang="ts">
+import { computed, ref, watch } from "vue";
 import type { ISelectConfig } from "@/components/others/fa-table-select/index.vue";
 import UserAPI, { UserPageQuery } from "@/api/module_system/user";
+import { t } from "@/locales";
 
 defineOptions({ name: "FaUserTableSelect" });
 
@@ -33,30 +35,30 @@ interface Emits {
 
 const emit = defineEmits<Emits>();
 
-const selectConfig: ISelectConfig = {
+const selectConfig = computed<ISelectConfig>(() => ({
   pk: "id",
   /** 与 FaSearchBar 栅格内 ElInput 一致，占满表单项内容区 */
   width: "100%",
-  placeholder: "请选择用户",
+  placeholder: t("userSelect.placeholder"),
   popover: {
     width: 720, // 弹出层宽度，提升可用性（约 720px）
   },
   formItems: [
     {
       type: "select",
-      label: "状态",
+      label: t("userSelect.statusLabel"),
       prop: "status",
       initialValue: "0",
       attrs: {
-        placeholder: "全部",
+        placeholder: t("userSelect.allPlaceholder"),
         clearable: true,
         style: {
           width: "140px",
         },
       },
       options: [
-        { label: "启用", value: "0" },
-        { label: "停用", value: "1" },
+        { label: t("userSelect.enabled"), value: "0" },
+        { label: t("userSelect.disabled"), value: "1" },
       ],
     },
   ],
@@ -84,18 +86,18 @@ const selectConfig: ISelectConfig = {
   },
   tableColumns: [
     { type: "selection", width: 50, align: "center" },
-    { label: "编号", align: "center", prop: "id", width: 100 },
-    { label: "账号", align: "center", prop: "username" },
-    { label: "用户名", align: "center", prop: "name", width: 120 },
+    { label: t("userSelect.idColumn"), align: "center", prop: "id", width: 100 },
+    { label: t("userSelect.usernameColumn"), align: "center", prop: "username" },
+    { label: t("userSelect.nicknameColumn"), align: "center", prop: "name", width: 120 },
     {
-      label: "状态",
+      label: t("userSelect.statusColumn"),
       align: "center",
       prop: "status",
       templet: "custom",
       slotName: "status",
     },
   ],
-};
+}));
 
 interface IUser {
   id: number;

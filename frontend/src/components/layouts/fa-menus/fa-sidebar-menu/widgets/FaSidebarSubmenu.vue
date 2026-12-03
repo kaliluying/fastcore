@@ -5,7 +5,7 @@
   >
     <!-- 一级分组标题 -->
     <li v-if="level === 0 && group.name" class="fa-menu-group-title">
-      {{ group.name }}
+      {{ formatMenuTitle(group.name) }}
     </li>
 
     <template v-for="(item, index) in group.items" :key="getUniqueKey(item, index)">

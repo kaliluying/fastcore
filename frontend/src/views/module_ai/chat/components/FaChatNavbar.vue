@@ -1,7 +1,12 @@
 <template>
   <div class="chat-navbar">
     <div class="navbar-left">
-      <button type="button" class="collapse-btn" aria-label="切换会话列表" @click="toggleSidebar">
+      <button
+        type="button"
+        class="collapse-btn"
+        :aria-label="t('ai.chatNavbar.toggleSidebarAria')"
+        @click="toggleSidebar"
+      >
         <FaSvgIcon
           v-if="!props.isSidebarCollapsed"
           :icon="resolveIconForFaSvgIcon('layout_leftbar_close_line')"
@@ -13,7 +18,7 @@
           class="size-6"
         />
       </button>
-      <h1 class="workspace-title">AI 对话</h1>
+      <h1 class="workspace-title">{{ t("ai.chatNavbar.title") }}</h1>
     </div>
     <div class="navbar-right">
       <ElSelect
@@ -24,9 +29,9 @@
         clearable
         filterable
         class="knowledge-select"
-        aria-label="用于回答的知识库"
-        placeholder="选择知识库（可选）"
-        no-data-text="暂无可用知识库。你仍可直接提问或添加附件。"
+        :aria-label="t('ai.chatNavbar.knowledgeSelectAria')"
+        :placeholder="t('ai.chatNavbar.knowledgePlaceholder')"
+        :no-data-text="t('ai.chatNavbar.noKnowledgeText')"
         @update:model-value="handleKnowledgeChange"
       >
         <ElOption
@@ -36,9 +41,11 @@
           :value="item.id || 0"
         />
       </ElSelect>
-      <ElButton v-if="hasMessages" text :icon="Delete" @click="handleClearChat">清空对话</ElButton>
-      <ElButton text @click="emit('show-evidence')">回答依据</ElButton>
-      <ElButton text @click="emit('show-usage')">今日用量</ElButton>
+      <ElButton v-if="hasMessages" text :icon="Delete" @click="handleClearChat">{{
+        t("ai.chatNavbar.clearChat")
+      }}</ElButton>
+      <ElButton text @click="emit('show-evidence')">{{ t("ai.chatNavbar.evidence") }}</ElButton>
+      <ElButton text @click="emit('show-usage')">{{ t("ai.chatNavbar.todayUsage") }}</ElButton>
       <slot />
     </div>
   </div>
@@ -49,6 +56,7 @@ import { resolveIconForFaSvgIcon } from "@utils";
 import { computed } from "vue";
 import { Delete } from "@element-plus/icons-vue";
 import type { KnowledgeBase } from "@/api/module_ai/knowledge";
+import { t } from "@/locales";
 
 interface Props {
   messageCount: number;

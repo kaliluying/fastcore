@@ -11,16 +11,24 @@
     <div class="message-content">
       <div class="message-header">
         <strong class="sender-name">
-          {{ message.type === "user" ? userName : "FA助手" }}
+          {{ message.type === "user" ? userName : t("ai.messageItem.assistantName") }}
         </strong>
         <FaCopyButton
           v-if="parsedContent.answer.trim()"
           :text="parsedContent.answer"
           class="copy-button"
-          :aria-label="message.type === 'assistant' ? '复制回答' : '复制消息'"
+          :aria-label="
+            message.type === 'assistant'
+              ? t('ai.messageItem.copyAnswer')
+              : t('ai.messageItem.copyMessage')
+          "
         >
           <ElIcon><CopyDocument /></ElIcon>
-          <span>{{ message.type === "assistant" ? "复制回答" : "复制消息" }}</span>
+          <span>{{
+            message.type === "assistant"
+              ? t("ai.messageItem.copyAnswer")
+              : t("ai.messageItem.copyMessage")
+          }}</span>
         </FaCopyButton>
       </div>
       <div class="message-body">
@@ -39,7 +47,11 @@
             class="thinking-toggle"
             @click="handleToggleThinking"
           >
-            {{ message.thinkingCollapsed ? "展开思考过程" : "收起思考过程" }}
+            {{
+              message.thinkingCollapsed
+                ? t("ai.messageItem.expandThinking")
+                : t("ai.messageItem.collapseThinking")
+            }}
           </ElButton>
           <div v-show="!message.thinkingCollapsed" class="thinking-content">
             <FaMarkdownRenderer :content="parsedContent.thinking" />
@@ -70,7 +82,7 @@
       </p>
       <p v-if="message.retriedMessageId" class="message-note message-note--success" role="status">
         <ElIcon class="note-icon"><CircleCheck /></ElIcon>
-        <span>已重试成功。原失败原因：{{ message.error }}</span>
+        <span>{{ t("ai.messageItem.retriedSuccess", { error: message.error || "" }) }}</span>
       </p>
       <p v-else-if="message.error" class="message-note message-note--error" role="alert">
         <ElIcon class="note-icon"><CircleClose /></ElIcon>
@@ -78,7 +90,7 @@
       </p>
       <p v-if="message.stopped" class="message-note message-note--info">
         <ElIcon class="note-icon"><InfoFilled /></ElIcon>
-        <span>已停止生成；当前回答可能未保存</span>
+        <span>{{ t("ai.messageItem.stoppedNote") }}</span>
       </p>
       <div v-if="message.type === 'assistant'" class="message-actions">
         <FaAnswerFeedback
@@ -99,7 +111,7 @@
           link
           type="primary"
           @click="emit('show-retry', message.retriedMessageId)"
-          >已重试，查看新回答</ElButton
+          >{{ t("ai.messageItem.viewRetriedAnswer") }}</ElButton
         >
         <ElButton
           v-else-if="
@@ -109,7 +121,11 @@
           type="primary"
           :disabled="retrySeconds > 0"
           @click="emit('retry')"
-          >{{ retrySeconds > 0 ? `${retrySeconds} 秒后重试` : "重试这条问题" }}</ElButton
+          >{{
+            retrySeconds > 0
+              ? t("ai.messageItem.retryAfterSeconds", { seconds: retrySeconds })
+              : t("ai.messageItem.retryQuestion")
+          }}</ElButton
         >
         <ElButton
           v-if="message.citations?.length"
@@ -117,7 +133,7 @@
           @click="emit('show-citations')"
         >
           <ElIcon class="citations-icon"><Document /></ElIcon>
-          <span>查看 {{ message.citations.length }} 条依据</span>
+          <span>{{ t("ai.messageItem.viewCitations", { count: message.citations.length }) }}</span>
         </ElButton>
       </div>
     </div>
@@ -144,6 +160,7 @@ import type { ChatMessage } from "../types";
 import { useSmoothStream } from "../composables/useSmoothStream";
 import FaAnswerFeedback from "./FaAnswerFeedback.vue";
 import FaCopyButton from "@/components/others/fa-copy-button/index.vue";
+import { t } from "@/locales";
 
 interface Props {
   message: ChatMessage;
@@ -180,7 +197,7 @@ watch(retrySeconds, (seconds) => {
 
 const userStore = useUserStoreHook();
 
-const userName = computed(() => userStore.basicInfo.name || "用户");
+const userName = computed(() => userStore.basicInfo.name || t("ai.messageItem.defaultUser"));
 
 function parseThinkingContent(content: string) {
   const thinkingParts: string[] = [];

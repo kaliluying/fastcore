@@ -18,19 +18,22 @@
       <div class="core-overlay-dialog__header">
         <span :id="titleId" :class="titleClass">{{ title }}</span>
         <div class="core-overlay-dialog__actions">
-          <ElTooltip :content="fullscreen ? '还原' : '全屏'" placement="top">
+          <ElTooltip
+            :content="fullscreen ? t('modal.restore') : t('modal.fullscreen')"
+            placement="top"
+          >
             <FaIconButton
               class="core-overlay-icon-btn"
               :icon="fullscreen ? 'ri:fullscreen-exit-line' : 'ri:fullscreen-fill'"
-              :label="fullscreen ? '还原对话框' : '全屏对话框'"
+              :label="fullscreen ? t('modal.restoreDialog') : t('modal.fullscreenDialog')"
               @click="fullscreen = !fullscreen"
             />
           </ElTooltip>
-          <ElTooltip content="关闭" placement="top">
+          <ElTooltip :content="t('modal.close')" placement="top">
             <FaIconButton
               class="core-overlay-icon-btn"
               icon="ri:close-line"
-              label="关闭对话框"
+              :label="t('modal.closeDialog')"
               @click="close"
             />
           </ElTooltip>
@@ -50,10 +53,10 @@
           :disabled="confirmLoading"
           @click="handleCancel"
         >
-          {{ cancelText }}
+          {{ resolvedCancelText }}
         </ElButton>
         <ElButton type="primary" :loading="confirmLoading" @click="emit('confirm')">
-          {{ confirmText }}
+          {{ resolvedConfirmText }}
         </ElButton>
       </div>
     </template>
@@ -65,6 +68,7 @@ import type { DialogProps } from "element-plus";
 import { computed, ref, useAttrs, watch } from "vue";
 import FaIconButton from "@/components/widget/fa-icon-button/index.vue";
 import { useFormCloseGuard } from "@/hooks/core/useCrudForm";
+import { t } from "@/locales";
 
 defineOptions({ name: "FaDialog", inheritAttrs: false });
 
@@ -91,9 +95,10 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   draggable: true,
-  confirmText: "确定",
-  cancelText: "取消",
 });
+
+const resolvedConfirmText = computed(() => props.confirmText || t("modal.confirm"));
+const resolvedCancelText = computed(() => props.cancelText || t("modal.cancel"));
 
 interface Emits {
   "update:modelValue": [v: boolean];

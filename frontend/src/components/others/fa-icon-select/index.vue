@@ -5,7 +5,12 @@
       <template #reference>
         <div @click="popoverVisible = !popoverVisible">
           <slot>
-            <ElInput v-model="selectedIcon" readonly placeholder="点击选择图标" class="reference">
+            <ElInput
+              v-model="selectedIcon"
+              readonly
+              :placeholder="t('iconSelect.placeholder')"
+              class="reference"
+            >
               <template #prepend>
                 <!-- EP（含 el-icon- 前缀或与 icons-vue 同名的裸值） / Iconify / 自定义 SVG 文件名 -->
                 <ElIcon v-if="elementIconComp">
@@ -39,9 +44,14 @@
 
       <!-- 图标选择弹窗 -->
       <div ref="popoverContentRef">
-        <ElInput v-model="filterText" placeholder="搜索图标" clearable @input="filterIcons" />
+        <ElInput
+          v-model="filterText"
+          :placeholder="t('iconSelect.searchPlaceholder')"
+          clearable
+          @input="filterIcons"
+        />
         <ElTabs v-model="activeTab" @tab-click="handleTabClick">
-          <ElTabPane label="SVG 图标" name="svg">
+          <ElTabPane :label="t('iconSelect.svgTab')" name="svg">
             <ElScrollbar height="300px">
               <ul class="icon-grid">
                 <li
@@ -57,7 +67,7 @@
               </ul>
             </ElScrollbar>
           </ElTabPane>
-          <ElTabPane label="Element 图标" name="element">
+          <ElTabPane :label="t('iconSelect.elementTab')" name="element">
             <ElScrollbar height="300px">
               <ul class="icon-grid">
                 <li
@@ -82,6 +92,7 @@
 <script setup lang="ts">
 defineOptions({ name: "FaIconSelect" });
 import * as ElementPlusIconsVue from "@element-plus/icons-vue";
+import { t } from "@/locales";
 import {
   listLocalIconBasenames,
   isIconifyStoredIcon,

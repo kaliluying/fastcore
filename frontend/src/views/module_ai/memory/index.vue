@@ -2,8 +2,8 @@
 <template>
   <div class="fa-full-height session-page">
     <FaAiPageHeader
-      title="会话记录"
-      description="查看历史问答、整理会话标题，或删除不再需要的记录。"
+      :title="t('ai.sessionRecord.title')"
+      :description="t('ai.sessionRecord.description')"
     />
 
     <FaSearchBar
@@ -54,8 +54,8 @@
         :data="data"
         :columns="columns"
         :pagination="pagination"
-        :error="error ? { message: '会话记录暂时无法加载，请重试；筛选条件已保留。' } : null"
-        empty-text="没有匹配的会话记录，可调整筛选或开始新的对话"
+        :error="error ? { message: t('ai.sessionRecord.loadError') } : null"
+        :empty-text="t('ai.sessionRecord.emptyText')"
         @retry="refreshData"
         @selection-change="onTableSelectionChange"
         @pagination:size-change="handleSizeChange"
@@ -74,10 +74,14 @@
             v-else
             type="button"
             class="editable-cell"
-            :aria-label="`重命名会话：${row.title || '未命名会话'}`"
+            :aria-label="
+              t('ai.sessionRecord.renameAria', {
+                title: row.title || t('ai.sessionRecord.unnamedSession'),
+              })
+            "
             @click="handleEditTitle(row)"
           >
-            {{ row.title || "未命名会话" }}
+            {{ row.title || t("ai.sessionRecord.unnamedSession") }}
             <ElIcon class="edit-icon"><Edit /></ElIcon>
           </button>
         </template>
@@ -86,7 +90,7 @@
 
     <FaDialog
       v-model="dialogVisible.visible"
-      :title="dialogVisible.title"
+      :title="dialogTitle"
       width="min(92vw, 920px)"
       dialog-class="session-detail-dialog"
       modal-class="session-detail-dialog"
@@ -105,11 +109,13 @@
           >
             <template #metadata="{ row }">
               <pre v-if="row?.metadata">{{ JSON.stringify(row?.metadata, null, 2) }}</pre>
-              <span v-else>无</span>
+              <span v-else>{{ t("ai.common.none") }}</span>
             </template>
           </FaDescriptions>
 
-          <ElDivider content-position="left">消息记录</ElDivider>
+          <ElDivider content-position="left">{{
+            t("ai.sessionRecord.messageTimelineDivider")
+          }}</ElDivider>
           <ElTimeline v-if="detailFormData.messages && detailFormData.messages.length > 0">
             <ElTimelineItem
               v-for="(msg, index) in detailFormData.messages"
@@ -120,7 +126,11 @@
               <div class="message-item">
                 <div class="message-header">
                   <ElTag size="small" :type="msg.role === 'user' ? 'primary' : 'success'">
-                    {{ msg.role === "user" ? "用户" : "助手" }}
+                    {{
+                      msg.role === "user"
+                        ? t("ai.sessionRecord.roleUser")
+                        : t("ai.sessionRecord.roleAssistant")
+                    }}
                   </ElTag>
                   <span v-if="msg.created_at" class="message-time">
                     {{ formatMsgTime(msg.created_at) }}
@@ -130,7 +140,7 @@
               </div>
             </ElTimelineItem>
           </ElTimeline>
-          <ElEmpty v-else description="暂无消息记录" :image-size="60" />
+          <ElEmpty v-else :description="t('ai.sessionRecord.emptyMessages')" :image-size="60" />
         </ElScrollbar>
       </template>
       <template v-else>
@@ -160,7 +170,7 @@ defineOptions({
   inheritAttrs: false,
 });
 
-import { ref, reactive, computed, nextTick } from "vue";
+import { ref, computed, nextTick } from "vue";
 import { useMediaQuery } from "@vueuse/core";
 import FaAiPageHeader from "@/views/module_ai/components/FaAiPageHeader.vue";
 import { Edit } from "@element-plus/icons-vue";
@@ -174,9 +184,11 @@ import type { SearchFormItem } from "@/components/forms/fa-search-bar/index.vue"
 import type FaSearchBar from "@/components/forms/fa-search-bar/index.vue";
 import type { FormItem } from "@/components/forms/fa-form/index.vue";
 import type FaForm from "@/components/forms/fa-form/index.vue";
+import type { DescriptionsItem } from "@/components/others/fa-descriptions/index.vue";
 import type { ColumnOption } from "@/types/component";
 import { useAuth } from "@/hooks/core/useAuth";
 import { formatToDateTime, renderTableOperationCell, type TableOperationAction } from "@utils";
+import { t } from "@/locales";
 
 type MemorySearchForm = {
   title?: string;
@@ -208,10 +220,10 @@ const { hasAuth } = useAuth();
 
 const memorySearchItems = computed<SearchFormItem[]>(() => [
   {
-    label: "标题",
+    label: t("ai.sessionRecord.titleLabel"),
     key: "title",
     type: "input",
-    placeholder: "请输入标题",
+    placeholder: t("ai.sessionRecord.titlePlaceholder"),
     clearable: true,
     span: 6,
   },
@@ -223,11 +235,11 @@ const memoryFormRenderKey = ref(0);
 
 const memoryDialogFormItems = computed<FormItem[]>(() => [
   {
-    label: "标题",
+    label: t("ai.sessionRecord.titleLabel"),
     key: "title",
     type: "input",
     span: 24,
-    props: { placeholder: "请输入标题", maxlength: 100 },
+    props: { placeholder: t("ai.sessionRecord.titlePlaceholder"), maxlength: 100 },
   },
 ]);
 const titleInputRef = ref();
@@ -290,29 +302,29 @@ const {
     },
     columnsFactory: (): ColumnOption<ChatSession>[] => [
       { type: "selection", width: 48, fixed: "left" },
-      { type: "globalIndex", width: 56, label: "序号" },
+      { type: "globalIndex", width: 56, label: t("ai.sessionRecord.colIndex") },
       {
         prop: "session_id",
-        label: "会话ID",
+        label: t("ai.sessionRecord.colSessionId"),
         minWidth: 180,
         showOverflowTooltip: true,
       },
       {
         prop: "title",
-        label: "标题",
+        label: t("ai.sessionRecord.titleLabel"),
         minWidth: 200,
         useSlot: true,
         slotName: "memory-title",
       },
       {
         prop: "user_id",
-        label: "用户ID",
+        label: t("ai.sessionRecord.colUserId"),
         minWidth: 120,
         visible: false,
       },
       {
         prop: "team_id",
-        label: "团队ID",
+        label: t("ai.sessionRecord.colTeamId"),
         minWidth: 120,
         visible: false,
       },
@@ -325,32 +337,32 @@ const {
       },
       {
         prop: "summary",
-        label: "会话摘要",
+        label: t("ai.sessionRecord.colSummary"),
         minWidth: 200,
         showOverflowTooltip: true,
         visible: false,
       },
       {
         prop: "message_count",
-        label: "消息数量",
+        label: t("ai.sessionRecord.colMessageCount"),
         width: 100,
         align: "center",
       },
       {
         prop: "created_time",
-        label: "创建时间",
+        label: t("ai.sessionRecord.colCreatedTime"),
         width: 168,
         showOverflowTooltip: true,
       },
       {
         prop: "updated_time",
-        label: "更新时间",
+        label: t("ai.sessionRecord.colUpdatedTime"),
         width: 168,
         showOverflowTooltip: true,
       },
       {
         prop: "operation",
-        label: "操作",
+        label: t("ai.common.actions"),
         width: 160,
         fixed: "right",
         align: "right",
@@ -366,26 +378,30 @@ const formData = ref({
 });
 
 const { dialogVisible, closeDialog } = useCrudDialog();
+const dialogTitle = computed(() =>
+  dialogVisible.type === "detail"
+    ? t("ai.sessionRecord.dialogDetailTitle")
+    : t("ai.sessionRecord.dialogCreateTitle")
+);
 
 const detailFormData = ref<Partial<ChatSessionDetail>>({});
 
-const memoryDetailItems: import("@/components/others/fa-descriptions/index.vue").DescriptionsItem[] =
-  [
-    { label: "会话ID", prop: "session_id" },
-    { label: "标题", prop: "title" },
-    { label: "用户ID", prop: "user_id", span: 1 },
-    { label: "团队ID", prop: "team_id", span: 1 },
-    { label: "Agent ID", prop: "agent_id", span: 1 },
-    { label: "创建时间", prop: "created_time", span: 1 },
-    { label: "更新时间", prop: "updated_time", span: 1 },
-    { label: "消息数量", prop: "message_count", span: 1 },
-    { label: "会话摘要", prop: "summary" },
-    { label: "元数据", prop: "metadata", slot: "metadata" },
-  ];
+const memoryDetailItems = computed<DescriptionsItem[]>(() => [
+  { label: t("ai.sessionRecord.colSessionId"), prop: "session_id" },
+  { label: t("ai.sessionRecord.titleLabel"), prop: "title" },
+  { label: t("ai.sessionRecord.colUserId"), prop: "user_id", span: 1 },
+  { label: t("ai.sessionRecord.colTeamId"), prop: "team_id", span: 1 },
+  { label: "Agent ID", prop: "agent_id", span: 1 },
+  { label: t("ai.sessionRecord.colCreatedTime"), prop: "created_time", span: 1 },
+  { label: t("ai.sessionRecord.colUpdatedTime"), prop: "updated_time", span: 1 },
+  { label: t("ai.sessionRecord.colMessageCount"), prop: "message_count", span: 1 },
+  { label: t("ai.sessionRecord.colSummary"), prop: "summary" },
+  { label: t("ai.sessionRecord.metadataLabel"), prop: "metadata", slot: "metadata" },
+]);
 
-const rules = reactive({
-  title: [{ required: true, message: "请输入标题", trigger: "blur" }],
-});
+const rules = computed(() => ({
+  title: [{ required: true, message: t("ai.sessionRecord.titlePlaceholder"), trigger: "blur" }],
+}));
 
 const initialFormData = {
   id: undefined as string | undefined,
@@ -438,11 +454,11 @@ async function handleOpenDialog(type: "create" | "detail", id?: string) {
   if (id) {
     const response = await AiChatAPI.getSessionDetail(id);
     if (type === "detail") {
-      dialogVisible.title = "详情";
+      dialogVisible.title = t("ai.sessionRecord.dialogDetailTitle");
       detailFormData.value = response.data.data ?? {};
     }
   } else {
-    dialogVisible.title = "新增会话";
+    dialogVisible.title = t("ai.sessionRecord.dialogCreateTitle");
     formData.value.id = undefined;
   }
   memoryFormRenderKey.value += 1;
@@ -453,7 +469,7 @@ function buildMemoryRowActions(row: ChatSession): TableOperationAction[] {
   const all: TableOperationAction[] = [
     {
       key: "detail",
-      label: "详情",
+      label: t("ai.common.detail"),
       artType: "view",
       perm: "module_ai:session:detail",
       run: () => {
@@ -462,7 +478,7 @@ function buildMemoryRowActions(row: ChatSession): TableOperationAction[] {
     },
     {
       key: "delete",
-      label: "删除",
+      label: t("ai.common.delete"),
       artType: "delete",
       icon: "ri:delete-bin-4-line",
       perm: "module_ai:session:delete",
@@ -493,7 +509,7 @@ async function handleSaveTitle(row: ChatSession) {
 
   const newTitle = editingTitle.value.trim();
   if (!newTitle) {
-    ElMessage.warning("标题不能为空");
+    ElMessage.warning(t("ai.sessionRecord.titleEmptyWarning"));
     return;
   }
 
@@ -508,7 +524,7 @@ async function handleSaveTitle(row: ChatSession) {
     editingRowId.value = null;
   } catch (error: unknown) {
     console.error(error);
-    ElMessage.error("更新失败");
+    ElMessage.error(t("ai.sessionRecord.updateFailed"));
   }
 }
 

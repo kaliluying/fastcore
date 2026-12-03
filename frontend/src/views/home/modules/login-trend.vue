@@ -3,12 +3,18 @@
     <template #header>
       <div class="section-heading">
         <div>
-          <h2>登录活动</h2>
-          <p>近 7 日</p>
+          <h2>{{ t("system.home.trendTitle") }}</h2>
+          <p>{{ t("system.home.trendRange") }}</p>
         </div>
         <div class="section-actions">
-          <ElTooltip content="刷新登录趋势" placement="top">
-            <ElButton plain circle :loading="loading" aria-label="刷新登录趋势" @click="loadTrend">
+          <ElTooltip :content="t('system.home.trendRefresh')" placement="top">
+            <ElButton
+              plain
+              circle
+              :loading="loading"
+              :aria-label="t('system.home.trendRefresh')"
+              @click="loadTrend"
+            >
               <FaSvgIcon icon="ri:refresh-line" />
             </ElButton>
           </ElTooltip>
@@ -19,7 +25,7 @@
     <div class="trend-content">
       <div v-if="loading && !hasLoaded" class="trend-state" role="status">
         <FaSvgIcon icon="ri:loader-4-line" class="trend-state__icon trend-state__icon--spin" />
-        <span>正在读取登录日志…</span>
+        <span>{{ t("system.home.trendLoading") }}</span>
       </div>
 
       <div v-else-if="trendError" class="trend-state trend-state--error" role="alert">
@@ -28,13 +34,13 @@
       </div>
 
       <template v-else>
-        <div class="trend-summary" aria-label="近七日登录摘要">
+        <div class="trend-summary" :aria-label="t('system.home.trendSummaryAria')">
           <div class="trend-summary__item">
-            <span>成功登录</span>
+            <span>{{ t("system.home.trendSuccessLogins") }}</span>
             <strong>{{ totalLogins }}</strong>
           </div>
           <div class="trend-summary__item">
-            <span>新增账号</span>
+            <span>{{ t("system.home.trendNewUsers") }}</span>
             <strong>{{ totalNewUsers }}</strong>
           </div>
         </div>
@@ -43,7 +49,7 @@
           v-if="hasActivity && !reducedMotion"
           ref="trendChart"
           class="trend-chart"
-          aria-label="近七日登录折线图"
+          :aria-label="t('system.home.trendChartAria')"
         >
           <FaLineChart
             :data="chartSeries"
@@ -61,21 +67,23 @@
         </div>
         <div v-else-if="!hasActivity" class="trend-state" role="status">
           <FaSvgIcon icon="ri:bar-chart-2-line" class="trend-state__icon" />
-          <span>近 7 日暂无成功登录记录</span>
+          <span>{{ t("system.home.trendEmpty") }}</span>
         </div>
         <details v-if="trendItems.length" class="trend-details" :open="reducedMotion">
-          <summary>查看每日明细</summary>
+          <summary>{{ t("system.home.trendDetailsSummary") }}</summary>
           <div class="trend-details__table">
             <table>
               <caption class="sr-only">
-                近七日登录活动
+                {{
+                  t("system.home.trendCaption")
+                }}
               </caption>
               <thead>
                 <tr>
-                  <th scope="col">日期</th>
-                  <th scope="col">成功登录</th>
-                  <th scope="col">独立用户</th>
-                  <th scope="col">新增账号</th>
+                  <th scope="col">{{ t("system.home.trendColDate") }}</th>
+                  <th scope="col">{{ t("system.home.trendColLogins") }}</th>
+                  <th scope="col">{{ t("system.home.trendColUniqueUsers") }}</th>
+                  <th scope="col">{{ t("system.home.trendColNewUsers") }}</th>
                 </tr>
               </thead>
               <tbody>
@@ -103,6 +111,7 @@ import DashboardAPI, { type LoginTrendItem } from "@/api/module_common/dashboard
 import FaLineChart from "@/components/charts/fa-line-chart/index.vue";
 import { echarts } from "@/plugins/echarts";
 import type { LineDataItem } from "@/types/component/chart";
+import { t } from "@/locales";
 
 defineOptions({ name: "LoginTrend" });
 
@@ -131,12 +140,12 @@ const hasActivity = computed(() => trendItems.value.some((item) => item.logins >
 const chartLabels = computed(() => trendItems.value.map((item) => item.day.slice(5)));
 const chartSeries = computed<LineDataItem[]>(() => [
   {
-    name: "成功登录",
+    name: t("system.home.trendColLogins"),
     data: trendItems.value.map((item) => item.logins),
     showAreaColor: true,
   },
   {
-    name: "独立用户",
+    name: t("system.home.trendUniqueUsersSeries"),
     data: trendItems.value.map((item) => item.unique_users),
     lineWidth: 2,
     // 独立用户不超过登录次数，两者数值相同时虚线才不会被实线覆盖
@@ -150,12 +159,12 @@ const chartColors = computed(() => [
 
 function getTrendErrorMessage(error: unknown): string {
   if (error instanceof HttpError && error.code === ApiStatus.forbidden) {
-    return "当前账号没有查看登录趋势的权限";
+    return t("system.home.trendForbidden");
   }
   if (error instanceof HttpError && error.code === ApiStatus.unauthorized) {
-    return "登录会话已失效，请重新登录";
+    return t("system.home.trendUnauthorized");
   }
-  return "登录趋势暂不可用，请稍后重试";
+  return t("system.home.trendError");
 }
 
 function isLoginTrendItems(value: unknown): value is LoginTrendItem[] {
@@ -182,7 +191,7 @@ async function loadTrend(): Promise<void> {
   try {
     const response = await DashboardAPI.getLoginTrend();
     const items = response.data.data?.items;
-    if (!isLoginTrendItems(items)) throw new Error("登录趋势响应格式无效");
+    if (!isLoginTrendItems(items)) throw new Error(t("system.home.trendInvalidResponse"));
     trendItems.value = items;
     hasLoaded.value = true;
   } catch (error: unknown) {

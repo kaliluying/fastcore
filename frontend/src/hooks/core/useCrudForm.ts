@@ -1,5 +1,6 @@
 import { nextTick, ref, watch, type Ref } from "vue";
 import { ElMessageBox } from "element-plus";
+import { t } from "@/locales";
 import type { CrudDialogState, DialogType } from "./useCrudDialog";
 
 export function useFormCloseGuard(options: {
@@ -26,9 +27,9 @@ export function useFormCloseGuard(options: {
     if (JSON.stringify(options.formData()) === initialSnapshot) return true;
     confirming = true;
     try {
-      await ElMessageBox.confirm("有未保存的修改，关闭后将丢失。", "放弃修改？", {
-        confirmButtonText: "放弃修改",
-        cancelButtonText: "继续编辑",
+      await ElMessageBox.confirm(t("modal.unsavedConfirm"), t("modal.discardTitle"), {
+        confirmButtonText: t("modal.discardConfirm"),
+        cancelButtonText: t("modal.keepEditing"),
         type: "warning",
       });
       return !options.submitting();
@@ -87,7 +88,7 @@ export function useCrudForm<T extends object>(options: {
   /** 修改 API（接收 id + form） */
   updateApi?: (id: number, form: T) => Promise<unknown>;
   /** 各类型打开时的标题映射 */
-  titles?: Partial<Record<DialogType, string>>;
+  titles?: Partial<Record<DialogType, string>> | (() => Partial<Record<DialogType, string>>);
   /** 详情数据（用于 FaDescriptions 展示） */
   detailFormData?: Ref<Partial<T>>;
   /** 新增成功回调 */
@@ -132,11 +133,11 @@ export function useCrudForm<T extends object>(options: {
   /** 打开对话框 */
   async function handleOpenDialog(type: DialogType, id?: number, extra?: Record<string, unknown>) {
     dialogVisible.type = type;
-    const titleMap = titles ?? {};
+    const titleMap = typeof titles === "function" ? titles() : (titles ?? {});
     const defaultTitles: Record<DialogType, string> = {
-      create: "新增",
-      update: "修改",
-      detail: "详情",
+      create: t("modal.crudCreate"),
+      update: t("modal.crudUpdate"),
+      detail: t("modal.crudDetail"),
     };
 
     if (id && detailApi) {

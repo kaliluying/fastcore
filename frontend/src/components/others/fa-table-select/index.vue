@@ -92,8 +92,10 @@
             </ElFormItem>
           </template>
           <ElFormItem>
-            <ElButton type="primary" icon="search" @click="handleQuery">搜索</ElButton>
-            <ElButton icon="refresh" @click="handleReset">重置</ElButton>
+            <ElButton type="primary" icon="search" @click="handleQuery">{{
+              t("tableSelect.search")
+            }}</ElButton>
+            <ElButton icon="refresh" @click="handleReset">{{ t("tableSelect.reset") }}</ElButton>
           </ElFormItem>
         </ElForm>
         <!-- 列表 -->
@@ -135,8 +137,10 @@
           <ElButton type="primary" size="small" @click="handleConfirm">
             {{ confirmText }}
           </ElButton>
-          <ElButton type="danger" size="small" @click="handleClear">清 空</ElButton>
-          <ElButton size="small" @click="handleClose">关 闭</ElButton>
+          <ElButton type="danger" size="small" @click="handleClear">{{
+            t("tableSelect.clear")
+          }}</ElButton>
+          <ElButton size="small" @click="handleClose">{{ t("tableSelect.close") }}</ElButton>
         </div>
       </div>
     </ElPopover>
@@ -155,6 +159,7 @@ import { ref, reactive, computed } from "vue";
 import { useResizeObserver } from "@vueuse/core";
 import type { FormInstance, PopoverProps, TableInstance } from "element-plus";
 import { ElMessage } from "element-plus";
+import { t } from "@/locales";
 
 /** 对象类型 */
 export type IObject = Record<string, any>;
@@ -220,9 +225,9 @@ const pk = props.selectConfig.pk ?? "id";
 // 是否多选
 const isMultiple = props.selectConfig.multiple === true;
 // 宽度
-const width = props.selectConfig.width ?? "100%";
+const width = computed(() => props.selectConfig.width ?? "100%");
 // 占位符
-const placeholder = props.selectConfig.placeholder ?? "请选择";
+const placeholder = computed(() => props.selectConfig.placeholder ?? t("tableSelect.placeholder"));
 // 是否显示弹出框
 const popoverVisible = ref(false);
 // 加载状态
@@ -245,7 +250,7 @@ const queryParams = reactive<{
 
 // 计算popover的宽度
 const tableSelectRef = ref();
-const popoverWidth = ref(width);
+const popoverWidth = ref<string>(props.selectConfig.width ?? "100%");
 useResizeObserver(tableSelectRef, (entries) => {
   popoverWidth.value = `${entries[0]!.contentRect.width}px`;
 });
@@ -293,7 +298,9 @@ const localTableColumns = computed(() =>
 // 选择
 const selectedItems = ref<IObject[]>([]);
 const confirmText = computed(() => {
-  return selectedItems.value.length > 0 ? `已选(${selectedItems.value.length})` : "确 定";
+  return selectedItems.value.length > 0
+    ? t("tableSelect.confirmWithCount", { count: selectedItems.value.length })
+    : t("tableSelect.confirm");
 });
 function handleSelect(selection: any[]) {
   if (isMultiple || selection.length === 0) {
@@ -330,7 +337,7 @@ function handleShow() {
 // 确定
 function handleConfirm() {
   if (selectedItems.value.length === 0) {
-    ElMessage.error("请选择数据");
+    ElMessage.error(t("tableSelect.selectDataError"));
     return;
   }
   popoverVisible.value = false;

@@ -8,15 +8,20 @@
     <div class="fa-enterprise-intro__content">
       <div class="fa-enterprise-intro__eyebrow">
         <span aria-hidden="true"></span>
-        知识 · 对话 · 协作
+        {{ t("enterpriseIntro.eyebrow") }}
       </div>
 
       <div class="fa-enterprise-intro__header">
-        <h2 id="enterprise-intro-title">让知识流动，<br />让工作向前。</h2>
-        <p>从一份文档，到一个有依据的回答。<br />在这里，连接团队的知识与日常工作。</p>
+        <h2 id="enterprise-intro-title">
+          {{ t("enterpriseIntro.titleLine1") }}<br />{{ t("enterpriseIntro.titleLine2") }}
+        </h2>
+        <p>{{ t("enterpriseIntro.descLine1") }}<br />{{ t("enterpriseIntro.descLine2") }}</p>
       </div>
 
-      <div class="fa-enterprise-intro__highlights" aria-label="主要能力">
+      <div
+        class="fa-enterprise-intro__highlights"
+        :aria-label="t('enterpriseIntro.highlightsAria')"
+      >
         <article
           v-for="highlight in highlights"
           :key="highlight.title"
@@ -32,32 +37,35 @@
 
       <div class="fa-enterprise-intro__footer">
         <span>FastCore</span>
-        <span>你的团队知识空间</span>
+        <span>{{ t("enterpriseIntro.footerTag") }}</span>
       </div>
     </div>
   </section>
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue";
+import { t } from "@/locales";
+
 defineOptions({ name: "FaEnterpriseIntro" });
 
-const highlights = [
+const highlights = computed(() => [
   {
     icon: "ri:book-open-line",
-    title: "整理知识",
-    description: "让团队资料有序可寻",
+    title: t("enterpriseIntro.h1Title"),
+    description: t("enterpriseIntro.h1Desc"),
   },
   {
     icon: "ri:chat-3-line",
-    title: "获得回答",
-    description: "在对话中，追溯回答依据",
+    title: t("enterpriseIntro.h2Title"),
+    description: t("enterpriseIntro.h2Desc"),
   },
   {
     icon: "ri:shield-user-line",
-    title: "控制访问",
-    description: "为不同角色，划定工作边界",
+    title: t("enterpriseIntro.h3Title"),
+    description: t("enterpriseIntro.h3Desc"),
   },
-];
+]);
 </script>
 
 <style scoped lang="scss">

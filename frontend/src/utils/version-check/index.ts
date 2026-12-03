@@ -1,4 +1,5 @@
 import { ElNotification } from "element-plus";
+import { t } from "@/locales";
 
 const CHECK_INTERVAL = 60_000;
 
@@ -25,8 +26,8 @@ function showUpdateNotification(): void {
   stopVersionCheck();
 
   ElNotification({
-    title: "发现新版本",
-    message: "发现新版本，点击刷新",
+    title: t("versionCheck.title"),
+    message: t("versionCheck.message"),
     type: "info",
     duration: 0,
     onClick: () => window.location.reload(),

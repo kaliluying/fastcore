@@ -23,14 +23,16 @@
                 <FaAsyncState
                   v-else-if="error"
                   state="error"
-                  title="加载失败"
+                  :title="t('tableExtra.loadFailed')"
                   :description="error.message"
                 >
                   <template #action>
-                    <ElButton type="primary" plain @click="emit('retry')">重试</ElButton>
+                    <ElButton type="primary" plain @click="emit('retry')">{{
+                      t("tableExtra.retry")
+                    }}</ElButton>
                   </template>
                 </FaAsyncState>
-                <ElEmpty v-else :description="emptyText" :image-size="80" />
+                <ElEmpty v-else :description="resolvedEmptyText" :image-size="80" />
               </template>
             </ElTableV2>
           </template>
@@ -84,14 +86,16 @@
             <FaAsyncState
               v-else-if="error"
               state="error"
-              title="加载失败"
+              :title="t('tableExtra.loadFailed')"
               :description="error.message"
             >
               <template #action>
-                <ElButton type="primary" plain @click="emit('retry')">重试</ElButton>
+                <ElButton type="primary" plain @click="emit('retry')">{{
+                  t("tableExtra.retry")
+                }}</ElButton>
               </template>
             </FaAsyncState>
-            <ElEmpty v-else :description="emptyText" :image-size="80" />
+            <ElEmpty v-else :description="resolvedEmptyText" :image-size="80" />
           </template>
         </ElTable>
       </VueDraggable>
@@ -144,6 +148,7 @@ import { useTableHeight } from "@/hooks/core/useTableHeight";
 import { useWindowSize } from "@vueuse/core";
 import { VueDraggable } from "vue-draggable-plus";
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
+import { t } from "@/locales";
 
 defineOptions({ name: "FaTable" });
 
@@ -225,12 +230,13 @@ const props = withDefaults(defineProps<Props>(), {
   border: undefined,
   size: undefined,
   emptyHeight: "100%",
-  emptyText: "暂无数据",
+  emptyText: undefined,
   showTableHeader: true,
   disableRowDrag: false,
   virtual: false,
   estimatedRowHeight: 50,
 });
+const resolvedEmptyText = computed(() => props.emptyText || t("tableExtra.emptyText"));
 const instance = getCurrentInstance();
 const attrs = useAttrs();
 
@@ -519,7 +525,7 @@ const v2Columns = computed<any[]>(() => {
       if (col.type === "globalIndex" || col.type === "index") {
         return {
           key: "index",
-          title: col.label || "序号",
+          title: col.label || t("tableExtra.indexColumn"),
           width: widthVal || 70,
           cellRenderer: (cellData: any): any => {
             return getGlobalIndex(cellData.rowIndex);

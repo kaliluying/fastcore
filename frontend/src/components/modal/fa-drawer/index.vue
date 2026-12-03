@@ -16,11 +16,11 @@
       <div class="core-overlay-drawer__header">
         <span class="core-overlay-drawer__title">{{ title }}</span>
         <div class="core-overlay-drawer__actions">
-          <ElTooltip content="关闭" placement="top">
+          <ElTooltip :content="t('modal.close')" placement="top">
             <FaIconButton
               class="core-overlay-icon-btn"
               icon="ri:close-line"
-              label="关闭抽屉"
+              :label="t('modal.closeDrawer')"
               @click="drawerRef?.handleClose()"
             />
           </ElTooltip>
@@ -34,10 +34,10 @@
     <template v-else-if="formMode" #footer>
       <div class="fa-drawer-footer" :style="'padding-right: var(--el-drawer-padding-primary)'">
         <ElButton v-if="formMode !== 'detail'" :disabled="confirmLoading" @click="handleCancel">
-          {{ cancelText }}
+          {{ resolvedCancelText }}
         </ElButton>
         <ElButton type="primary" :loading="confirmLoading" @click="emit('confirm')">
-          {{ confirmText }}
+          {{ resolvedConfirmText }}
         </ElButton>
       </div>
     </template>
@@ -49,6 +49,7 @@ import type { DrawerProps, DrawerInstance } from "element-plus";
 import { computed, ref, useAttrs } from "vue";
 import FaIconButton from "@/components/widget/fa-icon-button/index.vue";
 import { useFormCloseGuard } from "@/hooks/core/useCrudForm";
+import { t } from "@/locales";
 
 defineOptions({ name: "FaDrawer", inheritAttrs: false });
 
@@ -72,9 +73,10 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   direction: "rtl",
-  confirmText: "确定",
-  cancelText: "取消",
 });
+
+const resolvedConfirmText = computed(() => props.confirmText || t("modal.confirm"));
+const resolvedCancelText = computed(() => props.cancelText || t("modal.cancel"));
 
 interface Emits {
   "update:modelValue": [v: boolean];

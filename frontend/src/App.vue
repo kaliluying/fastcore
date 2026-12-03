@@ -15,21 +15,26 @@
 
 <script setup lang="ts">
 import { computed, onBeforeMount, onMounted } from "vue";
-import { useAppStore } from "./store";
+import { useAppStore, useUserStore } from "./store";
 import { ComponentSize } from "./enums/settings/layout.enum";
+import { LanguageEnum } from "./enums/appEnum";
 import { toggleTransition } from "./utils/ui";
 import { initializeTheme } from "./hooks/core/useTheme";
 import { useAppBootstrap } from "@/hooks/core/useAppBootstrap";
+import { currentLocale, setAppLanguage } from "@/locales";
 import en from "element-plus/es/locale/lang/en";
 import zhCn from "element-plus/es/locale/lang/zh-cn";
 
 const appStore = useAppStore();
+const userStore = useUserStore();
 
 const size = computed(() => appStore.size as ComponentSize);
 
-// 根据语言设置返回对应的语言包
+// 根据当前响应式语言设置返回对应的 Element Plus 语言包
 const locale = computed(() => {
-  return appStore.language === "en" ? en : zhCn;
+  return currentLocale.value === LanguageEnum.EN || appStore.language === LanguageEnum.EN
+    ? en
+    : zhCn;
 });
 
 // 水印文字默认使用当前主题色（半透明），随主题色设置变化
@@ -40,6 +45,7 @@ const locale = computed(() => {
  * onBeforeMount
  *   1. toggleTransition(true)  —— 临时禁用页面过渡，避免主题切换时的闪烁
  *   2. initializeTheme()       —— 加载主题配色(CSS 变量)、暗色模式 class、auto 监听
+ *   3. 同步持久化语言至 i18n 与 appStore
  *
  * onMounted
  *   1. bootstrap()             —— 过渡恢复 → 站点配置
@@ -47,6 +53,8 @@ const locale = computed(() => {
 onBeforeMount(() => {
   toggleTransition(true);
   initializeTheme();
+  const syncedLang = setAppLanguage(userStore.language || appStore.language);
+  appStore.changeLanguage(syncedLang);
 });
 
 const { bootstrap } = useAppBootstrap();

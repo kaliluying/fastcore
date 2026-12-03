@@ -21,7 +21,7 @@
       ref="mobileSettingsButton"
       type="button"
       class="auth-mobile-settings pointer-events-auto"
-      aria-label="登录页面设置"
+      :aria-label="$t('loginTopBar.settings')"
       aria-controls="auth-page-settings"
       :aria-expanded="mobileSettingsOpen"
       @click="mobileSettingsOpen = !mobileSettingsOpen"
@@ -33,25 +33,25 @@
       id="auth-page-settings"
       class="auth-top-bar-actions-panel pointer-events-auto flex shrink-0 flex items-center justify-center gap-1.5 px-2 py-1.5 max-sm:mr-1"
       :class="{ 'auth-top-bar-actions-panel--open': mobileSettingsOpen }"
-      aria-label="登录页面设置"
+      :aria-label="$t('loginTopBar.settings')"
     >
       <ElPopover placement="bottom-end" trigger="click" :width="224">
         <template #reference>
           <button
             type="button"
             class="btn palette-btn auth-top-bar__action"
-            aria-label="选择主题色"
+            :aria-label="$t('loginTopBar.selectThemeColor')"
           >
             <FaSvgIcon icon="ri:palette-line" class="text-xl" />
           </button>
         </template>
-        <div class="color-dots" aria-label="可用主题色">
+        <div class="color-dots" :aria-label="$t('loginTopBar.availableThemeColors')">
           <button
             v-for="_color in mainColors"
             :key="_color"
             type="button"
             class="color-dot"
-            :aria-label="`主题色 ${_color}`"
+            :aria-label="$t('loginTopBar.themeColorItem', { color: _color })"
             :aria-pressed="_color === systemThemeColor"
             :class="{ active: _color === systemThemeColor }"
             :style="{ background: _color }"

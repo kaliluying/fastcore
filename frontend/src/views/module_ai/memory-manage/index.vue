@@ -2,8 +2,8 @@
 <template>
   <div class="fa-full-height memory-page">
     <FaAiPageHeader
-      title="记忆管理"
-      description="管理回答参考的用户偏好、事实和工作规则，决定哪些记忆继续生效。"
+      :title="t('ai.memoryManage.title')"
+      :description="t('ai.memoryManage.description')"
     />
 
     <FaSearchBar
@@ -49,10 +49,14 @@
       <FaAsyncState
         v-if="loadError"
         state="error"
-        title="记忆列表加载失败"
-        description="已保留当前列表和筛选，请重试。"
+        :title="t('ai.memoryManage.loadErrorTitle')"
+        :description="t('ai.memoryManage.loadErrorDesc')"
       >
-        <template #action><ElButton :loading="loading" @click="loadData">重试</ElButton></template>
+        <template #action
+          ><ElButton :loading="loading" @click="loadData">{{
+            t("ai.common.retry")
+          }}</ElButton></template
+        >
       </FaAsyncState>
 
       <FaTable
@@ -62,7 +66,7 @@
         :data="data"
         :columns="columns"
         :pagination="pagination"
-        empty-text="没有匹配的记忆，可调整筛选；需要时按权限添加偏好或规则"
+        :empty-text="t('ai.memoryManage.emptyText')"
         @selection-change="onTableSelectionChange"
         @pagination:size-change="handleSizeChange"
         @pagination:current-change="handleCurrentChange"
@@ -76,20 +80,24 @@
           <ElSwitch
             :model-value="row.is_active"
             size="small"
-            :aria-label="`启用记忆：${row.key}`"
+            :aria-label="t('ai.memoryManage.toggleAria', { key: row.key })"
             @change="(val: string | number | boolean) => handleToggleActive(row, Boolean(val))"
           />
         </template>
         <template #actions="{ row }">
-          <ElButton type="primary" link size="small" @click="handleEdit(row)">编辑</ElButton>
-          <ElButton type="danger" link size="small" @click="handleDeleteOne(row)">删除</ElButton>
+          <ElButton type="primary" link size="small" @click="handleEdit(row)">{{
+            t("ai.common.edit")
+          }}</ElButton>
+          <ElButton type="danger" link size="small" @click="handleDeleteOne(row)">{{
+            t("ai.common.delete")
+          }}</ElButton>
         </template>
       </FaTable>
     </ElCard>
 
     <FaDialog
       v-model="dialogVisible.visible"
-      :title="dialogVisible.title"
+      :title="dialogTitle"
       width="min(92vw, 600px)"
       :form-mode="dialogVisible.type"
       :confirm-loading="submitLoading"
@@ -103,42 +111,46 @@
         label-width="80px"
         :label-position="isNarrowViewport ? 'top' : 'right'"
       >
-        <ElFormItem label="记忆类型" prop="memory_type">
+        <ElFormItem :label="t('ai.memoryManage.memoryTypeLabel')" prop="memory_type">
           <ElSelect
             v-model="formData.memory_type"
             :disabled="dialogVisible.type === 'update'"
             class="w-full"
           >
-            <ElOption label="用户偏好" value="user_preference" />
-            <ElOption label="用户事实" value="fact" />
-            <ElOption label="工作规则" value="work_rule" />
+            <ElOption :label="t('ai.memoryManage.typePreference')" value="user_preference" />
+            <ElOption :label="t('ai.memoryManage.typeFact')" value="fact" />
+            <ElOption :label="t('ai.memoryManage.typeWorkRule')" value="work_rule" />
           </ElSelect>
         </ElFormItem>
-        <ElFormItem label="标签" prop="key">
-          <ElInput v-model="formData.key" placeholder="如: 用户角色" maxlength="128" />
+        <ElFormItem :label="t('ai.memoryManage.keyLabel')" prop="key">
+          <ElInput
+            v-model="formData.key"
+            :placeholder="t('ai.memoryManage.keyPlaceholder')"
+            maxlength="128"
+          />
         </ElFormItem>
-        <ElFormItem label="内容" prop="value">
+        <ElFormItem :label="t('ai.memoryManage.valueLabel')" prop="value">
           <ElInput
             v-model="formData.value"
             type="textarea"
             :rows="4"
-            placeholder="如: 偏好先看执行摘要，再看明细"
+            :placeholder="t('ai.memoryManage.valuePlaceholder')"
             maxlength="5000"
             show-word-limit
           />
         </ElFormItem>
-        <ElFormItem label="分类" prop="category">
+        <ElFormItem :label="t('ai.memoryManage.categoryLabel')" prop="category">
           <ElInput
             v-model="formData.category"
-            placeholder="可选分组，如: 用户信息"
+            :placeholder="t('ai.memoryManage.categoryPlaceholder')"
             maxlength="64"
           />
         </ElFormItem>
-        <ElFormItem label="优先级" prop="priority">
+        <ElFormItem :label="t('ai.memoryManage.priorityLabel')" prop="priority">
           <ElInputNumber v-model="formData.priority" :min="0" :max="100" />
-          <span class="form-tip">数值越高，回答时越优先参考</span>
+          <span class="form-tip">{{ t("ai.memoryManage.priorityTip") }}</span>
         </ElFormItem>
-        <ElFormItem label="启用" prop="is_active">
+        <ElFormItem :label="t('ai.memoryManage.activeLabel')" prop="is_active">
           <ElSwitch v-model="formData.is_active" />
         </ElFormItem>
       </ElForm>
@@ -147,7 +159,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, reactive, computed } from "vue";
+import { ref, reactive, computed, watch } from "vue";
 import { useMediaQuery } from "@vueuse/core";
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
 import FaAiPageHeader from "@/views/module_ai/components/FaAiPageHeader.vue";
@@ -160,34 +172,41 @@ import {
 } from "@/api/module_ai/memory";
 import type { SearchFormItem } from "@/components/forms/fa-search-bar/index.vue";
 import type { ColumnOption } from "@/types/component";
+import { currentLocale, t } from "@/locales";
 
 defineOptions({ name: "AiMemoryManage" });
 
 // ── 搜索栏 ──
 const showSearchBar = ref(true);
 const searchForm = ref<{ memory_type?: string; key?: string }>({});
-const searchItems = ref<SearchFormItem[]>([
+const searchItems = computed<SearchFormItem[]>(() => [
   {
     key: "memory_type",
-    label: "记忆类型",
+    label: t("ai.memoryManage.memoryTypeLabel"),
     type: "select",
     options: [
-      { label: "全部", value: "" },
-      { label: "用户偏好", value: "user_preference" },
-      { label: "用户事实", value: "fact" },
-      { label: "工作规则", value: "work_rule" },
+      { label: t("ai.common.all"), value: "" },
+      { label: t("ai.memoryManage.typePreference"), value: "user_preference" },
+      { label: t("ai.memoryManage.typeFact"), value: "fact" },
+      { label: t("ai.memoryManage.typeWorkRule"), value: "work_rule" },
     ],
   },
-  { key: "key", label: "标签搜索", type: "input", placeholder: "模糊搜索标签" },
+  {
+    key: "key",
+    label: t("ai.memoryManage.keySearchLabel"),
+    type: "input",
+    placeholder: t("ai.memoryManage.keySearchPlaceholder"),
+  },
 ]);
 const searchBarRules: FormRules = {};
 
 const memoryTypeLabel = (type: string) =>
   (
-    ({ user_preference: "用户偏好", fact: "用户事实", work_rule: "工作规则" }) as Record<
-      string,
-      string
-    >
+    ({
+      user_preference: t("ai.memoryManage.typePreference"),
+      fact: t("ai.memoryManage.typeFact"),
+      work_rule: t("ai.memoryManage.typeWorkRule"),
+    }) as Record<string, string>
   )[type] || type;
 
 const memoryTypeTag = (type: string): "primary" | "success" | "info" | "warning" | "danger" =>
@@ -204,35 +223,65 @@ const selectedIds = ref<number[]>([]);
 const batchDeleting = ref(false);
 const createLoading = ref(false);
 
+const columnLabelKeys: Record<string, string> = {
+  memory_type: "ai.memoryManage.colType",
+  category: "ai.memoryManage.categoryLabel",
+  key: "ai.memoryManage.keyLabel",
+  value: "ai.memoryManage.valueLabel",
+  priority: "ai.memoryManage.priorityLabel",
+  is_active: "ai.memoryManage.activeLabel",
+  created_time: "ai.memoryManage.colCreatedTime",
+  updated_time: "ai.memoryManage.colUpdatedTime",
+};
+
 const columnChecks = ref([
-  { prop: "memory_type", label: "类型", visible: true },
-  { prop: "category", label: "分类", visible: true },
-  { prop: "key", label: "标签", visible: true },
-  { prop: "value", label: "内容", visible: true },
-  { prop: "priority", label: "优先级", visible: true },
-  { prop: "is_active", label: "启用", visible: true },
-  { prop: "created_time", label: "创建时间", visible: true },
-  { prop: "updated_time", label: "更新时间", visible: true },
+  { prop: "memory_type", label: t("ai.memoryManage.colType"), visible: true },
+  { prop: "category", label: t("ai.memoryManage.categoryLabel"), visible: true },
+  { prop: "key", label: t("ai.memoryManage.keyLabel"), visible: true },
+  { prop: "value", label: t("ai.memoryManage.valueLabel"), visible: true },
+  { prop: "priority", label: t("ai.memoryManage.priorityLabel"), visible: true },
+  { prop: "is_active", label: t("ai.memoryManage.activeLabel"), visible: true },
+  { prop: "created_time", label: t("ai.memoryManage.colCreatedTime"), visible: true },
+  { prop: "updated_time", label: t("ai.memoryManage.colUpdatedTime"), visible: true },
 ]);
+
+watch(currentLocale, () => {
+  columnChecks.value = columnChecks.value.map((c) => {
+    const labelKey = columnLabelKeys[c.prop];
+    return {
+      ...c,
+      label: labelKey ? t(labelKey) : c.label,
+    };
+  });
+});
 
 const columns = computed<ColumnOption<AiMemoryItem>[]>(() => [
   { type: "selection", width: 50, fixed: "left" },
   ...columnChecks.value
     .filter((c) => c.visible)
-    .map((c) => ({
-      prop: c.prop,
-      label: c.label,
-      minWidth: c.prop === "value" ? 250 : c.prop === "key" ? 150 : 100,
-      showOverflowTooltip: c.prop === "value",
-      useSlot: c.prop === "memory_type" || c.prop === "is_active",
-      slotName:
-        c.prop === "memory_type"
-          ? "memory-type"
-          : c.prop === "is_active"
-            ? "memory-status"
-            : undefined,
-    })),
-  { label: "操作", width: 140, fixed: "right", useSlot: true, slotName: "actions" },
+    .map((c) => {
+      const labelKey = columnLabelKeys[c.prop];
+      return {
+        prop: c.prop,
+        label: labelKey ? t(labelKey) : c.label,
+        minWidth: c.prop === "value" ? 250 : c.prop === "key" ? 150 : 100,
+        showOverflowTooltip: c.prop === "value",
+        useSlot: c.prop === "memory_type" || c.prop === "is_active",
+        slotName:
+          c.prop === "memory_type"
+            ? "memory-type"
+            : c.prop === "is_active"
+              ? "memory-status"
+              : undefined,
+      };
+    }),
+  {
+    label: t("ai.common.actions"),
+    width: 140,
+    fixed: "right",
+    useSlot: true,
+    slotName: "actions",
+  },
 ]);
 
 const pagination = reactive({
@@ -288,20 +337,24 @@ function onTableSelectionChange(rows: AiMemoryItem[]) {
 // ── 批量删除 ──
 async function handleBatchDelete() {
   if (!selectedIds.value.length) {
-    ElMessage.warning("请先选择要删除的记录");
+    ElMessage.warning(t("ai.memoryManage.selectDeleteWarning"));
     return;
   }
   try {
-    await ElMessageBox.confirm(`确定要删除 ${selectedIds.value.length} 条记忆吗？`, "删除确认", {
-      type: "warning",
-    });
+    await ElMessageBox.confirm(
+      t("ai.memoryManage.batchDeleteConfirm", { count: selectedIds.value.length }),
+      t("ai.common.deleteConfirmTitle"),
+      {
+        type: "warning",
+      }
+    );
     batchDeleting.value = true;
     await AiMemoryAPI.delete(selectedIds.value);
-    ElMessage.success("批量删除成功");
+    ElMessage.success(t("ai.memoryManage.batchDeleteSuccess"));
     selectedIds.value = [];
     loadData();
   } catch (e: any) {
-    if (e !== "cancel") ElMessage.error(e?.message || "删除失败");
+    if (e !== "cancel") ElMessage.error(e?.message || t("ai.memoryManage.deleteFailed"));
   } finally {
     batchDeleting.value = false;
   }
@@ -309,12 +362,16 @@ async function handleBatchDelete() {
 
 async function handleDeleteOne(row: AiMemoryItem) {
   try {
-    await ElMessageBox.confirm("确定要删除这条记忆吗？", "删除确认", { type: "warning" });
+    await ElMessageBox.confirm(
+      t("ai.memoryManage.deleteOneConfirm"),
+      t("ai.common.deleteConfirmTitle"),
+      { type: "warning" }
+    );
     await AiMemoryAPI.delete([row.id]);
-    ElMessage.success("删除成功");
+    ElMessage.success(t("ai.common.deleteSuccess"));
     loadData();
   } catch (e: any) {
-    if (e !== "cancel") ElMessage.error(e?.message || "删除失败");
+    if (e !== "cancel") ElMessage.error(e?.message || t("ai.memoryManage.deleteFailed"));
   }
 }
 
@@ -324,6 +381,11 @@ const dialogVisible = reactive({
   title: "",
   type: "create" as "create" | "update",
 });
+const dialogTitle = computed(() =>
+  dialogVisible.type === "update"
+    ? t("ai.memoryManage.editDialogTitle")
+    : t("ai.memoryManage.createDialogTitle")
+);
 const submitLoading = ref(false);
 const formRef = ref<FormInstance>();
 const editingId = ref<number | null>(null);
@@ -337,15 +399,15 @@ const formData = reactive<MemoryCreatePayload & { memory_type: MemoryType }>({
   is_active: true,
 });
 
-const formRules: FormRules = {
-  memory_type: [{ required: true, message: "请选择记忆类型", trigger: "change" }],
-  key: [{ required: true, message: "请输入标签", trigger: "blur" }],
-  value: [{ required: true, message: "请输入内容", trigger: "blur" }],
-};
+const formRules = computed<FormRules>(() => ({
+  memory_type: [{ required: true, message: t("ai.memoryManage.typeRequired"), trigger: "change" }],
+  key: [{ required: true, message: t("ai.memoryManage.keyRequired"), trigger: "blur" }],
+  value: [{ required: true, message: t("ai.memoryManage.valueRequired"), trigger: "blur" }],
+}));
 
 function handleAdd() {
   dialogVisible.type = "create";
-  dialogVisible.title = "新增记忆";
+  dialogVisible.title = t("ai.memoryManage.createDialogTitle");
   formData.memory_type = "fact";
   formData.category = null;
   formData.key = "";
@@ -358,7 +420,7 @@ function handleAdd() {
 
 function handleEdit(row: AiMemoryItem) {
   dialogVisible.type = "update";
-  dialogVisible.title = "编辑记忆";
+  dialogVisible.title = t("ai.memoryManage.editDialogTitle");
   formData.memory_type = row.memory_type;
   formData.category = row.category;
   formData.key = row.key;
@@ -387,7 +449,7 @@ async function handleDialogConfirm() {
         priority: formData.priority,
         is_active: formData.is_active,
       });
-      ElMessage.success("创建成功");
+      ElMessage.success(t("ai.common.createSuccess"));
     } else if (editingId.value) {
       await AiMemoryAPI.update(editingId.value, {
         memory_type: formData.memory_type,
@@ -397,12 +459,12 @@ async function handleDialogConfirm() {
         priority: formData.priority,
         is_active: formData.is_active,
       });
-      ElMessage.success("更新成功");
+      ElMessage.success(t("ai.common.updateSuccess"));
     }
     dialogVisible.visible = false;
     loadData();
   } catch (e: any) {
-    ElMessage.error(e?.message || "操作失败");
+    ElMessage.error(e?.message || t("ai.memoryManage.operationFailed"));
   } finally {
     submitLoading.value = false;
   }
@@ -411,10 +473,12 @@ async function handleDialogConfirm() {
 async function handleToggleActive(row: AiMemoryItem, val: boolean) {
   try {
     await AiMemoryAPI.update(row.id, { is_active: val });
-    ElMessage.success(val ? "已启用" : "已禁用");
+    ElMessage.success(
+      val ? t("ai.memoryManage.enabledSuccess") : t("ai.memoryManage.disabledSuccess")
+    );
     row.is_active = val;
   } catch (e: any) {
-    ElMessage.error(e?.message || "切换失败");
+    ElMessage.error(e?.message || t("ai.memoryManage.toggleFailed"));
   }
 }
 

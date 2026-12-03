@@ -3,7 +3,7 @@
     <!-- 导出弹窗 -->
     <FaDialog
       v-model="exportsModalVisible"
-      title="导出数据"
+      :title="t('exportDialog.title')"
       width="600px"
       dialog-class="crud-embed-dialog"
       modal-class="crud-embed-dialog"
@@ -19,32 +19,40 @@
           :model="exportsFormData"
           :rules="exportsFormRules"
         >
-          <ElFormItem label="文件名" prop="filename">
-            <ElInput v-model="exportsFormData.filename" placeholder="请输入文件名" clearable />
+          <ElFormItem :label="t('exportDialog.filename')" prop="filename">
+            <ElInput
+              v-model="exportsFormData.filename"
+              :placeholder="t('exportDialog.filenamePlaceholder')"
+              clearable
+            />
           </ElFormItem>
-          <ElFormItem label="工作表名" prop="sheetname">
-            <ElInput v-model="exportsFormData.sheetname" placeholder="请输入工作表名" clearable />
+          <ElFormItem :label="t('exportDialog.sheetname')" prop="sheetname">
+            <ElInput
+              v-model="exportsFormData.sheetname"
+              :placeholder="t('exportDialog.sheetnamePlaceholder')"
+              clearable
+            />
           </ElFormItem>
-          <ElFormItem label="数据源" prop="origin">
+          <ElFormItem :label="t('exportDialog.origin')" prop="origin">
             <ElSelect v-model="exportsFormData.origin">
               <ElOption
-                label="当前数据 (当前页的数据)"
+                :label="t('exportDialog.originCurrent')"
                 :value="ExportsOriginEnum.CURRENT"
                 :disabled="!pageData?.length"
               />
               <ElOption
-                label="选中数据 (所有选中的数据)"
+                :label="t('exportDialog.originSelected')"
                 :value="ExportsOriginEnum.SELECTED"
                 :disabled="!selectionData?.length"
               />
               <ElOption
-                label="全量数据 (所有分页的数据)"
+                :label="t('exportDialog.originRemote')"
                 :value="ExportsOriginEnum.REMOTE"
                 :disabled="!remoteExportEnabled"
               />
             </ElSelect>
           </ElFormItem>
-          <ElFormItem label="字段" prop="fields">
+          <ElFormItem :label="t('exportDialog.fields')" prop="fields">
             <ElCheckboxGroup v-model="exportsFormData.fields">
               <template v-for="col in cols" :key="col.prop">
                 <ElCheckbox v-if="col.prop" :value="col.prop" :label="col.label" />
@@ -56,10 +64,12 @@
       <!-- 弹窗底部操作按钮 -->
       <template #footer>
         <div :style="'padding-right: var(--el-dialog-padding-primary)'">
-          <ElButton type="primary" :loading="exporting" @click="handleExportsSubmit"
-            >确 定</ElButton
-          >
-          <ElButton :disabled="exporting" @click="handleCloseExportsModal">取 消</ElButton>
+          <ElButton type="primary" :loading="exporting" @click="handleExportsSubmit">{{
+            t("modal.confirm")
+          }}</ElButton>
+          <ElButton :disabled="exporting" @click="handleCloseExportsModal">{{
+            t("modal.cancel")
+          }}</ElButton>
         </div>
       </template>
     </FaDialog>
@@ -72,6 +82,7 @@ import { useThrottleFn } from "@vueuse/core";
 import { type FormInstance, type FormRules, ElMessage } from "element-plus";
 import { nextTick, ref, reactive, computed } from "vue";
 import { saveXlsxDownload } from "@/utils/common";
+import { t } from "@/locales";
 
 defineOptions({ name: "FaExportDialog", inheritAttrs: false });
 
@@ -124,10 +135,10 @@ const exportsFormData = reactive({
   fields: [] as string[],
   origin: ExportsOriginEnum.CURRENT,
 });
-const exportsFormRules: FormRules = {
-  fields: [{ required: true, message: "请选择字段" }],
-  origin: [{ required: true, message: "请选择数据源" }],
-};
+const exportsFormRules = computed<FormRules>(() => ({
+  fields: [{ required: true, message: t("exportDialog.fieldsRequired") }],
+  origin: [{ required: true, message: t("exportDialog.originRequired") }],
+}));
 
 // 表格列
 const cols = computed(() =>
@@ -198,13 +209,13 @@ async function handleExports() {
       if (props.contentConfig.exportsBlobAction) {
         const blob = await props.contentConfig.exportsBlobAction(lastFormData);
         saveXlsxDownload(blob, filename as string);
-        ElMessage.success("导出成功");
+        ElMessage.success(t("exportDialog.exportSuccess"));
         return;
       }
       if (props.contentConfig.exportsAction) {
         remoteRows = await props.contentConfig.exportsAction(lastFormData);
       } else {
-        ElMessage.error("未配置 exportsAction 或 exportsBlobAction");
+        ElMessage.error(t("exportDialog.missingAction"));
         return;
       }
     }
@@ -235,10 +246,10 @@ async function handleExports() {
       const buffer = await workbook.xlsx.writeBuffer();
       saveXlsxDownload(buffer, filename as string);
     }
-    ElMessage.success("导出成功");
+    ElMessage.success(t("exportDialog.exportSuccess"));
   } catch (error) {
     console.error("导出失败:", error);
-    ElMessage.error("导出失败");
+    ElMessage.error(t("exportDialog.exportFailed"));
   }
 }
 

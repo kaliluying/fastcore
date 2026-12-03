@@ -53,6 +53,7 @@ import { echarts, type EChartsOption } from "@/plugins/echarts";
 import { storeToRefs } from "pinia";
 import { useSettingsStore } from "@stores";
 import { getCssVar } from "@utils";
+import { t } from "@/locales";
 import type { BaseChartProps, ChartThemeConfig, UseChartOptions } from "@/types/component/chart";
 
 /** 图表主题配置 */
@@ -472,7 +473,7 @@ export function useChart(options: UseChartOptions = {}) {
         background: transparent;
         z-index: 10;
       `;
-      emptyStateDiv.innerHTML = `<span>暂无数据</span>`;
+      emptyStateDiv.innerHTML = `<span>${t("tableExtra.emptyText")}</span>`;
 
       // 确保父容器有相对定位
       if (

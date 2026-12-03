@@ -1,6 +1,6 @@
 <template>
   <div class="fa-full-height online-page">
-    <section class="online-stats" aria-label="在线概览">
+    <section class="online-stats" :aria-label="t('system.online.statsAria')">
       <article v-for="card in statCards" :key="card.key" class="online-stat-card">
         <span class="online-stat-icon" :class="card.tone">
           <FaSvgIcon :icon="card.icon" />
@@ -23,15 +23,26 @@
 
       <aside class="online-stage__side">
         <ElTabs v-model="sideTab" class="online-side-tabs">
-          <ElTabPane label="在线用户" name="online">
+          <ElTabPane :label="t('system.online.onlineUsersTab')" name="online">
             <div class="online-side-pane">
               <div class="online-side-search">
-                <ElInput v-model="searchIp" placeholder="IP 地址" clearable />
-                <ElInput v-model="searchLocation" placeholder="登录位置" clearable />
+                <ElInput
+                  v-model="searchIp"
+                  :placeholder="t('system.online.ipPlaceholder')"
+                  clearable
+                />
+                <ElInput
+                  v-model="searchLocation"
+                  :placeholder="t('system.online.locationPlaceholder')"
+                  clearable
+                />
               </div>
 
               <div class="online-side-title">
-                <span>在线用户 <small>会话与登录信息</small></span>
+                <span
+                  >{{ t("system.online.listHeading") }}
+                  <small>{{ t("system.online.listSubheading") }}</small></span
+                >
                 <ElButton
                   v-hasPerm="['module_system:online:delete']"
                   link
@@ -41,7 +52,7 @@
                   :disabled="otherSessionsCount === 0"
                   @click="handleClearAll"
                 >
-                  强退所有
+                  {{ t("system.online.clearAllBtn") }}
                 </ElButton>
               </div>
 
@@ -55,7 +66,7 @@
               />
             </div>
           </ElTabPane>
-          <ElTabPane label="最近登录" name="login">
+          <ElTabPane :label="t('system.online.recentLoginsTab')" name="login">
             <div class="online-side-pane">
               <OnlineLoginList :refresh-key="refreshKey" />
             </div>
@@ -75,6 +86,7 @@ import { confirmDelete } from "@/hooks/core/useConfirm";
 import OnlineWorldMap from "./components/OnlineWorldMap.vue";
 import OnlineUserList from "./components/OnlineUserList.vue";
 import OnlineLoginList from "./components/OnlineLoginList.vue";
+import { t } from "@/locales";
 
 defineOptions({ name: "OnlineUser", inheritAttrs: false });
 
@@ -98,35 +110,35 @@ const otherSessionsCount = computed(() => Math.max(0, overview.value.online_sess
 const statCards = computed(() => [
   {
     key: "online_sessions",
-    label: "当前在线会话",
+    label: t("system.online.statOnlineSessions"),
     value: overview.value.online_sessions,
     icon: "ri:user-voice-line",
     tone: "primary",
   },
   {
     key: "online_users",
-    label: "在线用户",
+    label: t("system.online.statOnlineUsers"),
     value: overview.value.online_users,
     icon: "ri:team-line",
     tone: "success",
   },
   {
     key: "today_login_count",
-    label: "今日登录",
+    label: t("system.online.statTodayLogins"),
     value: overview.value.today_login_count,
     icon: "ri:login-box-line",
     tone: "primary",
   },
   {
     key: "today_unique_users",
-    label: "今日独立用户",
+    label: t("system.online.statTodayUniqueUsers"),
     value: overview.value.today_unique_users,
     icon: "ri:user-star-line",
     tone: "success",
   },
   {
     key: "today_failed_count",
-    label: "今日失败登录",
+    label: t("system.online.statTodayFailed"),
     value: overview.value.today_failed_count,
     icon: "ri:error-warning-line",
     tone: "danger",
@@ -156,7 +168,7 @@ onMounted(() => void loadOverview());
 
 async function handleClearAll(): Promise<void> {
   try {
-    await confirmDelete("确认强制下线除当前会话外的全部在线用户？");
+    await confirmDelete(t("system.online.confirmClearAll"));
   } catch {
     return;
   }
@@ -165,7 +177,11 @@ async function handleClearAll(): Promise<void> {
   try {
     const res = await OnlineAPI.clear(true);
     const count = res.data.data?.cleared_count ?? 0;
-    ElMessage.success(count > 0 ? `已强制下线 ${count} 个其他会话` : "当前没有其他在线会话");
+    ElMessage.success(
+      count > 0
+        ? t("system.online.clearedOtherSessions", { count })
+        : t("system.online.noOtherSessions")
+    );
     selectedSessionId.value = null;
     refreshKey.value += 1;
   } finally {

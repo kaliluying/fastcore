@@ -55,7 +55,7 @@
       <FaIconButton
         class="switch-btn size-10"
         icon="ri:arrow-left-right-fill"
-        label="切换导航显示方式"
+        :label="t('sidebar.switchNavMode')"
         @click="toggleDualMenuMode"
       />
     </div>
@@ -76,7 +76,7 @@
           background: getMenuTheme.background,
         }"
       >
-        <button class="header-brand" type="button" aria-label="返回首页">
+        <button class="header-brand" type="button" :aria-label="t('exception.backHome')">
           <div class="header-brand__logo">
             <FaLogo v-if="!isDualMenu" class="logo" :src="sidebarLogoSrc" />
           </div>
@@ -90,15 +90,15 @@
             >
               {{ sidebarTitle }}
             </p>
-            <span class="header-brand__subtitle">管理工作台</span>
+            <span class="header-brand__subtitle">{{ t("sidebar.brandSubtitle") }}</span>
           </div>
         </button>
         <!-- 主动折叠/展开按钮（仅在非双列菜单下显示） -->
         <button
           v-if="!isDualMenu"
           class="header-collapse-btn"
-          :aria-label="menuOpen ? '收起侧边栏' : '展开侧边栏'"
-          :title="menuOpen ? '收起侧边栏' : '展开侧边栏'"
+          :aria-label="menuOpen ? t('sidebar.collapseSidebar') : t('sidebar.expandSidebar')"
+          :title="menuOpen ? t('sidebar.collapseSidebar') : t('sidebar.expandSidebar')"
           :aria-expanded="menuOpen"
           type="button"
           @click.stop="toggleMenuVisibility"
@@ -157,6 +157,7 @@ import { isIframe, handleMenuJump, formatMenuTitle } from "@utils";
 import SidebarSubmenu from "./widgets/FaSidebarSubmenu.vue";
 import { useWindowSize, useTimeoutFn, onKeyStroke } from "@vueuse/core";
 import { navigateToHome as navigateToHomeRoute } from "@/router/homeNavigation";
+import { t } from "@/locales";
 
 defineOptions({ name: "FaSidebarMenu" });
 

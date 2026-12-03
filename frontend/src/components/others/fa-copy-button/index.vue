@@ -1,6 +1,12 @@
 <!-- 复制组件 -->
 <template>
-  <ElButton link :style="style" aria-label="复制" v-bind="$attrs" @click="handleClipboard">
+  <ElButton
+    link
+    :style="style"
+    :aria-label="t('copy.ariaLabel')"
+    v-bind="$attrs"
+    @click="handleClipboard"
+  >
     <slot>
       <ElIcon><DocumentCopy color="var(--el-color-primary)" /></ElIcon>
     </slot>
@@ -10,14 +16,12 @@
 <script setup lang="ts">
 import { DocumentCopy } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
-import { useI18n } from "vue-i18n";
+import { t } from "@/locales";
 
 defineOptions({
   name: "FaCopyButton",
   inheritAttrs: false,
 });
-
-const { t } = useI18n();
 
 interface Props {
   text?: string;

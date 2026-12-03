@@ -11,7 +11,7 @@
             type="button"
             class="fa-citation-item__expand"
             :aria-expanded="expandedIds.has(citation.id) ? 'true' : 'false'"
-            :aria-label="`展开引用: ${citation.title}`"
+            :aria-label="t('ai.citationList.expandAria', { title: citation.title })"
             @click="toggleExpand(citation.id)"
           >
             <Icon
@@ -23,8 +23,12 @@
           v-if="citation.document_id != null || citation.chunk_index != null"
           class="fa-citation-item__meta fa-data fa-num"
         >
-          <span v-if="citation.document_id != null">文档 {{ citation.document_id }}</span>
-          <span v-if="citation.chunk_index != null">分块 {{ citation.chunk_index }}</span>
+          <span v-if="citation.document_id != null">{{
+            t("ai.citationList.documentLabel", { id: citation.document_id })
+          }}</span>
+          <span v-if="citation.chunk_index != null">{{
+            t("ai.citationList.chunkLabel", { index: citation.chunk_index })
+          }}</span>
         </div>
         <div
           v-if="expandedIds.has(citation.id) && citation.snippet"
@@ -34,13 +38,14 @@
         </div>
       </div>
     </template>
-    <div v-else class="fa-citation-list__empty">当前回答未提供可定位引用</div>
+    <div v-else class="fa-citation-list__empty">{{ t("ai.citationList.empty") }}</div>
   </div>
 </template>
 
 <script setup lang="ts">
 import { ref } from "vue";
 import { Icon } from "@iconify/vue";
+import { t } from "@/locales";
 
 defineOptions({ name: "FaCitationList" });
 

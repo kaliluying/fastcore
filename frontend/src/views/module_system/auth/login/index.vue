@@ -59,7 +59,7 @@
                   type="primary"
                   :loading="captchaLoading"
                   @click="loadCaptcha(captchaEnabled)"
-                  >重新获取验证码</ElButton
+                  >{{ translate("system.loginExtra.refreshCaptcha") }}</ElButton
                 >
               </div>
             </div>
@@ -67,7 +67,7 @@
         </div>
 
         <footer class="login-page-footer login-page-footer--pinned shrink-0">
-          <p class="login-footer-text">登录遇到问题，请联系管理员确认账号状态与访问权限。</p>
+          <p class="login-footer-text">{{ translate("system.loginExtra.footerHelp") }}</p>
         </footer>
       </div>
     </div>
@@ -85,6 +85,7 @@ import FaLoginAccountForm from "@/components/views/fa-login/forms/FaLoginAccount
 import FaAuthTopBar from "@/components/views/fa-login/widgets/FaAuthTopBar.vue";
 import FaEnterpriseIntro from "@/components/views/fa-login/widgets/FaEnterpriseIntro.vue";
 import { useLoginPanelAlign } from "@/components/views/fa-login/composables/useLoginPanelAlign";
+import { t as translate } from "@/locales";
 
 defineOptions({ name: "Login" });
 
@@ -137,7 +138,7 @@ async function loadCaptcha(forceVisible = false) {
     loginForm.captcha = "";
     captchaEnabled.value = forceVisible || Boolean(data?.enable);
   } catch (error) {
-    captchaError.value = "验证码加载失败，请重新获取后再登录。";
+    captchaError.value = translate("system.loginExtra.captchaFetchFailed");
     console.warn("[Login] 获取验证码失败", error);
     if (forceVisible) captchaEnabled.value = true;
   } finally {
@@ -170,7 +171,7 @@ const rules = computed<FormRules>(() => {
       {
         required: captchaEnabled.value,
         trigger: "blur",
-        message: "请输入验证码",
+        message: translate("system.loginExtra.captchaRequired"),
       },
     ],
   };
@@ -200,7 +201,7 @@ async function consumeOAuthTicket(): Promise<boolean> {
   const response = await AuthAPI.exchangeOAuthTicket({ ticket });
   const data = response.data.data;
   if (!data?.access_token) {
-    throw new Error("OAuth 登录凭证无效");
+    throw new Error(translate("system.loginExtra.oauthInvalidTicket"));
   }
   const refreshToken = data.refresh_token || "";
   Auth.setTokens(data.access_token, refreshToken, true);
@@ -220,11 +221,14 @@ onMounted(async () => {
     if (await consumeOAuthTicket()) return;
     await loadCaptcha();
   } catch (error) {
-    loginError.value = "第三方登录未完成，请重试或使用账号密码登录。";
+    loginError.value = translate("system.loginExtra.oauthFailed");
     console.warn("[Login] 登录初始化失败，继续使用默认渲染", error);
     ElNotification({
-      title: "登录失败",
-      message: error instanceof Error ? error.message : "OAuth 登录凭证无效或已过期",
+      title: translate("system.loginExtra.loginFailedTitle"),
+      message:
+        error instanceof Error
+          ? error.message
+          : translate("system.loginExtra.oauthInvalidOrExpired"),
       type: "error",
     });
   }
@@ -250,14 +254,15 @@ const handleSubmit = async () => {
       appStore.showGuide(true);
     }
   } catch (error) {
-    loginError.value = error instanceof HttpError ? error.message : "登录失败，请稍后重试。";
+    loginError.value =
+      error instanceof HttpError ? error.message : translate("system.loginExtra.loginFailedRetry");
     if (error instanceof HttpError && error.message.includes("验证码")) {
       await loadCaptcha(true);
     }
     if (!(error instanceof HttpError)) {
       console.error("[Login] Unexpected error:", error);
       ElNotification({
-        title: "提示",
+        title: translate("system.loginExtra.promptTitle"),
         message: error instanceof Error ? error.message : String(error),
         type: "error",
       });

@@ -16,7 +16,9 @@
       <div class="ambient-grid" />
     </div>
 
-    <a class="skip-main-link" href="#app-content" @click.prevent="focusContent">跳到主要内容</a>
+    <a class="skip-main-link" href="#app-content" @click.prevent="focusContent">{{
+      t("sidebar.skipToMain")
+    }}</a>
     <!-- 左侧菜单导航 -->
     <aside id="app-sidebar">
       <FaSidebarMenu />
@@ -54,6 +56,7 @@
  */
 import { computed } from "vue";
 import { useAppStore, useSettingsStore } from "@stores";
+import { t } from "@/locales";
 
 defineOptions({ name: "AppLayout" });
 

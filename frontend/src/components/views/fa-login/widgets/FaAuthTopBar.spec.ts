@@ -3,13 +3,18 @@ import { reactive, ref, toRefs } from "vue";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import FaAuthTopBar from "./FaAuthTopBar.vue";
 
-const { changeTheme, reload, animation, switchTheme, changeLanguage } = vi.hoisted(() => ({
-  changeTheme: vi.fn(),
-  reload: vi.fn(),
-  animation: vi.fn(),
-  switchTheme: vi.fn(),
-  changeLanguage: vi.fn(),
-}));
+const { changeTheme, reload, animation, switchTheme, changeLanguage, translate } = vi.hoisted(
+  () => ({
+    changeTheme: vi.fn(),
+    reload: vi.fn(),
+    animation: vi.fn(),
+    switchTheme: vi.fn(),
+    changeLanguage: vi.fn(),
+    // 与 zh 文案一致：主题色条目需要把颜色参数插入 aria-label
+    translate: (key: string, params?: Record<string, unknown>) =>
+      params?.color ? `主题色 ${params.color}` : key,
+  })
+);
 const settings = reactive({
   isDark: false,
   systemThemeColor: "#3B73E8",
@@ -21,7 +26,7 @@ vi.mock("@stores", () => ({
   useUserStore: () => ({ setLanguage: changeLanguage }),
 }));
 vi.mock("pinia", () => ({ storeToRefs: (store: object) => toRefs(store) }));
-vi.mock("vue-i18n", () => ({ useI18n: () => ({ locale: ref("zh"), t: (key: string) => key }) }));
+vi.mock("vue-i18n", () => ({ useI18n: () => ({ locale: ref("zh"), t: translate }) }));
 vi.mock("@/hooks/core/useHeaderBar", () => ({
   useHeaderBar: () => ({ shouldShowThemeToggle: true, shouldShowLanguage: true }),
 }));
@@ -42,7 +47,7 @@ function renderTopBar() {
     attachTo: document.body,
     props: { panelAlign: "right" },
     global: {
-      mocks: { $t: (key: string) => key },
+      mocks: { $t: translate },
       stubs: {
         FaLogo: true,
         FaSvgIcon: true,

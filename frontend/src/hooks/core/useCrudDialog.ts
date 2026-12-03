@@ -1,3 +1,5 @@
+import { t } from "@/locales";
+
 export type DialogType = "create" | "update" | "detail";
 
 export interface CrudDialogState {
@@ -28,11 +30,11 @@ export function useCrudDialog() {
   function openDialog(type: DialogType, title?: string) {
     dialogVisible.type = type;
     if (type === "create") {
-      dialogVisible.title = title ?? "新增";
+      dialogVisible.title = title ?? t("modal.crudCreate");
     } else if (type === "update") {
-      dialogVisible.title = title ?? "修改";
+      dialogVisible.title = title ?? t("modal.crudUpdate");
     } else {
-      dialogVisible.title = title ?? "详情";
+      dialogVisible.title = title ?? t("modal.crudDetail");
     }
     dialogVisible.visible = true;
   }

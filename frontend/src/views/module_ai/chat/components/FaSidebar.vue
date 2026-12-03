@@ -3,7 +3,7 @@
     <div class="sidebar-header">
       <div class="logo-section">
         <ElIcon class="logo-icon" :size="28"><ChatDotRound /></ElIcon>
-        <span v-if="!props.isCollapsed" class="project-name">会话列表</span>
+        <span v-if="!props.isCollapsed" class="project-name">{{ t("ai.sidebar.title") }}</span>
       </div>
     </div>
 
@@ -12,7 +12,7 @@
         <div class="new-session-section">
           <ElButton type="primary" class="new-session-btn" @click="handleNewSession">
             <ElIcon class="btn-icon"><Plus /></ElIcon>
-            <span>开启新对话</span>
+            <span>{{ t("ai.sidebar.newSession") }}</span>
           </ElButton>
         </div>
 
@@ -20,30 +20,27 @@
           <div class="search-section">
             <ElInput
               v-model="searchQuery"
-              placeholder="搜索会话历史"
-              aria-label="搜索会话历史"
+              :placeholder="t('ai.sidebar.searchPlaceholder')"
+              :aria-label="t('ai.sidebar.searchAria')"
               :prefix-icon="Search"
               clearable
               @input="handleSearch"
             />
           </div>
           <div class="history-groups">
-            <div v-for="group in groupedSessions" :key="group.title" class="history-group">
+            <div v-for="group in groupedSessions" :key="group.id" class="history-group">
               <button
                 type="button"
                 class="group-title"
-                :aria-expanded="!collapsedGroups.has(group.title)"
-                @click="toggleGroup(group.title)"
+                :aria-expanded="!collapsedGroups.has(group.id)"
+                @click="toggleGroup(group.id)"
               >
                 <span>{{ group.title }}</span>
-                <ElIcon
-                  class="collapse-icon"
-                  :class="{ collapsed: collapsedGroups.has(group.title) }"
-                >
+                <ElIcon class="collapse-icon" :class="{ collapsed: collapsedGroups.has(group.id) }">
                   <ArrowDown />
                 </ElIcon>
               </button>
-              <div v-show="!collapsedGroups.has(group.title)" class="session-list">
+              <div v-show="!collapsedGroups.has(group.id)" class="session-list">
                 <div
                   v-for="session in group.sessions"
                   :key="session.id"
@@ -58,7 +55,11 @@
                   >
                     <ElIcon class="session-icon"><ChatLineRound /></ElIcon>
                     <span class="session-title">
-                      {{ session.title || session.session_data?.session_name || "未命名会话" }}
+                      {{
+                        session.title ||
+                        session.session_data?.session_name ||
+                        t("ai.sidebar.unnamedSession")
+                      }}
                     </span>
                   </button>
                   <ElDropdown
@@ -68,15 +69,23 @@
                     <button
                       type="button"
                       class="session-more"
-                      :aria-label="`会话操作：${session.title || '未命名会话'}`"
+                      :aria-label="
+                        t('ai.sidebar.sessionActionsAria', {
+                          title: session.title || t('ai.sidebar.unnamedSession'),
+                        })
+                      "
                       @click.stop
                     >
                       <ElIcon class="more-icon"><MoreFilled /></ElIcon>
                     </button>
                     <template #dropdown>
                       <ElDropdownMenu>
-                        <ElDropdownItem command="rename">重命名</ElDropdownItem>
-                        <ElDropdownItem command="delete" divided>删除</ElDropdownItem>
+                        <ElDropdownItem command="rename">{{
+                          t("ai.sidebar.rename")
+                        }}</ElDropdownItem>
+                        <ElDropdownItem command="delete" divided>{{
+                          t("ai.sidebar.delete")
+                        }}</ElDropdownItem>
                       </ElDropdownMenu>
                     </template>
                   </ElDropdown>
@@ -86,16 +95,20 @@
             <FaAsyncState
               v-if="loadError"
               state="error"
-              title="会话列表加载失败"
-              description="当前对话不受影响，请重试加载历史。"
+              :title="t('ai.sidebar.loadErrorTitle')"
+              :description="t('ai.sidebar.loadErrorDesc')"
             >
               <template #action
-                ><ElButton :loading="loading" @click="loadSessions">重试</ElButton></template
+                ><ElButton :loading="loading" @click="loadSessions">{{
+                  t("ai.common.retry")
+                }}</ElButton></template
               >
             </FaAsyncState>
             <div v-else-if="!loading && filteredSessions.length === 0" class="empty-state">
               <ElEmpty
-                :description="searchQuery ? '没有匹配的会话' : '暂无会话，开始一次提问吧'"
+                :description="
+                  searchQuery ? t('ai.sidebar.emptySearch') : t('ai.sidebar.emptyDefault')
+                "
                 :image-size="48"
               />
             </div>
@@ -111,7 +124,7 @@
         </ElAvatar>
         <div class="user-details">
           <div class="user-name">{{ userInfo.name }}</div>
-          <div class="user-status">当前账号</div>
+          <div class="user-status">{{ t("ai.sidebar.currentAccount") }}</div>
         </div>
       </div>
       <div v-else class="collapsed-user">
@@ -139,6 +152,7 @@ import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
 import { useUserStoreHook } from "@stores";
 import { ChatSession, SessionGroup, UserInfo } from "@/api/module_ai/chat";
 import AiChatAPI from "@/api/module_ai/chat";
+import { t } from "@/locales";
 
 interface Props {
   currentSessionId?: string | null;
@@ -168,7 +182,7 @@ const collapsedGroups = ref<Set<string>>(new Set());
 
 const userInfo = computed<UserInfo>(() => ({
   id: userStore.basicInfo.id || 0,
-  name: userStore.basicInfo.name || "用户",
+  name: userStore.basicInfo.name || t("ai.sidebar.defaultUser"),
   username: userStore.basicInfo.username || "",
   avatar: userStore.basicInfo.avatar || "",
   email: userStore.basicInfo.email || "",
@@ -215,19 +229,23 @@ const groupedSessions = computed<SessionGroup[]>(() => {
   const groups: SessionGroup[] = [];
 
   if (todaySessions.length > 0) {
-    groups.push({ id: "today", title: "今天", sessions: todaySessions });
+    groups.push({ id: "today", title: t("ai.sidebar.groupToday"), sessions: todaySessions });
   }
 
   if (yesterdaySessions.length > 0) {
-    groups.push({ id: "yesterday", title: "昨天", sessions: yesterdaySessions });
+    groups.push({
+      id: "yesterday",
+      title: t("ai.sidebar.groupYesterday"),
+      sessions: yesterdaySessions,
+    });
   }
 
   if (weekSessions.length > 0) {
-    groups.push({ id: "week", title: "本周", sessions: weekSessions });
+    groups.push({ id: "week", title: t("ai.sidebar.groupWeek"), sessions: weekSessions });
   }
 
   if (earlierSessions.length > 0) {
-    groups.push({ id: "earlier", title: "更早", sessions: earlierSessions });
+    groups.push({ id: "earlier", title: t("ai.sidebar.groupEarlier"), sessions: earlierSessions });
   }
 
   return groups;
@@ -235,12 +253,12 @@ const groupedSessions = computed<SessionGroup[]>(() => {
 
 const handleSearch = () => {};
 
-const toggleGroup = (groupTitle: string) => {
+const toggleGroup = (groupId: string) => {
   const newCollapsed = new Set(collapsedGroups.value);
-  if (newCollapsed.has(groupTitle)) {
-    newCollapsed.delete(groupTitle);
+  if (newCollapsed.has(groupId)) {
+    newCollapsed.delete(groupId);
   } else {
-    newCollapsed.add(groupTitle);
+    newCollapsed.add(groupId);
   }
   collapsedGroups.value = newCollapsed;
 };
@@ -256,12 +274,16 @@ const handleNewSession = () => {
 const handleSessionCommand = async (command: string, session: ChatSession) => {
   if (command === "rename") {
     try {
-      const { value } = await ElMessageBox.prompt("请输入新的会话名称", "重命名", {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        inputPattern: /.+/,
-        inputErrorMessage: "会话名称不能为空",
-      });
+      const { value } = await ElMessageBox.prompt(
+        t("ai.sidebar.renamePromptMessage"),
+        t("ai.sidebar.renamePromptTitle"),
+        {
+          confirmButtonText: t("ai.common.confirm"),
+          cancelButtonText: t("ai.common.cancel"),
+          inputPattern: /.+/,
+          inputErrorMessage: t("ai.sidebar.renameEmptyError"),
+        }
+      );
       if (unmounted) return;
       await AiChatAPI.updateSession(session.id, { title: value });
       if (unmounted) return;
@@ -272,18 +294,22 @@ const handleSessionCommand = async (command: string, session: ChatSession) => {
     } catch (error) {
       if (unmounted) return;
       if (error !== "cancel") {
-        ElMessage.error("重命名失败");
+        ElMessage.error(t("ai.sidebar.renameFailed"));
       } else {
-        ElMessage.info("已取消重命名");
+        ElMessage.info(t("ai.sidebar.renameCancelled"));
       }
     }
   } else if (command === "delete") {
     try {
-      await ElMessageBox.confirm("确定要删除此会话吗？", "确认删除", {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "warning",
-      });
+      await ElMessageBox.confirm(
+        t("ai.sidebar.deleteConfirmMessage"),
+        t("ai.sidebar.deleteConfirmTitle"),
+        {
+          confirmButtonText: t("ai.common.confirm"),
+          cancelButtonText: t("ai.common.cancel"),
+          type: "warning",
+        }
+      );
       if (unmounted) return;
       await AiChatAPI.deleteSession([session.id]);
       if (unmounted) return;
@@ -294,13 +320,13 @@ const handleSessionCommand = async (command: string, session: ChatSession) => {
         sessions.value.splice(index, 1);
       }
       emit("delete-session", session.id);
-      ElMessage.success("咨询对话已删除");
+      ElMessage.success(t("ai.sidebar.deleteSuccess"));
     } catch (error) {
       if (unmounted) return;
       if (error !== "cancel") {
-        ElMessage.error("删除失败");
+        ElMessage.error(t("ai.sidebar.deleteFailed"));
       } else {
-        ElMessage.info("已取消删除");
+        ElMessage.info(t("ai.sidebar.deleteCancelled"));
       }
     }
   }
@@ -322,7 +348,10 @@ const loadSessions = async () => {
         .filter((item: any) => item.session_id !== undefined)
         .map((item: any) => ({
           id: item.session_id,
-          title: item.session_data?.session_name || item.session_id?.slice(0, 8) || "新会话",
+          title:
+            item.session_data?.session_name ||
+            item.session_id?.slice(0, 8) ||
+            t("ai.sidebar.newSessionFallback"),
           created_at: item.created_at,
           updated_at: item.updated_at,
           message_count: item.runs?.length || 0,

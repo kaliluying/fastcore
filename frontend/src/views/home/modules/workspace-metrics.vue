@@ -1,35 +1,44 @@
 <!-- 首页业务概览：知识库、文档与 AI 用量，数据缺失时只渲染已就绪的指标 -->
 <template>
-  <section class="workspace-metrics" aria-label="知识工作概览">
+  <section class="workspace-metrics" :aria-label="t('system.home.metricsAria')">
     <article v-if="stats" class="workspace-metric">
-      <span class="workspace-metric__label">知识库</span>
+      <span class="workspace-metric__label">{{ t("system.home.metricsKnowledgeBases") }}</span>
       <strong class="workspace-metric__value">{{ stats.knowledge_bases }}</strong>
-      <span class="workspace-metric__hint">可检索的知识集合</span>
+      <span class="workspace-metric__hint">{{ t("system.home.metricsKnowledgeBasesHint") }}</span>
     </article>
     <article v-if="stats" class="workspace-metric">
-      <span class="workspace-metric__label">文档</span>
+      <span class="workspace-metric__label">{{ t("system.home.metricsDocuments") }}</span>
       <strong class="workspace-metric__value">{{ stats.documents }}</strong>
-      <span class="workspace-metric__hint">已索引 {{ stats.indexed_documents }}</span>
+      <span class="workspace-metric__hint">{{
+        t("system.home.metricsIndexedCount", { count: stats.indexed_documents })
+      }}</span>
     </article>
     <article
       v-if="stats"
       class="workspace-metric"
       :class="{ 'workspace-metric--warning': stats.failed_documents > 0 }"
     >
-      <span class="workspace-metric__label">解析失败</span>
+      <span class="workspace-metric__label">{{ t("system.home.metricsFailed") }}</span>
       <strong class="workspace-metric__value">{{ stats.failed_documents }}</strong>
       <span class="workspace-metric__hint">
-        {{ stats.failed_documents > 0 ? "需要重新索引" : "全部处理正常" }}
+        {{
+          stats.failed_documents > 0
+            ? t("system.home.metricsNeedReindex")
+            : t("system.home.metricsAllHealthy")
+        }}
       </span>
     </article>
     <article v-if="usage" class="workspace-metric">
-      <span class="workspace-metric__label">今日 AI 调用</span>
+      <span class="workspace-metric__label">{{ t("system.home.metricsDailyCalls") }}</span>
       <strong class="workspace-metric__value">{{ usage.calls }}</strong>
       <span class="workspace-metric__hint">
         {{
           usage.daily_limit === null
-            ? "无每日额度限制"
-            : `剩余 ${usage.remaining ?? 0} / ${usage.daily_limit}`
+            ? t("system.home.metricsUnlimitedQuota")
+            : t("system.home.metricsRemainingQuota", {
+                remaining: usage.remaining ?? 0,
+                limit: usage.daily_limit,
+              })
         }}
       </span>
     </article>
@@ -39,6 +48,7 @@
 <script setup lang="ts">
 import type { AiUsageSummary } from "@/api/module_ai/chat";
 import type { KnowledgeStats } from "@/api/module_ai/knowledge";
+import { t } from "@/locales";
 
 defineOptions({ name: "WorkspaceMetrics" });
 

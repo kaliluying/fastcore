@@ -1,51 +1,77 @@
 <template>
-  <section v-if="results.length" class="runtime-log-report" aria-label="日志查询记录">
-    <p class="report-boundary">只读查询 · 不保存到会话</p>
+  <section
+    v-if="results.length"
+    class="runtime-log-report"
+    :aria-label="t('ai.runtimeLog.sectionAria')"
+  >
+    <p class="report-boundary">{{ t("ai.runtimeLog.boundary") }}</p>
     <article
       v-for="(result, index) in results"
       :key="result.query_index || index"
       class="query-card"
     >
       <header class="query-header">
-        <strong>第 {{ result.query_index || index + 1 }} 次查询</strong>
-        <span v-if="result.truncated" class="query-warning">日志不完整</span>
-        <span v-else>已返回</span>
+        <strong>{{
+          t("ai.runtimeLog.queryTitle", { index: result.query_index || index + 1 })
+        }}</strong>
+        <span v-if="result.truncated" class="query-warning">{{
+          t("ai.runtimeLog.truncated")
+        }}</span>
+        <span v-else>{{ t("ai.runtimeLog.returned") }}</span>
       </header>
       <p v-if="result.query" class="query-filters">
-        最近 {{ result.query.minutes }} 分钟 · {{ result.query.levels.join(" / ") }}
+        {{
+          t("ai.runtimeLog.filters", {
+            minutes: result.query.minutes,
+            levels: result.query.levels.join(" / "),
+          })
+        }}
       </p>
       <dl v-if="result.query" class="query-identifiers">
         <template v-if="result.query.keyword">
-          <dt>关键词</dt>
+          <dt>{{ t("ai.runtimeLog.keyword") }}</dt>
           <dd>{{ result.query.keyword }}</dd>
         </template>
         <template v-if="result.query.correlation_id">
-          <dt>请求 ID</dt>
+          <dt>{{ t("ai.runtimeLog.correlationId") }}</dt>
           <dd>{{ result.query.correlation_id }}</dd>
         </template>
       </dl>
       <p class="query-counts">
-        匹配 {{ result.matched_count }} 条 · 提供 {{ result.returned_count }} 条证据
+        {{
+          t("ai.runtimeLog.counts", {
+            matched: result.matched_count,
+            returned: result.returned_count,
+          })
+        }}
       </p>
       <p v-if="!result.returned_count" class="query-warning">
-        未返回日志证据，不能据此判断系统正常。
+        {{ t("ai.runtimeLog.emptyWarning") }}
       </p>
       <p v-else-if="result.truncated" class="query-warning">
-        日志中存在未写完或无法识别的内容，请结合读取说明判断证据完整性。
+        {{ t("ai.runtimeLog.truncatedWarning") }}
       </p>
       <details class="query-details">
-        <summary>时间与读取边界</summary>
+        <summary>{{ t("ai.runtimeLog.detailsSummary") }}</summary>
         <p>
-          {{ formatTime(result.start_time) }} 至 {{ formatTime(result.end_time) }}（服务器时间）
+          {{
+            t("ai.runtimeLog.timeRange", {
+              start: formatTime(result.start_time) || "",
+              end: formatTime(result.end_time) || "",
+            })
+          }}
         </p>
         <p>{{ result.notice }}</p>
-        <p v-if="result.scanned_files?.length">日志文件：{{ result.scanned_files.join("、") }}</p>
+        <p v-if="result.scanned_files?.length">
+          {{ t("ai.runtimeLog.scannedFiles", { files: result.scanned_files.join("、") }) }}
+        </p>
       </details>
     </article>
   </section>
 </template>
 
 <script setup lang="ts">
+import { t } from "@/locales";
 import type { RuntimeLogResult } from "../types";
 
 defineProps<{ results: RuntimeLogResult[] }>();

@@ -8,9 +8,9 @@
       </div>
 
       <div class="welcome-heading">
-        <span>知识助手</span>
-        <h2>开始一次提问</h2>
-        <p>可以直接提问，也可以添加附件或选择知识库。使用资料回答时，可查看引用来源。</p>
+        <span>{{ t("ai.welcome.badge") }}</span>
+        <h2>{{ t("ai.welcome.heading") }}</h2>
+        <p>{{ t("ai.welcome.description") }}</p>
       </div>
 
       <div class="example-prompts">
@@ -35,7 +35,9 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue";
 import { ChatDotRound } from "@element-plus/icons-vue";
+import { t } from "@/locales";
 
 interface Emits {
   (e: "prompt-click", prompt: string): void;
@@ -43,32 +45,32 @@ interface Emits {
 
 const emit = defineEmits<Emits>();
 
-const promptCards = [
+const promptCards = computed(() => [
   {
-    title: "系统介绍",
-    body: "了解这个工作台的主要功能",
-    prompt: "请介绍一下FastCore系统",
+    title: t("ai.welcome.cardIntroTitle"),
+    body: t("ai.welcome.cardIntroBody"),
+    prompt: t("ai.welcome.cardIntroPrompt"),
     icon: "ri:dashboard-3-line",
   },
   {
-    title: "知识库使用",
-    body: "了解如何整理和检索内部资料",
-    prompt: "如何使用知识库查找文档？",
+    title: t("ai.welcome.cardKnowledgeTitle"),
+    body: t("ai.welcome.cardKnowledgeBody"),
+    prompt: t("ai.welcome.cardKnowledgePrompt"),
     icon: "ri:book-open-line",
   },
   {
-    title: "权限管理",
-    body: "解释角色、菜单和接口权限的协作关系",
-    prompt: "系统的权限管理是如何工作的？",
+    title: t("ai.welcome.cardPermissionTitle"),
+    body: t("ai.welcome.cardPermissionBody"),
+    prompt: t("ai.welcome.cardPermissionPrompt"),
     icon: "ri:shield-keyhole-line",
   },
   {
-    title: "查看依据",
-    body: "了解回答中的引用与来源",
-    prompt: "如何查看 AI 回答所依据的文档？",
+    title: t("ai.welcome.cardCitationTitle"),
+    body: t("ai.welcome.cardCitationBody"),
+    prompt: t("ai.welcome.cardCitationPrompt"),
     icon: "ri:file-search-line",
   },
-];
+]);
 
 const handlePromptClick = (prompt: string) => {
   emit("prompt-click", prompt);

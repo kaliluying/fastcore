@@ -4,18 +4,18 @@
  */
 
 import { ref, computed, watch } from "vue";
-import { $t } from "@/locales";
+import { currentLocale, t } from "@/locales";
 import type { ColumnOption } from "@/types/component";
 
 /** selection / expand / index 等占位 prop，避免与业务列冲突 */
-const SPECIAL_COLUMNS: Record<string, { prop: string; label: string }> = {
-  selection: { prop: "__selection__", label: $t("table.column.selection") },
-  expand: { prop: "__expand__", label: $t("table.column.expand") },
-  index: { prop: "__index__", label: $t("table.column.index") },
+const SPECIAL_COLUMN_KEYS: Record<string, { prop: string; labelKey: string }> = {
+  selection: { prop: "__selection__", labelKey: "table.column.selection" },
+  expand: { prop: "__expand__", labelKey: "table.column.expand" },
+  index: { prop: "__index__", labelKey: "table.column.index" },
 };
 
 export const getColumnKey = <T>(col: ColumnOption<T>) =>
-  SPECIAL_COLUMNS[col.type as keyof typeof SPECIAL_COLUMNS]?.prop ?? (col.prop as string);
+  SPECIAL_COLUMN_KEYS[col.type as keyof typeof SPECIAL_COLUMN_KEYS]?.prop ?? (col.prop as string);
 
 /** `visible` 优先；否则回退 `checked`，默认展示 */
 export const getColumnVisibility = <T>(col: ColumnOption<T>): boolean => {
@@ -27,11 +27,17 @@ export const getColumnVisibility = <T>(col: ColumnOption<T>): boolean => {
 
 export const getColumnChecks = <T>(columns: ColumnOption<T>[]) =>
   columns.map((col) => {
-    const special = col.type && SPECIAL_COLUMNS[col.type];
+    const special = col.type && SPECIAL_COLUMN_KEYS[col.type];
     const visibility = getColumnVisibility(col);
 
     if (special) {
-      return { ...col, prop: special.prop, label: special.label, checked: true, visible: true };
+      return {
+        ...col,
+        prop: special.prop,
+        label: t(special.labelKey),
+        checked: true,
+        visible: true,
+      };
     }
     return { ...col, checked: visibility, visible: visibility };
   });
@@ -119,6 +125,11 @@ export function useTableColumns<T = any>(
     },
     { deep: true }
   );
+
+  // 语言切换时重新求值 columnsFactory，使表头与状态文案随语言刷新
+  watch(currentLocale, () => {
+    dynamicColumns.value = columnsFactory();
+  });
 
   // 当前显示列（基于 columnChecks 的 checked 或 visible）
   const columns = computed(() => {

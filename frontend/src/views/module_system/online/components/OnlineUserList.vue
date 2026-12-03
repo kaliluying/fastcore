@@ -17,18 +17,24 @@
         </span>
         <span class="online-user-main">
           <span class="online-user-top">
-            <strong>{{ item.name || item.user_name || "未知用户" }}</strong>
-            <em class="is-online">在线</em>
-            <em v-if="item.is_current" class="is-current">当前</em>
+            <strong>{{ item.name || item.user_name || t("system.online.unknownUser") }}</strong>
+            <em class="is-online">{{ t("system.online.onlineBadge") }}</em>
+            <em v-if="item.is_current" class="is-current">{{ t("system.online.currentBadge") }}</em>
           </span>
           <span class="online-user-meta">
             <span><FaSvgIcon icon="ri:global-line" />{{ item.ipaddr || "—" }}</span>
-            <span><FaSvgIcon icon="ri:map-pin-line" />{{ item.login_location || "未知位置" }}</span>
+            <span
+              ><FaSvgIcon icon="ri:map-pin-line" />{{
+                item.login_location || t("system.online.unknownLocation")
+              }}</span
+            >
           </span>
           <span class="online-user-meta">
             <span>
-              <FaSvgIcon icon="ri:computer-line" />{{ item.browser || "未知浏览器" }} ·
-              {{ item.os || "未知系统" }}
+              <FaSvgIcon icon="ri:computer-line" />{{
+                item.browser || t("system.online.unknownBrowser")
+              }}
+              · {{ item.os || t("system.online.unknownOs") }}
             </span>
             <span
               ><FaSvgIcon icon="ri:time-line" />{{
@@ -41,14 +47,16 @@
           v-hasPerm="['module_system:online:delete']"
           type="button"
           class="online-kick"
-          title="强制退出该会话"
+          :title="t('system.online.kickTitle')"
           :disabled="kickingId === item.session_id"
           @click.stop="kickSession(item)"
         >
-          强退
+          {{ t("system.online.kickBtn") }}
         </button>
       </div>
-      <div v-if="!rows.length && !loading" class="online-user-empty">暂无在线用户</div>
+      <div v-if="!rows.length && !loading" class="online-user-empty">
+        {{ t("system.online.noOnlineUsers") }}
+      </div>
     </div>
 
     <ElPagination
@@ -63,8 +71,8 @@
     />
 
     <div class="online-status-bottom">
-      <span><i class="is-online" />在线</span>
-      <span><i class="is-offline" />离线</span>
+      <span><i class="is-online" />{{ t("system.online.onlineBadge") }}</span>
+      <span><i class="is-offline" />{{ t("system.online.offlineLegend") }}</span>
     </div>
   </div>
 </template>
@@ -77,6 +85,7 @@ import OnlineAPI, { type OnlineUserItem } from "@/api/module_system/online";
 import { confirmDelete } from "@/hooks/core/useConfirm";
 import { redirectToLogin } from "@/utils/auth";
 import { formatDateTimeOrFallback } from "@/utils/common";
+import { t } from "@/locales";
 
 defineOptions({ name: "OnlineUserList" });
 
@@ -122,8 +131,8 @@ function search(): void {
 async function kickSession(item: OnlineUserItem): Promise<void> {
   const displayName = item.name || item.user_name || item.session_id;
   const prompt = item.is_current
-    ? `确认强制下线当前会话（${displayName}）？下线后您将立即退出登录。`
-    : `确认强制退出「${displayName}」的会话？`;
+    ? t("system.online.kickCurrentPrompt", { name: displayName })
+    : t("system.online.kickOtherPrompt", { name: displayName });
   try {
     await confirmDelete(prompt);
   } catch {
@@ -134,10 +143,10 @@ async function kickSession(item: OnlineUserItem): Promise<void> {
   try {
     await OnlineAPI.forceLogout(item.session_id);
     if (item.is_current) {
-      await redirectToLogin("当前会话已强制下线，请重新登录");
+      await redirectToLogin(t("system.online.kickedCurrentRedirect"));
       return;
     }
-    ElMessage.success("强制下线成功");
+    ElMessage.success(t("system.online.kickSuccess"));
     emit("kicked", item.session_id);
   } finally {
     kickingId.value = null;

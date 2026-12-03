@@ -7,7 +7,7 @@
       :disabled="saving"
       :aria-pressed="rating === 'helpful'"
       @click="submit('helpful')"
-      >有帮助</ElButton
+      >{{ t("ai.feedback.helpful") }}</ElButton
     >
     <ElButton
       link
@@ -15,17 +15,17 @@
       :disabled="saving"
       :aria-pressed="rating === 'incorrect'"
       @click="dialogOpen = true"
-      >反馈问题</ElButton
+      >{{ t("ai.feedback.reportIssue") }}</ElButton
     >
-    <span v-if="rating" role="status">已反馈</span>
+    <span v-if="rating" role="status">{{ t("ai.feedback.submitted") }}</span>
     <ElDialog
       v-model="dialogOpen"
-      title="反馈这条回答"
+      :title="t('ai.feedback.dialogTitle')"
       width="min(92vw, 480px)"
       append-to-body
       :close-on-click-modal="false"
     >
-      <label :for="commentId">哪些内容有问题？</label>
+      <label :for="commentId">{{ t("ai.feedback.promptLabel") }}</label>
       <ElInput
         :id="commentId"
         v-model="comment"
@@ -33,12 +33,16 @@
         :rows="4"
         maxlength="2000"
         show-word-limit
-        placeholder="描述错误或缺少的依据，请勿填写密码或密钥。"
+        :placeholder="t('ai.feedback.placeholder')"
       />
       <p v-if="error" role="alert">{{ error }}</p>
       <template #footer>
-        <ElButton :disabled="saving" @click="dialogOpen = false">取消</ElButton>
-        <ElButton type="primary" :loading="saving" @click="submit('incorrect')">保存反馈</ElButton>
+        <ElButton :disabled="saving" @click="dialogOpen = false">{{
+          t("ai.common.cancel")
+        }}</ElButton>
+        <ElButton type="primary" :loading="saving" @click="submit('incorrect')">{{
+          t("ai.feedback.saveFeedback")
+        }}</ElButton>
       </template>
     </ElDialog>
   </span>
@@ -47,6 +51,7 @@
 <script setup lang="ts">
 import { ref, useId, watch } from "vue";
 import QualityAPI, { type AnswerFeedback } from "@/api/module_ai/quality";
+import { t } from "@/locales";
 
 const props = defineProps<{
   sessionId: string;
@@ -83,7 +88,7 @@ async function submit(value: AnswerFeedback["rating"]) {
     rating.value = value;
     dialogOpen.value = false;
   } catch {
-    error.value = "保存失败，内容已保留，请重试。";
+    error.value = t("ai.feedback.saveFailed");
     dialogOpen.value = true;
   } finally {
     saving.value = false;

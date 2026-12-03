@@ -1,5 +1,6 @@
 import type { SearchFormItem } from "./index.vue";
 import { DATE_TIME_FORMAT } from "@/utils/common";
+import { t } from "@/locales";
 
 /** 与创建/更新人、时间范围配套的后端查询字段（可与其他业务条件组合） */
 export type AuditSearchFormParams = {
@@ -43,9 +44,9 @@ export function getAuditSearchFormItems(
 ): SearchFormItem[] {
   const span = options?.span ?? 6;
   const valueFormat = options?.valueFormat ?? DATE_TIME_FORMAT;
-  const rangeSep = options?.rangeSeparator ?? "至";
-  const sp = options?.startPlaceholder ?? "开始";
-  const ep = options?.endPlaceholder ?? "结束";
+  const rangeSep = options?.rangeSeparator ?? t("auditSearch.rangeSeparator");
+  const sp = options?.startPlaceholder ?? t("auditSearch.startPlaceholder");
+  const ep = options?.endPlaceholder ?? t("auditSearch.endPlaceholder");
   const showCreatedBy = options?.showCreatedBy ?? true;
   const showUpdatedBy = options?.showUpdatedBy ?? true;
   const showCreatedTime = options?.showCreatedTime ?? true;
@@ -53,29 +54,29 @@ export function getAuditSearchFormItems(
 
   const fieldMap: Record<string, SearchFormItem> = {
     created_id: {
-      label: options?.createdByLabel ?? "创建人",
+      label: options?.createdByLabel ?? t("auditSearch.createdByLabel"),
       key: "created_id",
       type: "input",
       props: {
-        placeholder: options?.createdByPlaceholder ?? "请选择创建人",
+        placeholder: options?.createdByPlaceholder ?? t("auditSearch.createdByPlaceholder"),
         style: { width: "100%" },
       },
       span,
       expandOnly: true, // 标记为展开专属字段
     },
     updated_id: {
-      label: options?.updatedByLabel ?? "更新人",
+      label: options?.updatedByLabel ?? t("auditSearch.updatedByLabel"),
       key: "updated_id",
       type: "input",
       props: {
-        placeholder: options?.updatedByPlaceholder ?? "请选择更新人",
+        placeholder: options?.updatedByPlaceholder ?? t("auditSearch.updatedByPlaceholder"),
         style: { width: "100%" },
       },
       span,
       expandOnly: true, // 标记为展开专属字段
     },
     created_time: {
-      label: options?.createdTimeLabel ?? "创建时间",
+      label: options?.createdTimeLabel ?? t("auditSearch.createdTimeLabel"),
       key: "created_time",
       type: "datetimerange",
       props: {
@@ -90,7 +91,7 @@ export function getAuditSearchFormItems(
       expandOnly: true, // 标记为展开专属字段
     },
     updated_time: {
-      label: options?.updatedTimeLabel ?? "更新时间",
+      label: options?.updatedTimeLabel ?? t("auditSearch.updatedTimeLabel"),
       key: "updated_time",
       type: "datetimerange",
       props: {

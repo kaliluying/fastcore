@@ -1,4 +1,5 @@
 import type { AgentEvent, AgentRun } from "@/api/module_ai/agent";
+import { t } from "@/locales";
 import type { ChatCitation } from "../types";
 
 export interface AgentToolCard {
@@ -56,7 +57,7 @@ export function agentTimestamp(value: string): number | null {
 
 export function agentDuration(start: string | undefined, end: number | null): string {
   const from = start ? agentTimestamp(start) : null;
-  if (from === null || end === null) return "未知";
+  if (from === null || end === null) return t("ai.common.unknown");
   const seconds = Math.max(0, Math.floor((end - from) / 1000));
   const minutes = Math.floor(seconds / 60);
   const tail = String(seconds % 60).padStart(2, "0");
@@ -73,7 +74,7 @@ function toolIdentity(event: AgentEvent): string | undefined {
 }
 
 function display(value: unknown): string {
-  if (value === undefined || value === null) return "空";
+  if (value === undefined || value === null) return t("ai.common.empty");
   return typeof value === "string" ? value : JSON.stringify(value);
 }
 
@@ -86,7 +87,8 @@ function approvalPreview(value: unknown): AgentApprovalPreview {
         const { field, before, after } = item as Record<string, unknown>;
         return [
           {
-            field: typeof field === "string" ? field : "字段",
+            field:
+              typeof field === "string" ? field : t("ai.diagnosticAgent.timelineFieldFallback"),
             before: display(before),
             after: display(after),
           },
@@ -220,7 +222,7 @@ export function toolArguments(card: AgentToolCard): string {
   if (args && typeof args === "object" && !Array.isArray(args))
     return JSON.stringify(args, null, 2);
   const query = card.started?.data.query ?? card.completed?.data.query;
-  return typeof query === "string" ? query : "历史记录未提供查询参数。";
+  return typeof query === "string" ? query : t("ai.diagnosticAgent.timelineNoQueryArgs");
 }
 
 export function toolCitations(card: AgentToolCard): ChatCitation[] {

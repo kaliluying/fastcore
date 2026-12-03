@@ -1,30 +1,39 @@
 <template>
   <div class="knowledge-page">
-    <FaAiPageHeader title="知识库" description="整理资料、查看索引进度，并决定哪些知识可用于对话。">
+    <FaAiPageHeader :title="t('ai.knowledge.title')" :description="t('ai.knowledge.description')">
       <template #actions>
-        <ElButton type="primary" :icon="Plus" @click="openCreate">新建知识库</ElButton>
+        <ElButton type="primary" :icon="Plus" @click="openCreate">{{
+          t("ai.knowledge.createBtn")
+        }}</ElButton>
       </template>
     </FaAiPageHeader>
     <ElCard shadow="never" class="knowledge-card">
       <div class="toolbar">
         <ElForm :inline="true" :model="query" class="query-form">
-          <ElFormItem label="名称">
+          <ElFormItem :label="t('ai.knowledge.nameLabel')">
             <ElInput
               v-model="query.name"
               clearable
-              placeholder="知识库名称"
+              :placeholder="t('ai.knowledge.namePlaceholder')"
               @keyup.enter="loadData()"
             />
           </ElFormItem>
-          <ElFormItem label="状态">
-            <ElSelect v-model="query.is_enabled" clearable placeholder="全部" class="status-select">
-              <ElOption label="启用" :value="true" />
-              <ElOption label="停用" :value="false" />
+          <ElFormItem :label="t('ai.knowledge.statusLabel')">
+            <ElSelect
+              v-model="query.is_enabled"
+              clearable
+              :placeholder="t('ai.knowledge.statusPlaceholder')"
+              class="status-select"
+            >
+              <ElOption :label="t('ai.common.enabled')" :value="true" />
+              <ElOption :label="t('ai.common.disabled')" :value="false" />
             </ElSelect>
           </ElFormItem>
           <ElFormItem>
-            <ElButton type="primary" :icon="Search" @click="loadData()">查询</ElButton>
-            <ElButton :icon="Refresh" @click="resetQuery">重置</ElButton>
+            <ElButton type="primary" :icon="Search" @click="loadData()">{{
+              t("ai.common.query")
+            }}</ElButton>
+            <ElButton :icon="Refresh" @click="resetQuery">{{ t("ai.common.reset") }}</ElButton>
           </ElFormItem>
         </ElForm>
       </div>
@@ -32,61 +41,98 @@
       <FaAsyncState
         v-if="loadError || pollingPaused"
         :state="loadError ? 'error' : 'partial'"
-        :title="loadError ? '知识库状态刷新失败' : '自动刷新已暂停'"
-        description="已保留筛选和分页，请稍后刷新；可进入文档页查看处理结果或重试。"
+        :title="loadError ? t('ai.knowledge.loadErrorTitle') : t('ai.knowledge.pollingPausedTitle')"
+        :description="t('ai.knowledge.statusNoticeDesc')"
       >
         <template #action
-          ><ElButton :loading="loading" @click="loadData()">刷新状态</ElButton></template
+          ><ElButton :loading="loading" @click="loadData()">{{
+            t("ai.knowledge.refreshStatus")
+          }}</ElButton></template
         >
       </FaAsyncState>
       <FaAsyncState
         v-if="loading || (!rows.length && !loadError)"
         :state="loading ? 'loading' : 'empty'"
-        :title="loading ? undefined : '没有匹配的知识库'"
-        description="调整筛选条件，或新建知识库开始整理资料。"
+        :title="loading ? undefined : t('ai.knowledge.emptyTitle')"
+        :description="t('ai.knowledge.emptyDesc')"
       />
       <template v-if="!loading && rows.length">
-        <p v-if="isNarrowViewport" class="table-scroll-hint">左右滑动查看完整列表</p>
+        <p v-if="isNarrowViewport" class="table-scroll-hint">{{ t("ai.common.scrollHint") }}</p>
         <ElTable :data="rows" row-key="id">
-          <ElTableColumn prop="name" label="名称" min-width="180" show-overflow-tooltip />
-          <ElTableColumn prop="description" label="描述" min-width="180" show-overflow-tooltip />
-          <ElTableColumn prop="document_count" label="文档数" width="90" />
-          <ElTableColumn label="索引状态" min-width="180">
+          <ElTableColumn
+            prop="name"
+            :label="t('ai.knowledge.colName')"
+            min-width="180"
+            show-overflow-tooltip
+          />
+          <ElTableColumn
+            prop="description"
+            :label="t('ai.knowledge.colDescription')"
+            min-width="180"
+            show-overflow-tooltip
+          />
+          <ElTableColumn
+            prop="document_count"
+            :label="t('ai.knowledge.colDocumentCount')"
+            width="90"
+          />
+          <ElTableColumn :label="t('ai.knowledge.colIndexStatus')" min-width="180">
             <template #default="{ row }">
               <div class="index-status">
-                <ElTag type="success" effect="plain">可检索 {{ row.indexed_document_count }}</ElTag>
-                <ElTag type="warning" effect="plain"
-                  >处理中 {{ row.indexing_document_count }}</ElTag
-                >
-                <ElTag type="danger" effect="plain">失败 {{ row.failed_document_count }}</ElTag>
+                <ElTag type="success" effect="plain">{{
+                  t("ai.knowledge.indexIndexed", { count: row.indexed_document_count })
+                }}</ElTag>
+                <ElTag type="warning" effect="plain">{{
+                  t("ai.knowledge.indexIndexing", { count: row.indexing_document_count })
+                }}</ElTag>
+                <ElTag type="danger" effect="plain">{{
+                  t("ai.knowledge.indexFailed", { count: row.failed_document_count })
+                }}</ElTag>
               </div>
             </template>
           </ElTableColumn>
-          <ElTableColumn prop="is_enabled" label="状态" width="90">
+          <ElTableColumn prop="is_enabled" :label="t('ai.knowledge.colStatus')" width="90">
             <template #default="{ row }">
               <ElTag :type="row.is_enabled ? 'success' : 'info'">
-                {{ row.is_enabled ? "启用" : "停用" }}
+                {{ row.is_enabled ? t("ai.common.enabled") : t("ai.common.disabled") }}
               </ElTag>
             </template>
           </ElTableColumn>
-          <ElTableColumn prop="created_time" label="创建时间" width="165" show-overflow-tooltip />
+          <ElTableColumn
+            prop="created_time"
+            :label="t('ai.knowledge.colCreatedTime')"
+            width="165"
+            show-overflow-tooltip
+          />
           <!-- @vue-generic {KnowledgeBase} -->
-          <ElTableColumn label="操作" width="270" :fixed="isNarrowViewport ? false : 'right'">
+          <ElTableColumn
+            :label="t('ai.common.actions')"
+            width="270"
+            :fixed="isNarrowViewport ? false : 'right'"
+          >
             <template #default="{ row }">
               <div class="action-buttons">
                 <ElButton type="primary" link :icon="Upload" @click="goUploadDocuments(row)">
-                  上传文档
+                  {{ t("ai.knowledge.uploadDocuments") }}
                 </ElButton>
                 <ElButton type="primary" link :icon="Document" @click="goViewDocuments(row)">
-                  查看文档
+                  {{ t("ai.knowledge.viewDocuments") }}
                 </ElButton>
                 <ElDropdown trigger="click" @command="(command) => handleRowAction(command, row)">
-                  <ElButton type="primary" link :icon="MoreFilled">更多</ElButton>
+                  <ElButton type="primary" link :icon="MoreFilled">{{
+                    t("ai.common.more")
+                  }}</ElButton>
                   <template #dropdown>
                     <ElDropdownMenu>
-                      <ElDropdownItem command="retrieve" :icon="Search">检索测试</ElDropdownItem>
-                      <ElDropdownItem command="edit" :icon="EditPen">编辑</ElDropdownItem>
-                      <ElDropdownItem command="delete" :icon="Delete" divided>删除</ElDropdownItem>
+                      <ElDropdownItem command="retrieve" :icon="Search">{{
+                        t("ai.knowledge.retrievalTest")
+                      }}</ElDropdownItem>
+                      <ElDropdownItem command="edit" :icon="EditPen">{{
+                        t("ai.common.edit")
+                      }}</ElDropdownItem>
+                      <ElDropdownItem command="delete" :icon="Delete" divided>{{
+                        t("ai.common.delete")
+                      }}</ElDropdownItem>
                     </ElDropdownMenu>
                   </template>
                 </ElDropdown>
@@ -112,7 +158,7 @@
 
     <ElDialog
       v-model="dialogVisible"
-      :title="editingId ? '编辑知识库' : '新建知识库'"
+      :title="editingId ? t('ai.knowledge.editDialogTitle') : t('ai.knowledge.createDialogTitle')"
       width="min(92vw, 560px)"
     >
       <ElForm
@@ -122,10 +168,10 @@
         label-width="92px"
         :label-position="isNarrowViewport ? 'top' : 'right'"
       >
-        <ElFormItem label="名称" prop="name">
+        <ElFormItem :label="t('ai.knowledge.nameLabel')" prop="name">
           <ElInput v-model="form.name" maxlength="100" show-word-limit />
         </ElFormItem>
-        <ElFormItem label="描述">
+        <ElFormItem :label="t('ai.knowledge.colDescription')">
           <ElInput
             v-model="form.description"
             type="textarea"
@@ -134,20 +180,22 @@
             show-word-limit
           />
         </ElFormItem>
-        <ElFormItem label="状态">
+        <ElFormItem :label="t('ai.knowledge.statusLabel')">
           <ElSwitch v-model="form.is_enabled" />
         </ElFormItem>
       </ElForm>
       <template #footer>
-        <ElButton @click="dialogVisible = false">取消</ElButton>
-        <ElButton type="primary" :loading="saving" @click="submit">保存</ElButton>
+        <ElButton @click="dialogVisible = false">{{ t("ai.common.cancel") }}</ElButton>
+        <ElButton type="primary" :loading="saving" @click="submit">{{
+          t("ai.common.save")
+        }}</ElButton>
       </template>
     </ElDialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref } from "vue";
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from "element-plus";
 import {
   Delete,
@@ -168,6 +216,7 @@ import KnowledgeAPI, {
 import FaAiPageHeader from "@/views/module_ai/components/FaAiPageHeader.vue";
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
 import { useIndexingList } from "../useIndexingList";
+import { t } from "@/locales";
 
 defineOptions({ name: "AiKnowledge" });
 
@@ -191,9 +240,9 @@ const form = reactive<KnowledgeBaseForm>({
   is_enabled: true,
 });
 
-const rules: FormRules = {
-  name: [{ required: true, message: "请输入知识库名称", trigger: "blur" }],
-};
+const rules = computed<FormRules>(() => ({
+  name: [{ required: true, message: t("ai.knowledge.nameRequired"), trigger: "blur" }],
+}));
 
 const { rows, total, loading, loadError, pollingPaused, loadData } = useIndexingList(
   async () => (await KnowledgeAPI.listKnowledgeBase({ ...query })).data?.data,
@@ -230,7 +279,7 @@ const submit = async () => {
     let created: KnowledgeBase | undefined;
     if (editingId.value) {
       await KnowledgeAPI.updateKnowledgeBase(editingId.value, form);
-      ElMessage.success("保存成功");
+      ElMessage.success(t("ai.common.saveSuccess"));
     } else {
       const res = await KnowledgeAPI.createKnowledgeBase(form);
       created = res.data?.data;
@@ -239,14 +288,18 @@ const submit = async () => {
     await loadData();
     if (created?.id) {
       try {
-        await ElMessageBox.confirm("知识库已创建，是否现在去上传文档？", "去上传文档", {
-          confirmButtonText: "去上传文档",
-          cancelButtonText: "稍后再说",
-          type: "success",
-        });
+        await ElMessageBox.confirm(
+          t("ai.knowledge.uploadPromptMessage"),
+          t("ai.knowledge.uploadPromptTitle"),
+          {
+            confirmButtonText: t("ai.knowledge.uploadPromptConfirm"),
+            cancelButtonText: t("ai.knowledge.uploadPromptCancel"),
+            type: "success",
+          }
+        );
         goUploadDocuments(created);
       } catch {
-        ElMessage.success("知识库已创建");
+        ElMessage.success(t("ai.knowledge.createdSuccess"));
       }
     }
   } finally {
@@ -277,9 +330,13 @@ const handleRowAction = (command: string, row: KnowledgeBase) => {
 
 const remove = async (row: KnowledgeBase) => {
   if (!row.id) return;
-  await ElMessageBox.confirm(`确认删除知识库「${row.name}」？`, "删除确认", { type: "warning" });
+  await ElMessageBox.confirm(
+    t("ai.knowledge.deleteConfirmMessage", { name: row.name }),
+    t("ai.common.deleteConfirmTitle"),
+    { type: "warning" }
+  );
   await KnowledgeAPI.deleteKnowledgeBase([row.id]);
-  ElMessage.success("删除成功");
+  ElMessage.success(t("ai.common.deleteSuccess"));
   await loadData();
 };
 

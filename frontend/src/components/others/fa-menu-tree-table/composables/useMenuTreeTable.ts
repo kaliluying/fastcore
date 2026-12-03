@@ -1,6 +1,7 @@
 import { ref, watch, nextTick, computed, h } from "vue";
 import type { TableInstance, CheckboxValueType } from "element-plus";
 import FaMenuRouteIcon from "@/components/others/fa-menu-route-icon/index.vue";
+import { formatMenuTitle } from "@/utils/navigation";
 
 // ---- 类型常量 ----
 const DIR_TYPE = 1;
@@ -68,7 +69,9 @@ export function useMenuTreeTable(rawProps: MenuTreeTableProps) {
     const lower = text.toLowerCase();
 
     function walk(n: MenuTreeNode): MenuTreeNode | null {
-      const nameMatch = (n.name || "").toLowerCase().includes(lower);
+      const rawName = (n.name || "").toLowerCase();
+      const localizedName = formatMenuTitle(n.name || "").toLowerCase();
+      const nameMatch = rawName.includes(lower) || localizedName.includes(lower);
       const filteredChildren = n.children?.map(walk).filter(Boolean) ?? [];
 
       if (nameMatch || filteredChildren.length > 0) {
@@ -125,7 +128,7 @@ export function useMenuTreeTable(rawProps: MenuTreeTableProps) {
   }
 
   function formatMenuName(row: MenuTreeNode) {
-    const name = row.name || "";
+    const name = formatMenuTitle(row.name || "");
     if (row.icon) {
       return h("span", { class: "inline-flex items-center gap-1.5" }, [
         h(FaMenuRouteIcon, { icon: row.icon, style: { verticalAlign: "-0.15em" } }),

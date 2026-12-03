@@ -1,16 +1,18 @@
 <!-- 角色管理：Art + useTable；操作列最多 3 个外露 +「更多」 -->
 <template>
   <div class="fa-full-height management-page">
-    <FaPageHeader title="角色管理" description="维护角色与授权范围，让每位用户拥有合适的操作权限。">
+    <FaPageHeader :title="t('system.role.title')" :description="t('system.role.description')">
       <template #actions>
         <ElButton
           :aria-expanded="showSearchBar"
           aria-controls="role-filters"
           @click="showSearchBar = !showSearchBar"
         >
-          {{ showSearchBar ? "收起筛选" : "展开筛选" }}
+          {{ showSearchBar ? t("system.crud.collapseFilters") : t("system.crud.expandFilters") }}
         </ElButton>
-        <ElButton :loading="loading" @click="refreshData">刷新列表</ElButton>
+        <ElButton :loading="loading" @click="refreshData">{{
+          t("system.crud.refreshList")
+        }}</ElButton>
       </template>
     </FaPageHeader>
     <div class="fa-management-page">
@@ -38,8 +40,10 @@
         :style="{ 'margin-top': showSearchBar ? '12px' : '0' }"
       >
         <div class="management-list-heading">
-          <h2>角色列表</h2>
-          <span role="status">已选择 {{ selectedIds.length }} 个角色</span>
+          <h2>{{ t("system.role.listHeading") }}</h2>
+          <span role="status">{{
+            t("system.role.selectedCount", { count: selectedIds.length })
+          }}</span>
         </div>
         <FaTableHeader
           v-model:columns="columnChecks"
@@ -72,7 +76,7 @@
           :columns="displayColumns"
           :pagination="pagination"
           :scrollbar-tabindex="0"
-          empty-text="暂无匹配角色，请调整筛选条件"
+          :empty-text="t('system.role.emptyText')"
           @retry="refreshData"
           @selection-change="onTableSelectionChange"
           @pagination:size-change="handleSizeChange"
@@ -89,7 +93,9 @@
         :form-mode="dialogVisible.type"
         :confirm-loading="submitLoading"
         :form-data="formData"
-        :confirm-text="dialogVisible.type === 'detail' ? '关闭' : '保存角色'"
+        :confirm-text="
+          dialogVisible.type === 'detail' ? t('system.crud.close') : t('system.role.saveRole')
+        "
         @cancel="handleCloseDialog"
         @confirm="dialogVisible.type === 'detail' ? handleCloseDialog() : handleSubmit()"
       >
@@ -101,8 +107,16 @@
             max-height="75vh"
           >
             <template #data_scope="{ row }">
-              <FaStatusTag v-if="row?.data_scope === 1" type="primary" label="仅本人数据权限" />
-              <FaStatusTag v-else-if="row?.data_scope === 4" type="success" label="全部数据权限" />
+              <FaStatusTag
+                v-if="row?.data_scope === 1"
+                type="primary"
+                :label="t('system.role.onlySelfScope')"
+              />
+              <FaStatusTag
+                v-else-if="row?.data_scope === 4"
+                type="success"
+                :label="t('system.role.allScope')"
+              />
             </template>
           </FaDescriptions>
         </template>
@@ -126,8 +140,8 @@
           >
             <template #status>
               <ElRadioGroup v-model="formData.status">
-                <ElRadio :value="0">启用</ElRadio>
-                <ElRadio :value="1">停用</ElRadio>
+                <ElRadio :value="0">{{ t("system.crud.enabled") }}</ElRadio>
+                <ElRadio :value="1">{{ t("system.crud.disabled") }}</ElRadio>
               </ElRadioGroup>
             </template>
           </FaForm>
@@ -179,6 +193,7 @@ import type { FormItem } from "@/components/forms/fa-form/index.vue";
 import type FaForm from "@/components/forms/fa-form/index.vue";
 import { ElMessage } from "element-plus";
 import FaPermissonDrawer from "./components/FaPermissonDrawer.vue";
+import { t } from "@/locales";
 
 defineOptions({
   name: "Role",
@@ -219,12 +234,12 @@ function buildRoleRowActions(
   }
 ): TableOperationAction[] {
   const isSys = row.id === 1;
-  const warnSys = () => ElMessage.warning("系统默认角色，不可操作");
+  const warnSys = () => ElMessage.warning(t("system.role.sysDefaultWarn"));
 
   const all: TableOperationAction[] = [
     {
       key: "perm",
-      label: "分配权限",
+      label: t("system.role.assignPerm"),
       artType: "view",
       icon: "ri:shield-keyhole-line",
       iconColor: "var(--el-color-primary)",
@@ -240,14 +255,14 @@ function buildRoleRowActions(
     },
     {
       key: "detail",
-      label: "详情",
+      label: t("system.crud.detail"),
       artType: "view",
       perm: "module_system:role:detail",
       run: () => ctx.onDetail(row.id!),
     },
     {
       key: "edit",
-      label: "编辑",
+      label: t("system.crud.edit"),
       artType: "edit",
       icon: "ri:edit-2-line",
       perm: "module_system:role:update",
@@ -262,7 +277,7 @@ function buildRoleRowActions(
     },
     {
       key: "delete",
-      label: "删除",
+      label: t("system.crud.delete"),
       artType: "delete",
       icon: "ri:delete-bin-4-line",
       perm: "module_system:role:delete",
@@ -295,26 +310,26 @@ const showSearchBar = ref(true);
 const searchBarRef = ref<InstanceType<typeof FaSearchBar> | null>(null);
 const searchBarRules: Record<string, unknown> = {};
 
-const statusOptions = ref([
-  { label: "启用", value: "true" },
-  { label: "停用", value: "false" },
+const statusOptions = computed(() => [
+  { label: t("system.crud.enabled"), value: "true" },
+  { label: t("system.crud.disabled"), value: "false" },
 ]);
 
 const roleSearchItems = computed<SearchFormItem[]>(() => [
   {
-    label: "角色名称",
+    label: t("system.role.roleName"),
     key: "name",
     type: "input",
-    placeholder: "请输入角色名称",
+    placeholder: t("system.role.roleNamePlaceholder"),
     clearable: true,
     span: 6,
   },
   {
-    label: "状态",
+    label: t("system.crud.status"),
     key: "status",
     type: "select",
     props: {
-      placeholder: "请选择状态",
+      placeholder: t("system.crud.selectStatusPlaceholder"),
       options: statusOptions.value,
       clearable: true,
     },
@@ -357,23 +372,27 @@ const { dialogVisible } = useCrudDialog();
 
 const detailFormData = ref<RoleTable>({} as RoleTable);
 
-const roleDetailItems: import("@/components/others/fa-descriptions/index.vue").DescriptionsItem[] =
-  [
-    { label: "角色名称", prop: "name" },
-    { label: "排序", prop: "order" },
-    { label: "角色编码", prop: "code" },
-    { label: "数据权限", prop: "data_scope", slot: "data_scope" },
-    {
-      label: "状态",
-      prop: "status",
-      tag: {
-        map: { "0": { type: "success", text: "启用" }, "1": { type: "danger", text: "停用" } },
+const roleDetailItems = computed<
+  import("@/components/others/fa-descriptions/index.vue").DescriptionsItem[]
+>(() => [
+  { label: t("system.role.roleName"), prop: "name" },
+  { label: t("system.crud.order"), prop: "order" },
+  { label: t("system.role.roleCode"), prop: "code" },
+  { label: t("system.role.dataScope"), prop: "data_scope", slot: "data_scope" },
+  {
+    label: t("system.crud.status"),
+    prop: "status",
+    tag: {
+      map: {
+        "0": { type: "success", text: t("system.crud.enabled") },
+        "1": { type: "danger", text: t("system.crud.disabled") },
       },
     },
-    { label: "创建时间", prop: "created_time" },
-    { label: "更新时间", prop: "updated_time" },
-    { label: "描述", prop: "description", span: 4 },
-  ];
+  },
+  { label: t("system.crud.createdTime"), prop: "created_time" },
+  { label: t("system.crud.updatedTime"), prop: "updated_time" },
+  { label: t("system.crud.description"), prop: "description", span: 4 },
+]);
 
 const formData = ref<RoleForm>({
   id: undefined,
@@ -386,19 +405,19 @@ const formData = ref<RoleForm>({
 
 const CODE_PATTERN = /^[A-Za-z][A-Za-z0-9_]{1,15}$/;
 
-const rules = reactive({
-  name: [{ required: true, message: "请输入角色名称", trigger: "blur" }],
+const rules = computed(() => ({
+  name: [{ required: true, message: t("system.role.nameRequired"), trigger: "blur" }],
   code: [
-    { required: true, message: "请输入角色编码", trigger: "blur" },
+    { required: true, message: t("system.role.codeRequired"), trigger: "blur" },
     {
       pattern: CODE_PATTERN,
-      message: "字母开头，2-16位字母/数字/下划线",
+      message: t("system.role.codePatternMsg"),
       trigger: "blur",
     },
   ],
-  order: [{ required: true, message: "请输入角色排序", trigger: "blur" }],
-  status: [{ required: true, message: "请选择状态", trigger: "blur" }],
-});
+  order: [{ required: true, message: t("system.role.orderRequired"), trigger: "blur" }],
+  status: [{ required: true, message: t("system.role.statusRequired"), trigger: "blur" }],
+}));
 
 const dataFormRef = ref<InstanceType<typeof FaForm> | null>(null);
 const roleFormRenderKey = ref(0);
@@ -422,7 +441,11 @@ const { submitLoading, handleCloseDialog, handleOpenDialog, handleSubmit } = use
   detailApi: RoleAPI.detailRole,
   createApi: RoleAPI.createRole,
   updateApi: RoleAPI.updateRole,
-  titles: { create: "新增角色", update: "修改角色", detail: "角色详情" },
+  titles: () => ({
+    create: t("system.role.createTitle"),
+    update: t("system.role.updateTitle"),
+    detail: t("system.role.detailTitle"),
+  }),
   detailFormData,
   onCreateSuccess: async () => {
     await refreshCreate();
@@ -454,14 +477,14 @@ const opCtx = {
 
 const roleDialogFormItems = computed<FormItem[]>(() => [
   {
-    label: "角色名称",
+    label: t("system.role.roleName"),
     key: "name",
     type: "input",
     span: 24,
-    props: { placeholder: "请输入角色名称" },
+    props: { placeholder: t("system.role.roleNamePlaceholder") },
   },
   {
-    label: "排序",
+    label: t("system.crud.order"),
     key: "order",
     type: "number",
     span: 24,
@@ -472,25 +495,25 @@ const roleDialogFormItems = computed<FormItem[]>(() => [
     },
   },
   {
-    label: "角色编码",
+    label: t("system.role.roleCode"),
     key: "code",
     type: "input",
     span: 24,
     props: {
-      placeholder: "字母开头，2-16位字母/数字/下划线",
+      placeholder: t("system.role.roleCodePlaceholder"),
       maxlength: 16,
       showWordLimit: true,
     },
   },
   {
-    label: "状态",
+    label: t("system.crud.status"),
     key: "status",
     type: "input",
     span: 24,
     placeholder: "",
   },
   {
-    label: "描述",
+    label: t("system.crud.description"),
     key: "description",
     type: "input",
     span: 24,
@@ -499,7 +522,7 @@ const roleDialogFormItems = computed<FormItem[]>(() => [
       rows: 4,
       maxlength: 100,
       showWordLimit: true,
-      placeholder: "请输入描述",
+      placeholder: t("system.role.descPlaceholder"),
     },
   },
 ]);
@@ -530,34 +553,49 @@ const {
     },
     columnsFactory: resolveStatusColumns<RoleTable>(() => [
       { type: "selection", width: 48, fixed: "left" },
-      { type: "globalIndex", width: 56, label: "序号" },
-      { prop: "name", label: "角色名称", minWidth: 100, showOverflowTooltip: true },
-      { prop: "code", label: "角色编码", minWidth: 100, showOverflowTooltip: true },
+      { type: "globalIndex", width: 56, label: t("system.crud.index") },
+      { prop: "name", label: t("system.role.roleName"), minWidth: 100, showOverflowTooltip: true },
+      { prop: "code", label: t("system.role.roleCode"), minWidth: 100, showOverflowTooltip: true },
       {
         prop: "data_scope",
-        label: "数据权限",
+        label: t("system.role.dataScope"),
         minWidth: 200,
         status: {
-          1: { type: "primary", text: "仅本人数据权限" },
-          4: { type: "success", text: "全部数据权限" },
+          1: { type: "primary", text: t("system.role.onlySelfScope") },
+          4: { type: "success", text: t("system.role.allScope") },
         },
       },
-      { prop: "order", label: "排序", width: 80, showOverflowTooltip: true },
+      { prop: "order", label: t("system.crud.order"), width: 80, showOverflowTooltip: true },
       {
         prop: "status",
-        label: "状态",
+        label: t("system.crud.status"),
         width: 88,
         status: {
-          0: { type: "success", text: "启用" },
-          1: { type: "danger", text: "停用" },
+          0: { type: "success", text: t("system.crud.enabled") },
+          1: { type: "danger", text: t("system.crud.disabled") },
         },
       },
-      { prop: "description", label: "描述", minWidth: 100, showOverflowTooltip: true },
-      { prop: "created_time", label: "创建时间", width: 168, showOverflowTooltip: true },
-      { prop: "updated_time", label: "更新时间", width: 168, showOverflowTooltip: true },
+      {
+        prop: "description",
+        label: t("system.crud.description"),
+        minWidth: 100,
+        showOverflowTooltip: true,
+      },
+      {
+        prop: "created_time",
+        label: t("system.crud.createdTime"),
+        width: 168,
+        showOverflowTooltip: true,
+      },
+      {
+        prop: "updated_time",
+        label: t("system.crud.updatedTime"),
+        width: 168,
+        showOverflowTooltip: true,
+      },
       {
         prop: "operation",
-        label: "操作",
+        label: t("system.crud.operation"),
         width: 220,
         fixed: "right",
         align: "right",
@@ -639,7 +677,7 @@ async function handleBatchDelete() {
 async function handleMoreClick(status: number) {
   const ids = selectedIds.value;
   if (!ids.length) {
-    ElMessage.warning("请先选择要操作的数据");
+    ElMessage.warning(t("system.crud.selectFirstWarn"));
     return;
   }
   try {

@@ -3,24 +3,29 @@
     <div class="header-titles">
       <div class="status-badge" aria-hidden="true">
         <span class="badge-dot" />
-        <span>AI 知识管理</span>
+        <span>{{ t("system.home.bannerBadge") }}</span>
       </div>
-      <h1>工作台</h1>
+      <h1>{{ t("system.home.bannerTitle") }}</h1>
       <p>
-        欢迎回来<span v-if="userName">，{{ userName }}</span
-        >。聚焦智能知识检索与核心业务运转。
+        {{ t("system.home.bannerGreetingPrefix")
+        }}<span v-if="userName">{{ t("system.home.bannerGreetingComma") }}{{ userName }}</span
+        >{{ t("system.home.bannerGreetingSuffix") }}
       </p>
     </div>
     <div class="home-health" :class="`home-health--${healthState}`" role="status">
       <button
         type="button"
         :disabled="healthLoading"
-        :aria-label="`刷新基础服务状态：${healthLoading ? healthLabels.loading : healthLabels[healthState]}`"
+        :aria-label="
+          t('system.home.bannerRefreshAria', {
+            status: healthLoading ? healthLabels.loading : healthLabels[healthState],
+          })
+        "
         @click="$emit('refresh')"
       >
         <span class="home-health__dot" aria-hidden="true" />
         <span class="health-text">{{
-          healthLoading ? "正在检查基础服务" : healthLabels[healthState]
+          healthLoading ? t("system.home.healthLoading") : healthLabels[healthState]
         }}</span>
         <FaSvgIcon
           icon="ri:refresh-line"
@@ -36,6 +41,9 @@
 </template>
 
 <script setup lang="ts">
+import { computed } from "vue";
+import { t } from "@/locales";
+
 defineOptions({ name: "HomeBanner" });
 
 defineProps<{
@@ -47,12 +55,12 @@ defineProps<{
 
 defineEmits<{ refresh: [] }>();
 
-const healthLabels = {
-  loading: "正在检查基础服务",
-  healthy: "基础服务正常",
-  degraded: "基础服务异常 · 重试",
-  unavailable: "状态暂不可用 · 重试",
-};
+const healthLabels = computed(() => ({
+  loading: t("system.home.healthLoading"),
+  healthy: t("system.home.healthHealthy"),
+  degraded: t("system.home.healthDegraded"),
+  unavailable: t("system.home.healthUnavailableBtn"),
+}));
 </script>
 
 <style scoped lang="scss">

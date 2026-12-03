@@ -4,7 +4,7 @@
       <Icon :icon="stageIcon" class="fa-ai-process-status__icon" />
       <span class="fa-ai-process-status__label">{{ stageLabel }}</span>
       <span v-if="elapsedSeconds !== undefined" class="fa-ai-process-status__elapsed">
-        {{ elapsedSeconds }} 秒
+        {{ t("ai.processStatus.elapsedSeconds", { seconds: elapsedSeconds }) }}
       </span>
     </template>
   </div>
@@ -13,27 +13,28 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { Icon } from "@iconify/vue";
+import { t } from "@/locales";
 import type { ChatProcessStage } from "../chat/types";
 
 defineOptions({ name: "FaAiProcessStatus" });
 
 const props = defineProps<{ stage: ChatProcessStage; elapsedSeconds?: number }>();
 
-const stageConfig: Record<ChatProcessStage, { label: string; icon: string }> = {
+const stageConfig = computed<Record<ChatProcessStage, { label: string; icon: string }>>(() => ({
   idle: { label: "", icon: "" },
-  preparing: { label: "请求已发送，等待处理", icon: "ri:time-line" },
-  routing: { label: "正在判断是否需要日志工具", icon: "ri:route-line" },
-  querying_logs: { label: "正在只读查询运行日志", icon: "ri:search-eye-line" },
-  analyzing: { label: "正在分析日志证据", icon: "svg-spinners:3-dots-fade" },
-  retrieving: { label: "正在检索", icon: "ri:search-eye-line" },
-  reranking: { label: "正在重排", icon: "ri:sort-desc" },
-  generating: { label: "正在生成", icon: "svg-spinners:3-dots-fade" },
-  complete: { label: "生成完成", icon: "ri:check-line" },
-  error: { label: "生成失败", icon: "ri:error-warning-line" },
-};
+  preparing: { label: t("ai.processStatus.preparing"), icon: "ri:time-line" },
+  routing: { label: t("ai.processStatus.routing"), icon: "ri:route-line" },
+  querying_logs: { label: t("ai.processStatus.queryingLogs"), icon: "ri:search-eye-line" },
+  analyzing: { label: t("ai.processStatus.analyzing"), icon: "svg-spinners:3-dots-fade" },
+  retrieving: { label: t("ai.processStatus.retrieving"), icon: "ri:search-eye-line" },
+  reranking: { label: t("ai.processStatus.reranking"), icon: "ri:sort-desc" },
+  generating: { label: t("ai.processStatus.generating"), icon: "svg-spinners:3-dots-fade" },
+  complete: { label: t("ai.processStatus.complete"), icon: "ri:check-line" },
+  error: { label: t("ai.processStatus.error"), icon: "ri:error-warning-line" },
+}));
 
-const stageLabel = computed(() => stageConfig[props.stage]?.label ?? "");
-const stageIcon = computed(() => stageConfig[props.stage]?.icon ?? "");
+const stageLabel = computed(() => stageConfig.value[props.stage]?.label ?? "");
+const stageIcon = computed(() => stageConfig.value[props.stage]?.icon ?? "");
 </script>
 
 <style scoped lang="scss">

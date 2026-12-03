@@ -12,7 +12,9 @@
         aria-hidden="true"
       />
       <div class="fa-exception-panel__copy">
-        <span class="fa-exception-panel__eyebrow">错误代码 {{ data.title }}</span>
+        <span class="fa-exception-panel__eyebrow"
+          >{{ t("exception.errorCode") }} {{ data.title }}</span
+        >
         <h1 ref="headingRef" :id="'exception-title-' + data.title" tabindex="-1">
           {{ data.desc }}
         </h1>
@@ -29,6 +31,7 @@
 import { useCommon } from "@/hooks/core/useCommon";
 import { useUserStore } from "@stores";
 import { computed, onMounted, ref } from "vue";
+import { t } from "@/locales";
 
 const router = useRouter();
 const userStore = useUserStore();
@@ -55,12 +58,12 @@ const props = withDefaults(
 const { homePath } = useCommon();
 const recoveryHint = computed(() => {
   const hints: Record<string, string> = {
-    "401": "请确认登录状态。尚未登录时，返回后可重新登录。",
-    "403": "当前账号没有访问权限，请返回工作台或联系管理员确认授权。",
-    "404": "请检查页面地址，或从工作台重新打开所需功能。",
-    "500": "请求未能完成，请稍后重新操作；如果持续出现，请联系管理员。",
+    "401": t("exception.hint401"),
+    "403": t("exception.hint403"),
+    "404": t("exception.hint404"),
+    "500": t("exception.hint500"),
   };
-  return hints[props.data.title] || "你可以返回工作台继续操作。";
+  return hints[props.data.title] || t("exception.hintDefault");
 });
 
 onMounted(() => headingRef.value?.focus({ preventScroll: true }));

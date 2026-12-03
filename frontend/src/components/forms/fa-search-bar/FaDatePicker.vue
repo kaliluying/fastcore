@@ -6,9 +6,9 @@
       :type="pickerType"
       :format="pickerFormat"
       :value-format="pickerFormat"
-      :range-separator="rangeSeparator"
-      :start-placeholder="startPlaceholder"
-      :end-placeholder="endPlaceholder"
+      :range-separator="resolvedRangeSeparator"
+      :start-placeholder="resolvedStartPlaceholder"
+      :end-placeholder="resolvedEndPlaceholder"
       :shortcuts="isRangeType ? shortcuts : undefined"
       v-bind="$attrs"
       @update:model-value="(val) => emit('update:model-value', val)"
@@ -19,6 +19,7 @@
 <script setup lang="ts">
 import { computed } from "vue";
 import { DATE_FORMAT, DATE_TIME_FORMAT } from "@/utils/common";
+import { t } from "@/locales";
 
 type DatePickerType =
   | "year"
@@ -44,10 +45,17 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {
   type: "datetimerange",
-  rangeSeparator: "至",
-  startPlaceholder: "开始日期",
-  endPlaceholder: "结束日期",
 });
+
+const resolvedRangeSeparator = computed(
+  () => props.rangeSeparator ?? t("datePicker.rangeSeparator")
+);
+const resolvedStartPlaceholder = computed(
+  () => props.startPlaceholder ?? t("datePicker.startPlaceholder")
+);
+const resolvedEndPlaceholder = computed(
+  () => props.endPlaceholder ?? t("datePicker.endPlaceholder")
+);
 
 interface Emits {
   (e: "update:model-value", value: any): void;
@@ -85,9 +93,9 @@ const pickerFormat = computed(() => {
 const pickerType = computed(() => props.type);
 
 /** 快捷选项（仅范围选择器展示） */
-const shortcuts = [
+const shortcuts = computed(() => [
   {
-    text: "近一天",
+    text: t("datePicker.last1Day"),
     value: () => {
       const end = new Date();
       const start = new Date();
@@ -96,7 +104,7 @@ const shortcuts = [
     },
   },
   {
-    text: "近三天",
+    text: t("datePicker.last3Days"),
     value: () => {
       const end = new Date();
       const start = new Date();
@@ -105,7 +113,7 @@ const shortcuts = [
     },
   },
   {
-    text: "近一周",
+    text: t("datePicker.last7Days"),
     value: () => {
       const end = new Date();
       const start = new Date();
@@ -114,7 +122,7 @@ const shortcuts = [
     },
   },
   {
-    text: "近一个月",
+    text: t("datePicker.last30Days"),
     value: () => {
       const end = new Date();
       const start = new Date();
@@ -123,7 +131,7 @@ const shortcuts = [
     },
   },
   {
-    text: "近三个月",
+    text: t("datePicker.last90Days"),
     value: () => {
       const end = new Date();
       const start = new Date();
@@ -131,7 +139,7 @@ const shortcuts = [
       return [start, end];
     },
   },
-];
+]);
 </script>
 
 <style lang="scss" scoped>

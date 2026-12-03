@@ -4,7 +4,7 @@
     <ElDropdown v-if="hasAnyAuthItem">
       <FaIconButton
         icon="ri:more-2-fill"
-        label="更多操作"
+        :label="t('more.actions')"
         class="size-8! bg-g-200 dark:bg-g-300/45 text-sm"
       />
       <template #dropdown>
@@ -29,6 +29,7 @@
 
 <script setup lang="ts">
 import { useAuth } from "@/hooks/core/useAuth";
+import { t } from "@/locales";
 import type { ButtonMoreItem } from "./types";
 
 defineOptions({ name: "FaButtonMore" });

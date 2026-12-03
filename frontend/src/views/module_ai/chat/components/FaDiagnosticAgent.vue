@@ -2,18 +2,17 @@
   <ElDrawer
     :model-value="visible"
     append-to-body
-    title="诊断 Agent"
+    :title="t('ai.diagnosticAgent.drawerTitle')"
     size="min(100vw, 860px)"
     @update:model-value="emit('update:modelValue', $event)"
   >
     <div class="diagnostic-agent">
       <p class="agent-notice">
-        根据目标查询所选知识库与运行日志，展示执行过程和诊断依据。修改业务数据的操作会先给出变更预览，必须由你逐项批准后才会执行。
-        关闭面板或离开页面后任务继续，可从最近任务重新查看；停止任务请点击“取消任务”。
+        {{ t("ai.diagnosticAgent.notice") }}
       </p>
 
-      <section aria-label="最近诊断任务" class="agent-history">
-        <label for="agent-history">最近任务（最多 20 条）</label>
+      <section :aria-label="t('ai.diagnosticAgent.historySectionAria')" class="agent-history">
+        <label for="agent-history">{{ t("ai.diagnosticAgent.historyLabel") }}</label>
         <div class="agent-row">
           <ElSelect
             id="agent-history"
@@ -21,9 +20,9 @@
             :disabled="mutating"
             :loading="loadingRuns"
             fit-input-width
-            placeholder="选择任务查看或继续跟踪"
-            no-data-text="暂无诊断任务，请在下方填写目标"
-            aria-label="最近诊断任务"
+            :placeholder="t('ai.diagnosticAgent.historyPlaceholder')"
+            :no-data-text="t('ai.diagnosticAgent.historyEmptyOption')"
+            :aria-label="t('ai.diagnosticAgent.historySectionAria')"
             @update:model-value="selectRun"
           >
             <ElOption
@@ -34,12 +33,12 @@
             />
           </ElSelect>
           <ElButton :loading="loadingRuns" :disabled="mutating" @click="loadRuns">
-            刷新列表
+            {{ t("ai.diagnosticAgent.refreshList") }}
           </ElButton>
         </div>
         <p v-if="listError" role="alert" class="agent-error">{{ listError }}</p>
         <p v-else-if="!loadingRuns && !runs.length" class="agent-muted">
-          暂无诊断任务。选择数据来源并描述目标，即可开始。
+          {{ t("ai.diagnosticAgent.emptyRuns") }}
         </p>
       </section>
 
@@ -48,7 +47,7 @@
         :disabled="mutating || !!pendingSubmission"
         @submit.prevent="submit"
       >
-        <ElFormItem label="诊断目标">
+        <ElFormItem :label="t('ai.diagnosticAgent.goalLabel')">
           <ElInput
             v-model="goal"
             type="textarea"
@@ -56,11 +55,11 @@
             :maxlength="4000"
             show-word-limit
             resize="vertical"
-            aria-label="诊断目标"
-            placeholder="例如：结合操作手册，分析最近接口超时的可能原因，并给出排查建议。"
+            :aria-label="t('ai.diagnosticAgent.goalLabel')"
+            :placeholder="t('ai.diagnosticAgent.goalPlaceholder')"
           />
         </ElFormItem>
-        <ElFormItem label="知识库（最多 10 个）">
+        <ElFormItem :label="t('ai.diagnosticAgent.knowledgeLabel')">
           <ElSelect
             v-model="knowledgeBaseIds"
             multiple
@@ -71,9 +70,9 @@
             fit-input-width
             :multiple-limit="10"
             :loading="loadingSources"
-            aria-label="诊断使用的知识库"
-            placeholder="选择可查询的知识库"
-            no-data-text="暂无可用知识库"
+            :aria-label="t('ai.diagnosticAgent.knowledgeAria')"
+            :placeholder="t('ai.diagnosticAgent.knowledgePlaceholder')"
+            :no-data-text="t('ai.diagnosticAgent.knowledgeEmpty')"
           >
             <ElOption
               v-for="item in knowledgeBases"
@@ -88,7 +87,7 @@
           :disabled="!canUseRuntimeLogs || loadingSources"
           aria-describedby="agent-log-availability"
         >
-          查询运行日志
+          {{ t("ai.diagnosticAgent.queryLogsCheckbox") }}
         </ElCheckbox>
         <p id="agent-log-availability" class="agent-muted">{{ logAvailabilityText }}</p>
         <p v-if="sourceError" role="alert" class="agent-error">{{ sourceError }}</p>
@@ -98,7 +97,7 @@
           :disabled="mutating || !!pendingSubmission"
           @click="loadSources"
         >
-          重试加载数据来源
+          {{ t("ai.diagnosticAgent.retryLoadSources") }}
         </ElButton>
         <div class="agent-actions">
           <ElButton
@@ -107,63 +106,98 @@
             :loading="submitting"
             :disabled="!canSubmit"
           >
-            开始诊断
+            {{ t("ai.diagnosticAgent.startDiagnosis") }}
           </ElButton>
-          <span v-if="!hasTools" class="agent-muted">请至少选择一个知识库或启用运行日志。</span>
-          <span v-else-if="isActive" class="agent-muted">当前任务结束后可再次提交。</span>
+          <span v-if="!hasTools" class="agent-muted">{{
+            t("ai.diagnosticAgent.needSourceHint")
+          }}</span>
+          <span v-else-if="isActive" class="agent-muted">{{
+            t("ai.diagnosticAgent.waitActiveHint")
+          }}</span>
         </div>
       </ElForm>
 
       <div v-if="submitError" role="alert" class="agent-error">
         <p>{{ submitError }}</p>
         <ElButton v-if="pendingSubmission" :loading="submitting" @click="submit">
-          重试提交（避免重复创建）
+          {{ t("ai.diagnosticAgent.retrySubmit") }}
         </ElButton>
       </div>
 
-      <section v-if="selectedRunId" aria-label="诊断任务详情" class="agent-detail">
+      <section
+        v-if="selectedRunId"
+        :aria-label="t('ai.diagnosticAgent.detailAria')"
+        class="agent-detail"
+      >
         <div class="agent-row agent-detail-heading">
-          <h3>诊断过程</h3>
+          <h3>{{ t("ai.diagnosticAgent.detailTitle") }}</h3>
           <span v-if="run" role="status" aria-live="polite">
             {{ statusLabels[run.status] }}
           </span>
           <ElButton :loading="refreshing" :disabled="mutating" @click="refreshRun">
-            {{ detailError ? "重试更新" : "刷新状态" }}
+            {{
+              detailError
+                ? t("ai.diagnosticAgent.retryUpdate")
+                : t("ai.diagnosticAgent.refreshStatus")
+            }}
           </ElButton>
           <ElButton v-if="isActive" :loading="cancelling" :disabled="submitting" @click="cancel">
-            取消任务
+            {{ t("ai.diagnosticAgent.cancelTask") }}
           </ElButton>
         </div>
         <div v-if="detailError" role="alert" class="agent-error">{{ detailError }}</div>
         <div v-if="cancelError" role="alert" class="agent-error">{{ cancelError }}</div>
-        <p v-if="!run && refreshing" role="status" class="agent-muted">正在加载任务详情…</p>
+        <p v-if="!run && refreshing" role="status" class="agent-muted">
+          {{ t("ai.diagnosticAgent.loadingDetail") }}
+        </p>
         <template v-if="run">
           <p class="agent-goal">{{ run.goal }}</p>
           <p class="agent-muted">
-            更新于 {{ formatTime(run.updated_at) }} · 模型调用 {{ run.model_calls }} 次 · 工具调用
-            {{ run.tool_calls }} 次 · 执行尝试 {{ run.attempts }} 次
-          </p>
-          <p class="agent-muted">
-            数据来源：{{ run.knowledge_base_ids.length }} 个知识库{{
-              run.use_runtime_logs ? "、运行日志" : ""
+            {{
+              t("ai.diagnosticAgent.runMeta", {
+                updatedAt: formatTime(run.updated_at) || "",
+                modelCalls: run.model_calls,
+                toolCalls: run.tool_calls,
+                attempts: run.attempts,
+              })
             }}
           </p>
-          <div class="agent-progress" aria-label="诊断进度">
+          <p class="agent-muted">
+            {{
+              t("ai.diagnosticAgent.dataSources", {
+                kbCount: run.knowledge_base_ids.length,
+                logsSuffix: run.use_runtime_logs ? t("ai.diagnosticAgent.dataSourcesWithLogs") : "",
+              })
+            }}
+          </p>
+          <div class="agent-progress" :aria-label="t('ai.diagnosticAgent.progressAria')">
             <div class="agent-stage">
-              <span class="agent-muted">当前阶段</span>
-              <strong>{{ detailError ? "状态待确认" : currentStage.label }}</strong>
+              <span class="agent-muted">{{ t("ai.diagnosticAgent.currentStage") }}</span>
+              <strong>{{
+                detailError ? t("ai.diagnosticAgent.stageUnknown") : currentStage.label
+              }}</strong>
             </div>
             <div class="agent-timing">
               <span
-                >总耗时 <strong data-testid="agent-total-time">{{ totalDuration }}</strong></span
+                >{{ t("ai.diagnosticAgent.totalDuration") }}
+                <strong data-testid="agent-total-time">{{ totalDuration }}</strong></span
               >
               <span>
-                {{ isActive ? "当前阶段耗时" : "最后阶段耗时" }}
+                {{
+                  isActive
+                    ? t("ai.diagnosticAgent.currentStageDuration")
+                    : t("ai.diagnosticAgent.lastStageDuration")
+                }}
                 <strong data-testid="agent-stage-time">{{ stageDuration }}</strong>
               </span>
             </div>
           </div>
-          <ol v-if="timeline.length" class="agent-events" aria-label="诊断执行记录" tabindex="0">
+          <ol
+            v-if="timeline.length"
+            class="agent-events"
+            :aria-label="t('ai.diagnosticAgent.eventsAria')"
+            tabindex="0"
+          >
             <li v-for="item in timeline" :key="item.key">
               <article v-if="item.kind === 'tool'" class="agent-tool-card">
                 <button
@@ -174,24 +208,46 @@
                   @click="toggleTool(item.key)"
                 >
                   <span class="agent-tool-heading">
-                    <strong>工具：{{ toolNames[item.name] || item.name }}</strong>
+                    <strong>{{
+                      t("ai.diagnosticAgent.toolPrefix", {
+                        name: toolNames[item.name] || item.name,
+                      })
+                    }}</strong>
                     <ElTag
                       :type="
                         item.completed ? 'success' : item.interruptedAt ? 'warning' : 'primary'
                       "
                       size="small"
                     >
-                      {{ item.completed ? "已完成" : item.interruptedAt ? "已中断" : "运行中" }}
+                      {{
+                        item.completed
+                          ? t("ai.diagnosticAgent.toolCompleted")
+                          : item.interruptedAt
+                            ? t("ai.diagnosticAgent.toolInterrupted")
+                            : t("ai.diagnosticAgent.toolRunning")
+                      }}
                     </ElTag>
                   </span>
                   <span class="agent-tool-meta">
                     <span v-if="typeof item.completed?.data.returned_count === 'number'">
-                      返回 {{ item.completed.data.returned_count }} 条证据
+                      {{
+                        t("ai.diagnosticAgent.returnedEvidenceCount", {
+                          count: item.completed.data.returned_count,
+                        })
+                      }}
                     </span>
-                    <span v-else>{{ item.completed ? "证据数量未提供" : "证据待返回" }}</span>
-                    <span>耗时 {{ toolDuration(item) }}</span>
+                    <span v-else>{{
+                      item.completed
+                        ? t("ai.diagnosticAgent.evidenceCountMissing")
+                        : t("ai.diagnosticAgent.evidencePending")
+                    }}</span>
+                    <span>{{
+                      t("ai.diagnosticAgent.durationLabel", { duration: toolDuration(item) })
+                    }}</span>
                     <span class="agent-tool-action">{{
-                      expandedTools.has(item.key) ? "收起详情" : "展开详情"
+                      expandedTools.has(item.key)
+                        ? t("ai.diagnosticAgent.collapseDetails")
+                        : t("ai.diagnosticAgent.expandDetails")
                     }}</span>
                   </span>
                 </button>
@@ -200,13 +256,15 @@
                   :id="`agent-${run.run_id}-${item.key}`"
                   class="agent-tool-body"
                 >
-                  <strong>查询参数</strong>
+                  <strong>{{ t("ai.diagnosticAgent.queryParamsLabel") }}</strong>
                   <pre>{{ toolArguments(item) }}</pre>
-                  <strong>结果概要</strong>
+                  <strong>{{ t("ai.diagnosticAgent.resultSummaryLabel") }}</strong>
                   <p>
                     {{
                       item.completed?.message ||
-                      (item.interruptedAt ? "查询已中断，未收到完成结果。" : "正在查询，等待结果…")
+                      (item.interruptedAt
+                        ? t("ai.diagnosticAgent.toolInterruptedMsg")
+                        : t("ai.diagnosticAgent.toolRunningMsg"))
                     }}
                   </p>
                   <FaCitationList
@@ -219,37 +277,50 @@
               <article
                 v-else-if="item.kind === 'analysis'"
                 class="agent-analysis"
-                aria-label="公开分析摘要"
+                :aria-label="t('ai.diagnosticAgent.analysisAria')"
               >
                 <div class="agent-event-heading">
-                  <strong>公开分析摘要 · 第 {{ item.modelCall }} 轮</strong>
+                  <strong>{{
+                    t("ai.diagnosticAgent.analysisHeading", { round: item.modelCall })
+                  }}</strong>
                   <span>{{
                     item.state === "streaming"
-                      ? "生成中"
+                      ? t("ai.diagnosticAgent.analysisStreaming")
                       : item.state === "interrupted"
-                        ? "已中断"
-                        : "本轮摘要已结束"
+                        ? t("ai.diagnosticAgent.analysisInterrupted")
+                        : t("ai.diagnosticAgent.analysisComplete")
                   }}</span>
                 </div>
                 <p class="agent-muted">
-                  {{ item.state === "streaming" ? "生成中，" : "" }}供参考；最终以报告为准
+                  {{
+                    t("ai.diagnosticAgent.analysisNotice", {
+                      prefix:
+                        item.state === "streaming"
+                          ? t("ai.diagnosticAgent.analysisStreamingPrefix")
+                          : "",
+                    })
+                  }}
                 </p>
-                <p class="agent-analysis-text">{{ item.text || "等待公开摘要…" }}</p>
+                <p class="agent-analysis-text">
+                  {{ item.text || t("ai.diagnosticAgent.analysisWaiting") }}
+                </p>
               </article>
               <article
                 v-else-if="item.kind === 'approval'"
                 class="agent-approval"
-                aria-label="待批准的写操作"
+                :aria-label="t('ai.diagnosticAgent.approvalAria')"
               >
                 <div class="agent-event-heading">
-                  <strong
-                    >写操作：{{ item.preview.title || toolNames[item.tool] || item.tool }}</strong
-                  >
+                  <strong>{{
+                    t("ai.diagnosticAgent.approvalHeading", {
+                      name: item.preview.title || toolNames[item.tool] || item.tool,
+                    })
+                  }}</strong>
                   <ElTag :type="approvalState(item).type" size="small">
                     {{ approvalState(item).text }}
                   </ElTag>
                 </div>
-                <p>{{ item.preview.summary || "未提供变更说明。" }}</p>
+                <p>{{ item.preview.summary || t("ai.diagnosticAgent.approvalNoSummary") }}</p>
                 <ul v-if="item.preview.changes.length" class="agent-approval-changes">
                   <li
                     v-for="(change, index) in item.preview.changes"
@@ -260,7 +331,11 @@
                   </li>
                 </ul>
                 <p v-if="item.preview.affected_ids.length" class="agent-muted">
-                  影响对象：{{ item.preview.affected_ids.join("、") }}
+                  {{
+                    t("ai.diagnosticAgent.affectedIds", {
+                      ids: item.preview.affected_ids.join("、"),
+                    })
+                  }}
                 </p>
                 <ul v-if="item.preview.side_effects.length" class="agent-approval-effects">
                   <li v-for="effect in item.preview.side_effects" :key="effect">{{ effect }}</li>
@@ -272,19 +347,25 @@
                     :loading="decidingApproval === item.approvalId"
                     @click="decide(item, 'approve')"
                   >
-                    批准执行
+                    {{ t("ai.diagnosticAgent.approveExecute") }}
                   </ElButton>
                   <ElButton :disabled="!!decidingApproval" @click="decide(item, 'reject')">
-                    拒绝
+                    {{ t("ai.diagnosticAgent.reject") }}
                   </ElButton>
                 </div>
                 <p v-if="item.decidedAt" class="agent-muted">
-                  审批时间：{{ formatTime(item.decidedAt) }}
+                  {{
+                    t("ai.diagnosticAgent.approvalTime", {
+                      time: formatTime(item.decidedAt) || "",
+                    })
+                  }}
                 </p>
               </article>
               <template v-else>
                 <div class="agent-event-heading">
-                  <strong>{{ eventLabels[item.event.type] || "任务进展" }}</strong>
+                  <strong>{{
+                    eventLabels[item.event.type] || t("ai.diagnosticAgent.eventFallback")
+                  }}</strong>
                   <time :datetime="item.event.created_at">{{
                     formatTime(item.event.created_at)
                   }}</time>
@@ -293,27 +374,43 @@
               </template>
             </li>
           </ol>
-          <p v-else class="agent-muted">暂无执行记录{{ isActive ? "，等待任务进展…" : "。" }}</p>
+          <p v-else class="agent-muted">
+            {{
+              t("ai.diagnosticAgent.noEvents", {
+                suffix: isActive
+                  ? t("ai.diagnosticAgent.noEventsActiveSuffix")
+                  : t("ai.diagnosticAgent.noEventsIdleSuffix"),
+              })
+            }}
+          </p>
           <p v-if="approvalError" role="alert" class="agent-error">{{ approvalError }}</p>
           <p v-if="run.status === 'failed'" role="alert" class="agent-error">
-            {{ run.error || "诊断未完成，请检查数据来源后重新发起任务。" }}
+            {{ run.error || t("ai.diagnosticAgent.failedFallback") }}
           </p>
           <p v-if="run.status === 'cancelled'" role="status" class="agent-muted">
-            任务已取消；待批准的写操作已作废，已进入调用的只读请求可能继续至返回，已执行的修改不会被回滚。
+            {{ t("ai.diagnosticAgent.cancelledNotice") }}
           </p>
           <p
             v-if="run.status === 'awaiting_approval' && !detailError"
             role="status"
             class="agent-muted"
           >
-            任务等待你批准写操作；未批准前不会修改任何业务数据。
+            {{ t("ai.diagnosticAgent.awaitingApprovalNotice") }}
           </p>
-          <section v-if="run.result !== null" aria-label="诊断结果" class="agent-result">
+          <section
+            v-if="run.result !== null"
+            :aria-label="t('ai.diagnosticAgent.resultAria')"
+            class="agent-result"
+          >
             <div class="agent-row agent-detail-heading">
-              <h3>诊断结果</h3>
-              <FaCopyButton v-if="run.result" :text="run.result" aria-label="复制诊断结果">
+              <h3>{{ t("ai.diagnosticAgent.resultTitle") }}</h3>
+              <FaCopyButton
+                v-if="run.result"
+                :text="run.result"
+                :aria-label="t('ai.diagnosticAgent.copyResultAria')"
+              >
                 <ElIcon><CopyDocument /></ElIcon>
-                <span>复制结果</span>
+                <span>{{ t("ai.diagnosticAgent.copyResult") }}</span>
               </FaCopyButton>
             </div>
             <FaMarkdownRenderer :content="run.result" />
@@ -322,10 +419,13 @@
             v-else-if="run.status === 'succeeded' && !refreshing && !detailError"
             class="agent-muted"
           >
-            任务已完成，未返回诊断正文。
+            {{ t("ai.diagnosticAgent.noResultBody") }}
           </p>
-          <section v-if="run.status === 'succeeded' || run.citations.length" aria-label="诊断引用">
-            <h3>诊断依据</h3>
+          <section
+            v-if="run.status === 'succeeded' || run.citations.length"
+            :aria-label="t('ai.diagnosticAgent.citationsAria')"
+          >
+            <h3>{{ t("ai.diagnosticAgent.citationsTitle") }}</h3>
             <FaCitationList :citations="run.citations" @select="selectedCitation = $event" />
           </section>
         </template>
@@ -334,12 +434,14 @@
     <ElDialog
       :model-value="visible && !!selectedCitation"
       append-to-body
-      title="引用片段"
+      :title="t('ai.diagnosticAgent.citationDialogTitle')"
       width="min(92vw, 640px)"
       @update:model-value="selectedCitation = null"
     >
       <h3>{{ selectedCitation?.title }}</h3>
-      <p class="agent-citation">{{ selectedCitation?.snippet || "暂无片段" }}</p>
+      <p class="agent-citation">
+        {{ selectedCitation?.snippet || t("ai.diagnosticAgent.citationNoSnippet") }}
+      </p>
     </ElDialog>
   </ElDrawer>
 </template>
@@ -358,6 +460,7 @@ import KnowledgeAPI, { type KnowledgeBase } from "@/api/module_ai/knowledge";
 import FaCitationList from "@/views/module_ai/components/FaCitationList.vue";
 import FaMarkdownRenderer from "@/components/others/fa-markdown-renderer/index.vue";
 import FaCopyButton from "@/components/others/fa-copy-button/index.vue";
+import { t } from "@/locales";
 import type { ChatCitation } from "../types";
 import {
   agentDuration,
@@ -379,24 +482,75 @@ const useRuntimeLogs = ref(false);
 const knowledgeBases = ref<KnowledgeBase[]>([]);
 const canUseRuntimeLogs = ref(false);
 const writeTools = ref<string[]>([]);
-const logAvailabilityText = ref("正在检查运行日志是否可用…");
+const logAvailabilityState = ref<"checking" | "error" | "enabled" | "disabled">("checking");
+const logAvailabilityText = computed(() => {
+  if (logAvailabilityState.value === "error") return t("ai.diagnosticAgent.logLoadFailedLong");
+  if (logAvailabilityState.value === "enabled") return t("ai.diagnosticAgent.logAvailable");
+  if (logAvailabilityState.value === "disabled") return t("ai.diagnosticAgent.logUnavailable");
+  return t("ai.diagnosticAgent.logChecking");
+});
 const loadingSources = ref(false);
-const sourceError = ref("");
+const sourceErrors = ref<{ kb: boolean; writeTools: boolean; logs: boolean }>({
+  kb: false,
+  writeTools: false,
+  logs: false,
+});
+const sourceError = computed(() =>
+  [
+    sourceErrors.value.kb ? t("ai.diagnosticAgent.kbLoadFailed") : "",
+    sourceErrors.value.writeTools ? t("ai.diagnosticAgent.writeToolsLoadFailed") : "",
+    sourceErrors.value.logs ? t("ai.diagnosticAgent.logLoadFailedShort") : "",
+  ]
+    .filter(Boolean)
+    .join(" ")
+);
 const runs = ref<AgentRun[]>([]);
 const loadingRuns = ref(false);
-const listError = ref("");
+const listErrorState = ref(false);
+const listError = computed(() =>
+  listErrorState.value ? t("ai.diagnosticAgent.listLoadFailed") : ""
+);
 const selectedRunId = ref("");
 const run = ref<AgentRun | null>(null);
 const selectedCitation = ref<ChatCitation | null>(null);
 const refreshing = ref(false);
-const detailError = ref("");
+const detailErrorState = ref(false);
+const detailError = computed(() =>
+  detailErrorState.value ? t("ai.diagnosticAgent.detailLoadFailed") : ""
+);
 const submitting = ref(false);
 const pendingSubmission = ref<AgentRunCreate | null>(null);
-const submitError = ref("");
+const submitErrorInfo = ref<
+  { kind: "none" } | { kind: "rejected"; message: string } | { kind: "unconfirmed" }
+>({
+  kind: "none",
+});
+const submitError = computed(() => {
+  if (submitErrorInfo.value.kind === "rejected") {
+    return t("ai.diagnosticAgent.submitRejected", { message: submitErrorInfo.value.message });
+  }
+  if (submitErrorInfo.value.kind === "unconfirmed") {
+    return t("ai.diagnosticAgent.submitUnconfirmed");
+  }
+  return "";
+});
 const cancelling = ref(false);
-const cancelError = ref("");
+const cancelErrorState = ref(false);
+const cancelError = computed(() =>
+  cancelErrorState.value ? t("ai.diagnosticAgent.cancelUnconfirmed") : ""
+);
 const decidingApproval = ref("");
-const approvalError = ref("");
+const approvalErrorInfo = ref<
+  { kind: "none" } | { kind: "custom"; message: string } | { kind: "unconfirmed" }
+>({
+  kind: "none",
+});
+const approvalError = computed(() => {
+  if (approvalErrorInfo.value.kind === "custom") return approvalErrorInfo.value.message;
+  if (approvalErrorInfo.value.kind === "unconfirmed")
+    return t("ai.diagnosticAgent.approvalUnconfirmed");
+  return "";
+});
 // 只有确定性的业务拒绝（4xx）才锁定批准；网络或服务端故障应当允许重试。
 const approvalConflict = ref(false);
 const mutating = computed(() => submitting.value || cancelling.value);
@@ -427,32 +581,32 @@ const canSubmit = computed(
     hasTools.value
 );
 
-const statusLabels: Record<AgentRun["status"], string> = {
-  pending: "等待执行",
-  running: "诊断中",
-  awaiting_approval: "等待批准",
-  succeeded: "已完成",
-  failed: "诊断失败",
-  cancelled: "已取消",
-};
-const eventLabels: Record<string, string> = {
-  started: "开始诊断",
-  model_call: "模型分析",
-  tool_started: "开始查询",
-  tool_completed: "查询完成",
-  recovering: "恢复执行",
-  approval_required: "等待批准",
-  approval_approved: "已批准",
-  approval_rejected: "已拒绝",
-  approval_executed: "修改已执行",
-  succeeded: "诊断完成",
-  failed: "诊断失败",
-  cancelled: "任务取消",
-};
-const toolNames: Record<string, string> = {
-  query_runtime_logs: "运行日志",
-  search_knowledge: "知识库检索",
-};
+const statusLabels = computed<Record<AgentRun["status"], string>>(() => ({
+  pending: t("ai.diagnosticAgent.statusPending"),
+  running: t("ai.diagnosticAgent.statusRunning"),
+  awaiting_approval: t("ai.diagnosticAgent.statusAwaitingApproval"),
+  succeeded: t("ai.diagnosticAgent.statusSucceeded"),
+  failed: t("ai.diagnosticAgent.statusFailed"),
+  cancelled: t("ai.diagnosticAgent.statusCancelled"),
+}));
+const eventLabels = computed<Record<string, string>>(() => ({
+  started: t("ai.diagnosticAgent.eventStarted"),
+  model_call: t("ai.diagnosticAgent.eventModelCall"),
+  tool_started: t("ai.diagnosticAgent.eventToolStarted"),
+  tool_completed: t("ai.diagnosticAgent.eventToolCompleted"),
+  recovering: t("ai.diagnosticAgent.eventRecovering"),
+  approval_required: t("ai.diagnosticAgent.eventApprovalRequired"),
+  approval_approved: t("ai.diagnosticAgent.eventApprovalApproved"),
+  approval_rejected: t("ai.diagnosticAgent.eventApprovalRejected"),
+  approval_executed: t("ai.diagnosticAgent.eventApprovalExecuted"),
+  succeeded: t("ai.diagnosticAgent.eventSucceeded"),
+  failed: t("ai.diagnosticAgent.eventFailed"),
+  cancelled: t("ai.diagnosticAgent.eventCancelled"),
+}));
+const toolNames = computed<Record<string, string>>(() => ({
+  query_runtime_logs: t("ai.diagnosticAgent.toolRuntimeLogs"),
+  search_knowledge: t("ai.diagnosticAgent.toolSearchKnowledge"),
+}));
 const formatTime = (value: string) => value.replace("T", " ").split(".")[0];
 const expandedTools = ref(new Set<string>());
 const now = ref(Date.now());
@@ -467,21 +621,26 @@ const runEnd = computed(() => {
 });
 const currentStage = computed(() => {
   const stages: Record<string, string> = {
-    started: "开始诊断",
-    recovering: "恢复执行",
-    model_call: "模型分析",
-    tool_started: "查询证据",
-    tool_completed: "整理查询结果",
-    approval_required: "等待批准写操作",
+    started: t("ai.diagnosticAgent.stageStarted"),
+    recovering: t("ai.diagnosticAgent.stageRecovering"),
+    model_call: t("ai.diagnosticAgent.stageModelCall"),
+    tool_started: t("ai.diagnosticAgent.stageToolStarted"),
+    tool_completed: t("ai.diagnosticAgent.stageToolCompleted"),
+    approval_required: t("ai.diagnosticAgent.stageApprovalRequired"),
   };
   const event = run.value?.events.findLast((item) => stages[item.type]);
   return {
     label:
       !isActive.value && run.value
-        ? statusLabels[run.value.status]
+        ? statusLabels.value[run.value.status]
         : event?.type === "tool_started"
-          ? `正在查询${toolNames[String(event.data.name)] || "证据"}`
-          : (event && stages[event.type]) || (run.value ? statusLabels[run.value.status] : ""),
+          ? t("ai.diagnosticAgent.stageQueryingTool", {
+              tool:
+                toolNames.value[String(event.data.name)] ||
+                t("ai.diagnosticAgent.stageEvidenceFallback"),
+            })
+          : (event && stages[event.type]) ||
+            (run.value ? statusLabels.value[run.value.status] : ""),
     startedAt: event?.created_at || run.value?.created_at,
   };
 });
@@ -567,7 +726,7 @@ async function loadSources() {
   const generation = viewGeneration;
   const sourceRequest = ++sourceGeneration;
   loadingSources.value = true;
-  sourceError.value = "";
+  sourceErrors.value = { kb: false, writeTools: false, logs: false };
   const [knowledge, logs, capabilities] = await Promise.allSettled([
     KnowledgeAPI.optionselect(),
     AiChatAPI.getRuntimeLogStatus(),
@@ -589,28 +748,20 @@ async function loadSources() {
   } else {
     knowledgeBases.value = [];
     knowledgeBaseIds.value = [];
-    sourceError.value = "知识库加载失败，可重试；运行日志可用时仍可单独使用。";
+    sourceErrors.value.kb = true;
   }
   writeTools.value =
     capabilities.status === "fulfilled" ? capabilities.value.data.data.write_tools : [];
   if (capabilities.status === "rejected") {
-    sourceError.value = [sourceError.value, "写工具权限加载失败，可重试。"]
-      .filter(Boolean)
-      .join(" ");
+    sourceErrors.value.writeTools = true;
   }
   canUseRuntimeLogs.value =
     logs.status === "fulfilled" && logs.value.data.data.can_query && logs.value.data.data.enabled;
   if (!canUseRuntimeLogs.value) useRuntimeLogs.value = false;
-  logAvailabilityText.value =
-    logs.status === "rejected"
-      ? "运行日志状态加载失败，请重试；仍可使用知识库诊断。"
-      : canUseRuntimeLogs.value
-        ? "运行日志可用，仅查询当前授权范围内的日志。"
-        : "运行日志不可用，仅超级管理员且日志服务已启用时可使用；仍可选择知识库诊断。";
+  logAvailabilityState.value =
+    logs.status === "rejected" ? "error" : canUseRuntimeLogs.value ? "enabled" : "disabled";
   if (logs.status === "rejected") {
-    sourceError.value = [sourceError.value, "运行日志状态加载失败，可重试。"]
-      .filter(Boolean)
-      .join(" ");
+    sourceErrors.value.logs = true;
   }
 }
 
@@ -620,7 +771,7 @@ async function loadRuns() {
   const controller = new AbortController();
   listController = controller;
   loadingRuns.value = true;
-  listError.value = "";
+  listErrorState.value = false;
   try {
     const response = await AiAgentAPI.listRuns(20, controller.signal);
     if (disposed || !visible.value || generation !== viewGeneration || controller.signal.aborted)
@@ -628,7 +779,7 @@ async function loadRuns() {
     runs.value = response.data.data.map(summary);
   } catch {
     if (disposed || generation !== viewGeneration || controller.signal.aborted) return;
-    listError.value = "最近任务加载失败，请刷新列表重试。";
+    listErrorState.value = true;
   } finally {
     if (!disposed && generation === viewGeneration && !controller.signal.aborted)
       loadingRuns.value = false;
@@ -642,8 +793,8 @@ async function selectRun(id: string) {
   run.value = null;
   expandedTools.value = new Set();
   selectedCitation.value = null;
-  cancelError.value = "";
-  approvalError.value = "";
+  cancelErrorState.value = false;
+  approvalErrorInfo.value = { kind: "none" };
   approvalConflict.value = false;
   await refreshRun();
 }
@@ -656,24 +807,24 @@ async function refreshRun() {
   const controller = new AbortController();
   detailController = controller;
   refreshing.value = true;
-  detailError.value = "";
+  detailErrorState.value = false;
   try {
     const response = await AiAgentAPI.getRun(id, eventCursor.value, controller.signal);
     if (disposed || !visible.value || generation !== detailGeneration) return;
     mergeRun(response.data.data);
     // 审批失败的原因要留到任务状态真正变化为止，否则用户会反复撞同一个 409。
     if (response.data.data.status !== "awaiting_approval") {
-      approvalError.value = "";
+      approvalErrorInfo.value = { kind: "none" };
       approvalConflict.value = false;
     }
   } catch {
     if (disposed || !visible.value || generation !== detailGeneration) return;
     clearEvidence();
-    detailError.value = "暂时无法更新任务，任务状态尚未确认。请重试更新以继续跟踪。";
+    detailErrorState.value = true;
   } finally {
     if (!disposed && visible.value && generation === detailGeneration) {
       refreshing.value = false;
-      if (needsPolling.value && !detailError.value) pollTimer = setTimeout(refreshRun, 1500);
+      if (needsPolling.value && !detailErrorState.value) pollTimer = setTimeout(refreshRun, 1500);
     }
   }
 }
@@ -694,7 +845,7 @@ async function submit() {
     };
   }
   submitting.value = true;
-  submitError.value = "";
+  submitErrorInfo.value = { kind: "none" };
   stopPolling();
   try {
     const response = await AiAgentAPI.createRun(pendingSubmission.value);
@@ -709,15 +860,15 @@ async function submit() {
         : summary(response.data.data)
     );
     pendingSubmission.value = null;
-    detailError.value = "";
-    cancelError.value = "";
+    detailErrorState.value = false;
+    cancelErrorState.value = false;
   } catch (error) {
     if (!disposed) {
       if (error instanceof AgentSubmissionRejected) {
         pendingSubmission.value = null;
-        submitError.value = `提交被拒绝：${error.message} 请调整后重新提交。`;
+        submitErrorInfo.value = { kind: "rejected", message: error.message };
       } else {
-        submitError.value = "提交结果未确认。请重试提交以确认原任务，重试不会重复创建。";
+        submitErrorInfo.value = { kind: "unconfirmed" };
       }
     }
   } finally {
@@ -729,14 +880,17 @@ async function submit() {
 }
 
 function approvalState(item: AgentApprovalCard) {
-  if (item.status === "rejected") return { text: "已拒绝，未修改数据", type: "info" as const };
-  if (item.status === "executed") return { text: "修改已执行", type: "success" as const };
-  if (item.status === "approved") return { text: "已批准，等待执行", type: "primary" as const };
+  if (item.status === "rejected")
+    return { text: t("ai.diagnosticAgent.approvalRejectedState"), type: "info" as const };
+  if (item.status === "executed")
+    return { text: t("ai.diagnosticAgent.approvalExecutedState"), type: "success" as const };
+  if (item.status === "approved")
+    return { text: t("ai.diagnosticAgent.approvalApprovedState"), type: "primary" as const };
   if (run.value?.status === "cancelled")
-    return { text: "任务已取消，未执行", type: "info" as const };
+    return { text: t("ai.diagnosticAgent.approvalCancelledState"), type: "info" as const };
   if (run.value?.status === "awaiting_approval")
-    return { text: "等待你的批准", type: "warning" as const };
-  return { text: "未执行", type: "info" as const };
+    return { text: t("ai.diagnosticAgent.approvalPendingState"), type: "warning" as const };
+  return { text: t("ai.diagnosticAgent.approvalIdleState"), type: "info" as const };
 }
 
 function canDecide(item: AgentApprovalCard) {
@@ -760,16 +914,17 @@ async function decide(item: AgentApprovalCard, decision: "approve" | "reject") {
   if (decision === "approve" && !canApprove(item)) return;
   const id = run.value.run_id;
   decidingApproval.value = item.approvalId;
-  approvalError.value = "";
+  approvalErrorInfo.value = { kind: "none" };
   approvalConflict.value = false;
   stopPolling();
   try {
     await AiAgentAPI.decideApproval(id, item.approvalId, decision);
   } catch (error) {
     if (!disposed && selectedRunId.value === id) {
-      approvalError.value =
-        (isHttpError(error) && error.message) ||
-        "审批结果未确认，请稍后重试；未确认的批准不会重复执行。";
+      approvalErrorInfo.value =
+        isHttpError(error) && error.message
+          ? { kind: "custom", message: error.message }
+          : { kind: "unconfirmed" };
       // 拦截器把业务码放进 error.code（默认是 1），真实 HTTP 状态在响应体 status_code 里。
       // 只有确定性的 4xx 才锁定批准；拿不到真实状态时保持可重试。
       const status = isHttpError(error)
@@ -790,7 +945,7 @@ async function cancel() {
   const generation = viewGeneration;
   const id = run.value.run_id;
   cancelling.value = true;
-  cancelError.value = "";
+  cancelErrorState.value = false;
   stopPolling();
   try {
     const response = await AiAgentAPI.cancelRun(id);
@@ -802,7 +957,7 @@ async function cancel() {
       );
   } catch {
     if (!disposed && selectedRunId.value === id) {
-      cancelError.value = "取消请求未确认，请刷新状态；若仍在运行可再次取消。";
+      cancelErrorState.value = true;
     }
   } finally {
     if (!disposed) {

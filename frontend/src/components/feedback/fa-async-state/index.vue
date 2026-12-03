@@ -33,7 +33,7 @@
             stroke-linecap="round"
           />
         </svg>
-        <div class="fa-empty__title">{{ title || "暂无数据" }}</div>
+        <div class="fa-empty__title">{{ title || t("asyncState.emptyTitle") }}</div>
         <p v-if="description" class="fa-empty__desc">{{ description }}</p>
         <div v-if="$slots.action" class="fa-async-state__action">
           <slot name="action" />
@@ -61,6 +61,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { t } from "@/locales";
 
 defineOptions({ name: "FaAsyncState" });
 
@@ -84,11 +85,11 @@ const stateClasses = computed(() => {
   return classes;
 });
 
-const defaultTitles: Record<string, string> = {
-  error: "加载失败",
-  forbidden: "无权限访问",
-  partial: "部分数据加载失败",
-};
+const defaultTitles = computed<Record<string, string>>(() => ({
+  error: t("asyncState.loadFailedTitle"),
+  forbidden: t("asyncState.forbiddenTitle"),
+  partial: t("asyncState.partialTitle"),
+}));
 </script>
 
 <style scoped lang="scss">

@@ -12,10 +12,12 @@ import MenuAPI, {
 import { MenuTypeEnum } from "@/enums/system/menu.enum";
 import { formatTree } from "@utils/common";
 import { refreshMenuAndRoutes } from "@/router/beforeEach";
-import { ElMessage, ElMessageBox } from "element-plus";
+import { ElMessage } from "element-plus";
 import { buildMenuFormItems } from "../config/menuFormItems";
 import { buildMenuRules } from "../config/menuRules";
 import type { MenuRowActionContext } from "../config/menuColumns";
+import { t } from "@/locales";
+import { confirmDelete, confirmBatchDelete, confirmToggleStatus } from "@/hooks/core/useConfirm";
 
 type MenuSearchForm = {
   name?: string;
@@ -110,26 +112,26 @@ export function useMenuManagement() {
   const searchBarRef = ref<InstanceType<typeof FaSearchBar> | null>(null);
   const searchBarRules: Record<string, unknown> = {};
 
-  const statusOptions = ref([
-    { label: "启用", value: 0 },
-    { label: "停用", value: 1 },
+  const statusOptions = computed(() => [
+    { label: t("system.crud.enabled"), value: 0 },
+    { label: t("system.crud.disabled"), value: 1 },
   ]);
 
   const menuSearchItems = computed<SearchFormItem[]>(() => [
     {
-      label: "菜单名称",
+      label: t("system.menu.menuName"),
       key: "name",
       type: "input",
-      placeholder: "请输入菜单名称",
+      placeholder: t("system.menu.menuNamePlaceholder"),
       clearable: true,
       span: 6,
     },
     {
-      label: "状态",
+      label: t("system.crud.status"),
       key: "status",
       type: "select",
       props: {
-        placeholder: "请选择状态",
+        placeholder: t("system.crud.selectStatusPlaceholder"),
         options: statusOptions.value,
         clearable: true,
       },
@@ -164,7 +166,7 @@ export function useMenuManagement() {
   const detailFormData = ref<MenuTable>({});
   const formData = ref<MenuForm>({ ...initialFormData });
   const menuDialogFormItems = computed(() => buildMenuFormItems(formData));
-  const rules = reactive(buildMenuRules(formData));
+  const rules = computed(() => buildMenuRules(formData));
 
   const dialogVisible = reactive({
     title: "",
@@ -265,7 +267,9 @@ export function useMenuManagement() {
       tableData.value = tree;
       refreshMenuOptions();
     } catch (e: unknown) {
-      loadError.value = { message: e instanceof Error ? e.message : "加载失败，请重试" };
+      loadError.value = {
+        message: e instanceof Error ? e.message : t("system.menu.loadFailedRetry"),
+      };
       console.error(e);
     } finally {
       loading.value = false;
@@ -315,11 +319,7 @@ export function useMenuManagement() {
   // ---- 删除与批量操作 ----
   async function deleteMenuRow(id: number) {
     try {
-      await ElMessageBox.confirm("确认删除该项数据?", "警告", {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "warning",
-      });
+      await confirmDelete();
 
       await MenuAPI.deleteMenu([id]);
       await refreshAuthorizationUi();
@@ -334,11 +334,7 @@ export function useMenuManagement() {
     const ids = selectedIds.value;
     if (ids.length === 0) return;
     try {
-      await ElMessageBox.confirm(`确定删除选中的 ${ids.length} 条数据吗？`, "批量删除", {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "warning",
-      });
+      await confirmBatchDelete(ids.length);
       batchDeleting.value = true;
       await MenuAPI.deleteMenu(ids);
       await refreshAuthorizationUi();
@@ -354,15 +350,11 @@ export function useMenuManagement() {
   async function handleMoreClick(status: number) {
     const ids = selectedIds.value;
     if (!ids.length) {
-      ElMessage.warning("请先选择要操作的数据");
+      ElMessage.warning(t("system.crud.selectFirstWarn"));
       return;
     }
     try {
-      await ElMessageBox.confirm(`确认${status === 0 ? "启用" : "停用"}该项数据?`, "警告", {
-        confirmButtonText: "确定",
-        cancelButtonText: "取消",
-        type: "warning",
-      });
+      await confirmToggleStatus(status);
       moreLoading.value = true;
       await MenuAPI.batchMenu({ ids, status });
       await refreshAuthorizationUi();
@@ -408,14 +400,14 @@ export function useMenuManagement() {
     if (id) {
       const response = await MenuAPI.detailMenu(id);
       if (type === "detail") {
-        dialogVisible.title = "菜单详情";
+        dialogVisible.title = t("system.menu.detailTitle");
         Object.assign(detailFormData.value, response.data.data ?? {});
       } else if (type === "update") {
-        dialogVisible.title = "修改菜单";
+        dialogVisible.title = t("system.menu.updateTitle");
         Object.assign(formData.value, response.data.data ?? {});
       }
     } else {
-      dialogVisible.title = "新增菜单";
+      dialogVisible.title = t("system.menu.createTitle");
       formData.value = { ...initialFormData };
       menuFormRenderKey.value += 1;
       if (parentRow?.id != null) {

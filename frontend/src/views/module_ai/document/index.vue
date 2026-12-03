@@ -1,20 +1,20 @@
 <template>
   <div class="document-page">
-    <FaAiPageHeader title="文档" description="查看资料处理状态，上传新文档并在需要时重建索引。">
+    <FaAiPageHeader :title="t('ai.document.title')" :description="t('ai.document.description')">
       <template #actions>
         <ElButton
           v-if="hasAuth('module_ai:document:create')"
           type="primary"
           :icon="Upload"
           @click="openUploadDialog"
-          >上传文档</ElButton
+          >{{ t("ai.document.uploadBtn") }}</ElButton
         >
       </template>
     </FaAiPageHeader>
     <ElCard shadow="never" class="document-card">
       <div class="toolbar">
         <ElForm :inline="true" :model="query">
-          <ElFormItem label="知识库">
+          <ElFormItem :label="t('ai.document.kbLabel')">
             <ElSelect v-model="query.knowledge_base_id" clearable filterable class="base-select">
               <ElOption
                 v-for="item in bases"
@@ -24,17 +24,19 @@
               />
             </ElSelect>
           </ElFormItem>
-          <ElFormItem label="文件名">
+          <ElFormItem :label="t('ai.document.fileNameLabel')">
             <ElInput
               v-model="query.file_name"
               clearable
-              placeholder="文件名"
+              :placeholder="t('ai.document.fileNamePlaceholder')"
               @keyup.enter="loadData()"
             />
           </ElFormItem>
           <ElFormItem>
-            <ElButton type="primary" :icon="Search" @click="loadData()">查询</ElButton>
-            <ElButton :icon="Refresh" @click="resetQuery">重置</ElButton>
+            <ElButton type="primary" :icon="Search" @click="loadData()">{{
+              t("ai.common.query")
+            }}</ElButton>
+            <ElButton :icon="Refresh" @click="resetQuery">{{ t("ai.common.reset") }}</ElButton>
           </ElFormItem>
         </ElForm>
       </div>
@@ -42,45 +44,52 @@
       <FaAsyncState
         v-if="loadError || pollingPaused"
         :state="loadError ? 'error' : 'partial'"
-        :title="loadError ? '文档状态刷新失败' : '自动刷新已暂停'"
+        :title="loadError ? t('ai.document.loadErrorTitle') : t('ai.document.pollingPausedTitle')"
         :description="
-          loadError
-            ? '已保留当前列表和筛选条件，请重试刷新。'
-            : '处理可能耗时较长，请稍后刷新；仍在等待的文档可重新索引。'
+          loadError ? t('ai.document.loadErrorDesc') : t('ai.document.pollingPausedDesc')
         "
       >
         <template #action
-          ><ElButton :loading="loading" @click="loadData()">刷新状态</ElButton></template
+          ><ElButton :loading="loading" @click="loadData()">{{
+            t("ai.document.refreshStatus")
+          }}</ElButton></template
         >
       </FaAsyncState>
       <p v-else-if="hasProcessingDocuments" class="processing-hint" role="status">
-        文档已接收，处理中将自动刷新；显示「可检索」后即可用于问答。
+        {{ t("ai.document.processingHint") }}
       </p>
       <FaAsyncState
         v-if="loading || (!rows.length && !loadError)"
         :state="loading ? 'loading' : 'empty'"
-        :title="loading ? undefined : '没有匹配的文档'"
-        description="调整知识库或文件名筛选；上传后可在这里查看处理进度。"
+        :title="loading ? undefined : t('ai.document.emptyTitle')"
+        :description="t('ai.document.emptyDesc')"
       />
       <p v-if="!loading && rows.length && isNarrowViewport" class="table-scroll-hint">
-        左右滑动查看完整列表
+        {{ t("ai.common.scrollHint") }}
       </p>
       <ElTable v-if="!loading && rows.length" :data="rows" row-key="id">
-        <ElTableColumn prop="file_name" label="文件名" min-width="220" show-overflow-tooltip />
-        <ElTableColumn prop="file_type" label="类型" width="90" />
-        <ElTableColumn prop="file_size" label="大小" width="110">
+        <ElTableColumn
+          prop="file_name"
+          :label="t('ai.document.colFileName')"
+          min-width="220"
+          show-overflow-tooltip
+        />
+        <ElTableColumn prop="file_type" :label="t('ai.document.colType')" width="90" />
+        <ElTableColumn prop="file_size" :label="t('ai.document.colSize')" width="110">
           <template #default="{ row }">{{ formatSize(row.file_size) }}</template>
         </ElTableColumn>
-        <ElTableColumn label="处理说明" min-width="240">
+        <ElTableColumn :label="t('ai.document.colNote')" min-width="240">
           <template #default="{ row }">
             <span v-if="row.error_message" role="status">{{ row.error_message }}</span>
             <span v-else>{{
-              row.index_status === "success" ? "可用于检索和问答" : "处理完成后可检索"
+              row.index_status === "success"
+                ? t("ai.document.noteReady")
+                : t("ai.document.notePending")
             }}</span>
           </template>
         </ElTableColumn>
         <!-- @vue-generic {KnowledgeDocument} -->
-        <ElTableColumn label="状态" width="120">
+        <ElTableColumn :label="t('ai.document.colStatus')" width="120">
           <template #default="{ row }">
             <ElTooltip v-if="row.error_message" :content="row.error_message" placement="top">
               <ElTag :type="documentStatusMeta(row).type" size="small">{{
@@ -92,12 +101,23 @@
             }}</ElTag>
           </template>
         </ElTableColumn>
-        <ElTableColumn prop="chunk_count" label="分块数" width="90" />
-        <ElTableColumn prop="created_time" label="创建时间" width="180" show-overflow-tooltip />
+        <ElTableColumn prop="chunk_count" :label="t('ai.document.colChunkCount')" width="90" />
+        <ElTableColumn
+          prop="created_time"
+          :label="t('ai.document.colCreatedTime')"
+          width="180"
+          show-overflow-tooltip
+        />
         <!-- @vue-generic {KnowledgeDocument} -->
-        <ElTableColumn label="操作" width="230" :fixed="isNarrowViewport ? false : 'right'">
+        <ElTableColumn
+          :label="t('ai.common.actions')"
+          width="230"
+          :fixed="isNarrowViewport ? false : 'right'"
+        >
           <template #default="{ row }">
-            <ElButton link type="primary" @click="selectedDocument = row">查看内容</ElButton>
+            <ElButton link type="primary" @click="selectedDocument = row">{{
+              t("ai.document.viewContent")
+            }}</ElButton>
             <ElButton
               v-if="hasAuth('module_ai:document:create')"
               link
@@ -109,7 +129,7 @@
                 (isProcessing(row) && !pollingPaused)
               "
               @click="reindex(row)"
-              >重新索引</ElButton
+              >{{ t("ai.document.reindex") }}</ElButton
             >
             <ElButton
               v-if="hasAuth('module_ai:document:delete')"
@@ -121,7 +141,7 @@
                 reindexingIds.has(row.id || 0)
               "
               @click="remove(row)"
-              >删除</ElButton
+              >{{ t("ai.common.delete") }}</ElButton
             >
           </template>
         </ElTableColumn>
@@ -145,14 +165,18 @@
       @changed="loadData()"
     />
 
-    <ElDialog v-model="uploadDialogVisible" title="上传文档" width="min(92vw, 520px)">
+    <ElDialog
+      v-model="uploadDialogVisible"
+      :title="t('ai.document.uploadDialogTitle')"
+      width="min(92vw, 520px)"
+    >
       <ElForm label-width="90px" :label-position="isNarrowViewport ? 'top' : 'right'">
-        <ElFormItem label="知识库" required>
+        <ElFormItem :label="t('ai.document.kbLabel')" required>
           <ElSelect
             v-model="uploadForm.knowledge_base_id"
             class="upload-base-select"
             filterable
-            placeholder="请选择知识库"
+            :placeholder="t('ai.document.selectKbPlaceholder')"
           >
             <ElOption
               v-for="item in bases"
@@ -162,7 +186,7 @@
             />
           </ElSelect>
         </ElFormItem>
-        <ElFormItem label="文档" required>
+        <ElFormItem :label="t('ai.document.documentFieldLabel')" required>
           <ElUpload
             drag
             :http-request="uploadFile"
@@ -173,10 +197,12 @@
           >
             <ElIcon class="el-icon--upload"><Upload /></ElIcon>
             <div class="el-upload__text">
-              {{ uploading ? "正在接收文件…" : "点击或拖拽文件上传" }}
+              {{ uploading ? t("ai.document.uploadingText") : t("ai.document.uploadDragText") }}
             </div>
             <template #tip>
-              <div class="el-upload__tip">支持 {{ DOCUMENT_FORMAT_LABEL }}</div>
+              <div class="el-upload__tip">
+                {{ t("ai.document.uploadTip", { formats: DOCUMENT_FORMAT_LABEL }) }}
+              </div>
             </template>
           </ElUpload>
         </ElFormItem>
@@ -202,6 +228,7 @@ import DocumentInspector from "./DocumentInspector.vue";
 import { DOCUMENT_ACCEPT, DOCUMENT_FORMAT_LABEL, isSupportedDocument } from "../documentFormats";
 import { useIndexingList } from "../useIndexingList";
 import { useAuth } from "@/hooks/core/useAuth";
+import { t } from "@/locales";
 
 defineOptions({ name: "AiKnowledgeDocument" });
 
@@ -271,11 +298,11 @@ const MAX_UPLOAD_MB = 50;
 
 const beforeUpload = (file: File): boolean => {
   if (!isSupportedDocument(file.name)) {
-    ElMessage.error(`仅支持 ${DOCUMENT_FORMAT_LABEL} 格式`);
+    ElMessage.error(t("ai.document.unsupportedFormat", { formats: DOCUMENT_FORMAT_LABEL }));
     return false;
   }
   if (file.size > MAX_UPLOAD_MB * 1024 * 1024) {
-    ElMessage.error(`文件大小不能超过 ${MAX_UPLOAD_MB}MB`);
+    ElMessage.error(t("ai.document.fileTooLarge", { maxMb: MAX_UPLOAD_MB }));
     return false;
   }
   return true;
@@ -284,7 +311,7 @@ const beforeUpload = (file: File): boolean => {
 const uploadFile = async (options: UploadRequestOptions) => {
   if (uploading.value) return;
   if (!uploadForm.knowledge_base_id) {
-    ElMessage.warning("请先选择知识库");
+    ElMessage.warning(t("ai.document.selectKbWarning"));
     return;
   }
   const form = new FormData();
@@ -293,7 +320,7 @@ const uploadFile = async (options: UploadRequestOptions) => {
   uploading.value = true;
   try {
     await KnowledgeAPI.uploadDocument(form);
-    ElMessage.success("文档已接收，等待处理；处理完成后可检索");
+    ElMessage.success(t("ai.document.uploadAccepted"));
     uploadDialogVisible.value = false;
     await loadData();
   } finally {
@@ -314,9 +341,9 @@ const reindex = async (row: KnowledgeDocument) => {
     const res = await KnowledgeAPI.reindexDocument(row.id);
     const document = res.data?.data as KnowledgeDocument | undefined;
     if (document?.index_status === "success") {
-      ElMessage.success("索引重建完成，文档已可检索");
+      ElMessage.success(t("ai.document.reindexSuccess"));
     } else {
-      ElMessage.warning("尚未确认索引完成，请刷新查看文档状态");
+      ElMessage.warning(t("ai.document.reindexPending"));
     }
   } catch {
     loadError.value = true;
@@ -328,9 +355,13 @@ const reindex = async (row: KnowledgeDocument) => {
 
 const remove = async (row: KnowledgeDocument) => {
   if (!row.id) return;
-  await ElMessageBox.confirm(`确认删除文档「${row.file_name}」？`, "删除确认", { type: "warning" });
+  await ElMessageBox.confirm(
+    t("ai.document.deleteConfirmMessage", { name: row.file_name }),
+    t("ai.common.deleteConfirmTitle"),
+    { type: "warning" }
+  );
   await KnowledgeAPI.deleteDocument([row.id]);
-  ElMessage.success("删除成功");
+  ElMessage.success(t("ai.common.deleteSuccess"));
   await loadData();
 };
 
@@ -341,13 +372,19 @@ const formatSize = (size: number) => {
 };
 
 const documentStatusMeta = (row: KnowledgeDocument) => {
-  if (row.parse_status === "failed") return { label: "解析失败", type: "danger" as const };
-  if (row.index_status === "failed") return { label: "索引失败", type: "danger" as const };
-  if (row.index_status === "success") return { label: "可检索", type: "success" as const };
-  if (row.parse_status === "parsing") return { label: "正在解析", type: "warning" as const };
-  if (row.index_status === "indexing") return { label: "正在索引", type: "warning" as const };
-  if (row.parse_status === "success") return { label: "等待索引", type: "info" as const };
-  return { label: "等待处理", type: "info" as const };
+  if (row.parse_status === "failed")
+    return { label: t("ai.document.statusParseFailed"), type: "danger" as const };
+  if (row.index_status === "failed")
+    return { label: t("ai.document.statusIndexFailed"), type: "danger" as const };
+  if (row.index_status === "success")
+    return { label: t("ai.document.statusReady"), type: "success" as const };
+  if (row.parse_status === "parsing")
+    return { label: t("ai.document.statusParsing"), type: "warning" as const };
+  if (row.index_status === "indexing")
+    return { label: t("ai.document.statusIndexing"), type: "warning" as const };
+  if (row.parse_status === "success")
+    return { label: t("ai.document.statusWaitIndex"), type: "info" as const };
+  return { label: t("ai.document.statusPending"), type: "info" as const };
 };
 
 onMounted(async () => {
@@ -355,7 +392,7 @@ onMounted(async () => {
   try {
     await loadBases();
   } catch {
-    ElMessage.warning("知识库选项加载失败，请稍后重新打开页面");
+    ElMessage.warning(t("ai.document.loadBasesFailed"));
   }
   if (!isActive()) return;
   if (route.query.upload === "1") {

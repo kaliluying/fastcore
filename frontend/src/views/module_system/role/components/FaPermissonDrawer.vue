@@ -2,7 +2,7 @@
 <template>
   <FaDrawer
     v-model="drawerVisible"
-    :title="`${props.roleName}的权限`"
+    :title="t('system.role.permDrawerTitle', { roleName: props.roleName })"
     :size="drawerSize"
     destroy-on-close
     @close="handleCancel"
@@ -12,14 +12,17 @@
         <!-- 数据权限 -->
         <ElAside class="permission-scope">
           <div>
-            <h2>数据范围</h2>
-            <p>选择角色可查看与操作的数据范围。</p>
+            <h2>{{ t("system.role.dataScopeHeading") }}</h2>
+            <p>{{ t("system.role.dataScopeHint") }}</p>
             <div class="mt-3">
               <ElForm ref="dataFormRef" :model="permissionState">
                 <ElFormItem prop="data_scope">
-                  <ElSelect v-model="permissionState.data_scope" aria-label="数据权限范围">
-                    <ElOption :key="1" label="仅本人数据权限" :value="1" />
-                    <ElOption :key="4" label="全部数据权限" :value="4" />
+                  <ElSelect
+                    v-model="permissionState.data_scope"
+                    :aria-label="t('system.role.dataScopeAria')"
+                  >
+                    <ElOption :key="1" :label="t('system.role.onlySelfScope')" :value="1" />
+                    <ElOption :key="4" :label="t('system.role.allScope')" :value="4" />
                   </ElSelect>
                 </ElFormItem>
               </ElForm>
@@ -29,8 +32,8 @@
 
         <!-- 菜单权限 -->
         <ElMain>
-          <h2>菜单与操作权限</h2>
-          <p>勾选可访问的菜单及对应操作，保存后生效。</p>
+          <h2>{{ t("system.role.menuPermHeading") }}</h2>
+          <p>{{ t("system.role.menuPermHint") }}</p>
           <div class="mt-3 flex-1 min-h-0">
             <FaMenuTreeTable
               ref="menuTreeTableRef"
@@ -45,10 +48,10 @@
 
     <template #footer>
       <div class="dialog-footer">
-        <ElButton @click="handleCancel">取消</ElButton>
-        <ElButton type="primary" :loading="loading" @click.stop="handleDrawerSave"
-          >保存权限</ElButton
-        >
+        <ElButton @click="handleCancel">{{ t("system.crud.cancel") }}</ElButton>
+        <ElButton type="primary" :loading="loading" @click.stop="handleDrawerSave">{{
+          t("system.role.savePermBtn")
+        }}</ElButton>
       </div>
     </template>
   </FaDrawer>
@@ -64,6 +67,7 @@ import { DeviceEnum } from "@/enums/settings/device.enum";
 import { useAppStore, useUserStore } from "@stores";
 import { refreshMenuAndRoutes } from "@/router/beforeEach";
 import { ElMessage } from "element-plus";
+import { t } from "@/locales";
 
 const props = defineProps<{
   roleName: string;
@@ -123,7 +127,7 @@ const init = async () => {
     menuCheckedIds.value = savedMenuIds;
   } catch (error: unknown) {
     const msg = error instanceof Error ? error.message : String(error);
-    ElMessage.error("获取权限数据失败: " + msg);
+    ElMessage.error(t("system.role.fetchPermFailed") + msg);
   } finally {
     loading.value = false;
   }
@@ -136,7 +140,7 @@ function handleCancel() {
 async function handleDrawerSave() {
   try {
     if (props.roleId === 1) {
-      ElMessage.warning("系统默认角色，不可操作");
+      ElMessage.warning(t("system.role.sysDefaultWarn"));
       return;
     }
     loading.value = true;

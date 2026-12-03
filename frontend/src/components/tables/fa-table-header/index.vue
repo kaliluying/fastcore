@@ -30,7 +30,7 @@
       <button
         v-if="shouldShow('refresh')"
         type="button"
-        aria-label="刷新表格"
+        :aria-label="t('tableExtra.refreshAria')"
         :disabled="loading"
         class="button"
         @click="refresh"
@@ -44,7 +44,7 @@
 
       <!-- 表格大小 -->
       <ElDropdown v-if="shouldShow('size')" @command="handleTableSizeChange">
-        <button type="button" class="button" aria-label="表格密度">
+        <button type="button" class="button" :aria-label="t('tableExtra.densityAria')">
           <FaSvgIcon icon="ri:arrow-up-down-fill" />
         </button>
         <template #dropdown>
@@ -71,7 +71,9 @@
         v-if="shouldShow('fullscreen')"
         type="button"
         class="button"
-        :aria-label="isFullScreen ? '退出表格全屏' : '表格全屏'"
+        :aria-label="
+          isFullScreen ? t('tableExtra.exitFullscreenAria') : t('tableExtra.fullscreenAria')
+        "
         @click="toggleFullScreen"
       >
         <FaSvgIcon :icon="isFullScreen ? 'ri:fullscreen-exit-line' : 'ri:fullscreen-line'" />
@@ -100,7 +102,7 @@
       <!-- 列设置 -->
       <ElPopover v-if="shouldShow('columns')" placement="bottom" trigger="click">
         <template #reference>
-          <button type="button" class="button" aria-label="设置显示列">
+          <button type="button" class="button" :aria-label="t('tableExtra.columnsAria')">
             <FaSvgIcon icon="ri:align-right" />
           </button>
         </template>
@@ -144,7 +146,7 @@
       <!-- 其他设置 -->
       <ElPopover v-if="shouldShow('settings')" placement="bottom" trigger="click">
         <template #reference>
-          <button type="button" class="button" aria-label="表格样式设置">
+          <button type="button" class="button" :aria-label="t('tableExtra.settingsAria')">
             <FaSvgIcon icon="ri:settings-line" />
           </button>
         </template>

@@ -1,16 +1,20 @@
 <template>
   <ElDialog
     :model-value="!!document"
-    :title="document?.file_name || '文档内容'"
+    :title="document?.file_name || t('ai.documentInspector.fallbackTitle')"
     width="min(94vw, 860px)"
     @update:model-value="!$event && emit('close')"
   >
     <div class="inspector-actions">
-      <ElButton :loading="downloading" @click="download">下载原文件</ElButton>
-      <ElButton :type="editing ? undefined : 'primary'" @click="showChunks">完整分块</ElButton>
-      <ElButton v-if="canMaintain" :disabled="busy" :loading="contentLoading" @click="edit"
-        >纠错全文</ElButton
-      >
+      <ElButton :loading="downloading" @click="download">{{
+        t("ai.documentInspector.downloadOriginal")
+      }}</ElButton>
+      <ElButton :type="editing ? undefined : 'primary'" @click="showChunks">{{
+        t("ai.documentInspector.allChunks")
+      }}</ElButton>
+      <ElButton v-if="canMaintain" :disabled="busy" :loading="contentLoading" @click="edit">{{
+        t("ai.documentInspector.editFullText")
+      }}</ElButton>
       <ElUpload
         v-if="canMaintain"
         :http-request="replace"
@@ -19,33 +23,36 @@
         :before-upload="beforeUpload"
         :accept="DOCUMENT_ACCEPT"
       >
-        <ElButton :disabled="busy" :loading="saving">替换文件</ElButton>
+        <ElButton :disabled="busy" :loading="saving">{{
+          t("ai.documentInspector.replaceFile")
+        }}</ElButton>
       </ElUpload>
     </div>
     <p v-if="document?.replacement_pending" role="status" class="document-hint">
-      替换内容等待索引完成；当前原文件和分块仍保留。失败后可重新索引或替换文件。
+      {{ t("ai.documentInspector.replacementPendingHint") }}
     </p>
     <FaAsyncState
       v-if="error"
       state="error"
-      title="文档内容读取失败"
-      description="请重试读取；原文件可下载检查。"
+      :title="t('ai.documentInspector.loadErrorTitle')"
+      :description="t('ai.documentInspector.loadErrorDesc')"
     >
       <template #action
-        ><ElButton @click="editing ? edit() : loadChunks()">重试</ElButton></template
+        ><ElButton @click="editing ? edit() : loadChunks()">{{
+          t("ai.common.retry")
+        }}</ElButton></template
       >
     </FaAsyncState>
     <template v-if="editing">
       <p class="document-hint">
-        保存后将转换为
-        TXT，保留文档编号并重新索引；索引成功后才替换原文件和分块。需要保留原始排版时，请下载修改后使用「替换文件」。
+        {{ t("ai.documentInspector.editHint") }}
       </p>
       <ElInput
         v-model="content"
         type="textarea"
         :rows="16"
         :maxlength="2000000"
-        aria-label="文档全文"
+        :aria-label="t('ai.documentInspector.fullTextAria')"
         :disabled="contentLoading || saving"
       />
       <div class="save-actions">
@@ -54,7 +61,7 @@
           :loading="saving"
           :disabled="busy || contentLoading || !!error || !content.trim()"
           @click="save"
-          >保存纠错并重新索引</ElButton
+          >{{ t("ai.documentInspector.saveCorrectionAndReindex") }}</ElButton
         >
       </div>
     </template>
@@ -62,12 +69,19 @@
       <FaAsyncState
         v-if="loading || (!chunks.length && !error)"
         :state="loading ? 'loading' : 'empty'"
-        title="尚无文档分块"
-        description="处理完成后显示完整分块；解析失败时请下载原文件检查。"
+        :title="t('ai.documentInspector.emptyChunksTitle')"
+        :description="t('ai.documentInspector.emptyChunksDesc')"
       />
       <div v-else-if="!error" class="document-chunks">
         <section v-for="chunk in chunks" :key="chunk.id" class="document-chunk">
-          <h3>分块 {{ chunk.chunk_index }} · {{ chunk.token_count }} 字符</h3>
+          <h3>
+            {{
+              t("ai.documentInspector.chunkHeading", {
+                index: chunk.chunk_index,
+                chars: chunk.token_count,
+              })
+            }}
+          </h3>
           <pre>{{ chunk.content }}</pre>
         </section>
       </div>
@@ -94,6 +108,7 @@ import KnowledgeAPI, {
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
 import { saveBlobDownload } from "@/utils/common";
 import { DOCUMENT_ACCEPT, DOCUMENT_FORMAT_LABEL, isSupportedDocument } from "../documentFormats";
+import { t } from "@/locales";
 
 const props = defineProps<{ document: KnowledgeDocument | null }>();
 const emit = defineEmits<{ close: []; changed: [] }>();
@@ -177,7 +192,9 @@ const download = async () => {
 };
 const beforeUpload = (file: File) => {
   if (!isSupportedDocument(file.name) || file.size > 50 * 1024 * 1024) {
-    ElMessage.error(`仅支持 50MB 以内的 ${DOCUMENT_FORMAT_LABEL} 文件`);
+    ElMessage.error(
+      t("ai.documentInspector.unsupportedReplaceFile", { formats: DOCUMENT_FORMAT_LABEL })
+    );
     return false;
   }
   return true;
@@ -187,8 +204,8 @@ const replace = async (options: UploadRequestOptions) => {
   if (!id || busy.value || saving.value) return;
   try {
     await ElMessageBox.confirm(
-      "新文件索引成功后替换原文件和分块；替换后不保留历史版本。继续替换？",
-      "替换文档",
+      t("ai.documentInspector.replaceConfirmMessage"),
+      t("ai.documentInspector.replaceConfirmTitle"),
       { type: "warning" }
     );
   } catch {
@@ -199,7 +216,7 @@ const replace = async (options: UploadRequestOptions) => {
     const form = new FormData();
     form.append("file", options.file);
     await KnowledgeAPI.replaceDocument(id, form);
-    ElMessage.success("替换已接收，处理完成后生效");
+    ElMessage.success(t("ai.documentInspector.replaceAccepted"));
     emit("changed");
     emit("close");
   } finally {
@@ -211,8 +228,8 @@ const save = async () => {
   if (!id || busy.value || saving.value || !content.value.trim()) return;
   try {
     await ElMessageBox.confirm(
-      "纠错将把原文件转换为 TXT，索引成功后替换原文件；不保留历史版本。继续保存？",
-      "保存纠错",
+      t("ai.documentInspector.saveConfirmMessage"),
+      t("ai.documentInspector.saveConfirmTitle"),
       { type: "warning" }
     );
   } catch {
@@ -221,7 +238,7 @@ const save = async () => {
   saving.value = true;
   try {
     await KnowledgeAPI.updateDocumentContent(id, content.value);
-    ElMessage.success("纠错已接收，索引完成后生效");
+    ElMessage.success(t("ai.documentInspector.saveAccepted"));
     emit("changed");
     emit("close");
   } finally {

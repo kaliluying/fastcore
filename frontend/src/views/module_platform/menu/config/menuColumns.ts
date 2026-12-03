@@ -6,6 +6,7 @@ import { useTableColumns } from "@/hooks/core/useTableColumns";
 import { renderTableOperationCell, resolveStatusColumns } from "@utils";
 import type { TableOperationAction } from "@utils";
 import FaMenuRouteIcon from "@/components/others/fa-menu-route-icon/index.vue";
+import { t } from "@/locales";
 
 export interface MenuRowActionContext {
   onAdd?: (row: MenuTable) => void;
@@ -30,7 +31,7 @@ export function buildMenuRowActions(
   if (ctx.onAdd && (row.type === MenuTypeEnum.CATALOG || row.type === MenuTypeEnum.MENU)) {
     actions.push({
       key: "add",
-      label: "新增",
+      label: t("system.crud.add"),
       artType: "add",
       perm: "module_platform:menu:create",
       run: () => ctx.onAdd!(row),
@@ -39,21 +40,21 @@ export function buildMenuRowActions(
   actions.push(
     {
       key: "detail",
-      label: "详情",
+      label: t("system.crud.detail"),
       artType: "view",
       perm: "module_platform:menu:detail",
       run: () => ctx.onDetail(row.id!),
     },
     {
       key: "edit",
-      label: "编辑",
+      label: t("system.crud.edit"),
       artType: "edit",
       perm: "module_platform:menu:update",
       run: () => ctx.onEdit(row.id!),
     },
     {
       key: "delete",
-      label: "删除",
+      label: t("system.crud.delete"),
       artType: "delete",
       perm: "module_platform:menu:delete",
       run: () => ctx.onDelete(row.id!),
@@ -79,11 +80,11 @@ export function useMenuColumns(opCtx: MenuRowActionContext) {
   const { columnChecks, columns } = useTableColumns<MenuTable>(
     resolveStatusColumns(() => [
       { type: "selection", width: 48, fixed: "left" },
-      { type: "index", label: "序号", width: 60, fixed: "left" },
-      { prop: "name", label: "菜单名称", minWidth: 200, showOverflowTooltip: true },
+      { type: "index", label: t("system.crud.index"), width: 60, fixed: "left" },
+      { prop: "name", label: t("system.menu.menuName"), minWidth: 200, showOverflowTooltip: true },
       {
         prop: "icon",
-        label: "图标",
+        label: t("system.menu.icon"),
         width: 72,
         align: "center",
         formatter: (row: MenuTable) =>
@@ -93,95 +94,150 @@ export function useMenuColumns(opCtx: MenuRowActionContext) {
       },
       {
         prop: "status",
-        label: "状态",
+        label: t("system.crud.status"),
         width: 88,
         status: {
-          0: { type: "success", text: "启用" },
-          1: { type: "danger", text: "停用" },
+          0: { type: "success", text: t("system.crud.enabled") },
+          1: { type: "danger", text: t("system.crud.disabled") },
         },
       },
       {
         prop: "type",
-        label: "类型",
+        label: t("system.menu.menuTypeShort"),
         width: 88,
         align: "center",
         status: {
-          1: { type: "warning", text: "目录" },
-          2: { type: "success", text: "菜单" },
-          3: { type: "danger", text: "按钮" },
-          4: { type: "info", text: "外链" },
+          1: { type: "warning", text: t("system.menu.typeCatalog") },
+          2: { type: "success", text: t("system.menu.typeMenu") },
+          3: { type: "danger", text: t("system.menu.typeButton") },
+          4: { type: "info", text: t("system.menu.typeExtlink") },
         },
       },
-      { prop: "order", label: "排序", width: 80 },
-      { prop: "route_name", label: "路由名称", minWidth: 100, showOverflowTooltip: true },
-      { prop: "route_path", label: "路由路径", minWidth: 140, showOverflowTooltip: true },
-      { prop: "permission", label: "权限标识", minWidth: 160, showOverflowTooltip: true },
-      { prop: "component_path", label: "组件路径", minWidth: 140, showOverflowTooltip: true },
-      { prop: "active_path", label: "激活路径", minWidth: 100, showOverflowTooltip: true },
-      { prop: "redirect", label: "重定向", minWidth: 100, showOverflowTooltip: true },
-      { prop: "link", label: "外链地址", minWidth: 140, showOverflowTooltip: true },
+      { prop: "order", label: t("system.crud.order"), width: 80 },
+      {
+        prop: "route_name",
+        label: t("system.menu.routeName"),
+        minWidth: 100,
+        showOverflowTooltip: true,
+      },
+      {
+        prop: "route_path",
+        label: t("system.menu.routePath"),
+        minWidth: 140,
+        showOverflowTooltip: true,
+      },
+      {
+        prop: "permission",
+        label: t("system.menu.permission"),
+        minWidth: 160,
+        showOverflowTooltip: true,
+      },
+      {
+        prop: "component_path",
+        label: t("system.menu.componentPath"),
+        minWidth: 140,
+        showOverflowTooltip: true,
+      },
+      {
+        prop: "active_path",
+        label: t("system.menu.activePath"),
+        minWidth: 100,
+        showOverflowTooltip: true,
+      },
+      {
+        prop: "redirect",
+        label: t("system.menu.redirect"),
+        minWidth: 100,
+        showOverflowTooltip: true,
+      },
+      { prop: "link", label: t("system.menu.link"), minWidth: 140, showOverflowTooltip: true },
       {
         prop: "keep_alive",
-        label: "是否缓存",
+        label: t("system.menu.keepAlive"),
         width: 96,
         status: {
-          true: { type: "success", text: "是" },
-          false: { type: "danger", text: "否" },
+          true: { type: "success", text: t("system.crud.yes") },
+          false: { type: "danger", text: t("system.crud.no") },
         },
       },
       {
         prop: "hidden",
-        label: "是否隐藏",
+        label: t("system.menu.hidden"),
         width: 96,
         status: {
-          true: { type: "success", text: "是" },
-          false: { type: "danger", text: "否" },
+          true: { type: "success", text: t("system.crud.yes") },
+          false: { type: "danger", text: t("system.crud.no") },
         },
       },
       {
         prop: "affix",
-        label: "固定路由",
+        label: t("system.menu.affixShort"),
         width: 96,
         status: {
-          true: { type: "success", text: "是" },
-          false: { type: "danger", text: "否" },
+          true: { type: "success", text: t("system.crud.yes") },
+          false: { type: "danger", text: t("system.crud.no") },
         },
       },
-      { prop: "title", label: "菜单标题", minWidth: 100, showOverflowTooltip: true },
+      {
+        prop: "title",
+        label: t("system.menu.menuTitle"),
+        minWidth: 100,
+        showOverflowTooltip: true,
+      },
       {
         prop: "is_iframe",
-        label: "嵌入iframe",
+        label: t("system.menu.isIframe"),
         width: 100,
         status: {
-          true: { type: "success", text: "是" },
-          false: { type: "danger", text: "否" },
+          true: { type: "success", text: t("system.crud.yes") },
+          false: { type: "danger", text: t("system.crud.no") },
         },
       },
       {
         prop: "is_hide_tab",
-        label: "隐藏标签页",
+        label: t("system.menu.isHideTab"),
         width: 100,
         status: {
-          true: { type: "success", text: "是" },
-          false: { type: "danger", text: "否" },
+          true: { type: "success", text: t("system.crud.yes") },
+          false: { type: "danger", text: t("system.crud.no") },
         },
       },
       {
         prop: "show_badge",
-        label: "红点角标",
+        label: t("system.menu.showBadgeShort"),
         width: 96,
         status: {
-          true: { type: "success", text: "是" },
-          false: { type: "danger", text: "否" },
+          true: { type: "success", text: t("system.crud.yes") },
+          false: { type: "danger", text: t("system.crud.no") },
         },
       },
-      { prop: "show_text_badge", label: "文字角标", width: 100, showOverflowTooltip: true },
-      { prop: "description", label: "描述", minWidth: 140, showOverflowTooltip: true },
-      { prop: "created_time", label: "创建时间", width: 168, showOverflowTooltip: true },
-      { prop: "updated_time", label: "更新时间", width: 168, showOverflowTooltip: true },
+      {
+        prop: "show_text_badge",
+        label: t("system.menu.showTextBadgeShort"),
+        width: 100,
+        showOverflowTooltip: true,
+      },
+      {
+        prop: "description",
+        label: t("system.crud.description"),
+        minWidth: 140,
+        showOverflowTooltip: true,
+      },
+      {
+        prop: "created_time",
+        label: t("system.crud.createdTime"),
+        width: 168,
+        showOverflowTooltip: true,
+      },
+      {
+        prop: "updated_time",
+        label: t("system.crud.updatedTime"),
+        width: 168,
+        showOverflowTooltip: true,
+      },
       {
         prop: "operation",
-        label: "操作",
+        label: t("system.crud.operation"),
         width: 220,
         fixed: "right",
         align: "right",

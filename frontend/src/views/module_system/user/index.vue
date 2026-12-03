@@ -1,19 +1,18 @@
 ﻿<!-- 用户管理 -->
 <template>
   <div class="fa-full-height user-manage-page management-page">
-    <FaPageHeader
-      title="用户管理"
-      description="管理账号资料、角色与启用状态。先筛选，再对目标用户操作。"
-    >
+    <FaPageHeader :title="t('system.user.title')" :description="t('system.user.description')">
       <template #actions>
         <ElButton
           :aria-expanded="showSearchBar"
           aria-controls="user-filters"
           @click="showSearchBar = !showSearchBar"
         >
-          {{ showSearchBar ? "收起筛选" : "展开筛选" }}
+          {{ showSearchBar ? t("system.crud.collapseFilters") : t("system.crud.expandFilters") }}
         </ElButton>
-        <ElButton :loading="loading" @click="refreshData">刷新列表</ElButton>
+        <ElButton :loading="loading" @click="refreshData">{{
+          t("system.crud.refreshList")
+        }}</ElButton>
       </template>
     </FaPageHeader>
     <div class="fa-management-page">
@@ -41,8 +40,10 @@
         :style="{ 'margin-top': showSearchBar ? '12px' : '0' }"
       >
         <div class="management-list-heading">
-          <h2>账号列表</h2>
-          <span role="status">已选择 {{ selectedIds.length }} 个用户</span>
+          <h2>{{ t("system.user.listHeading") }}</h2>
+          <span role="status">{{
+            t("system.user.selectedCount", { count: selectedIds.length })
+          }}</span>
         </div>
         <FaTableHeader
           v-model:columns="columnChecks"
@@ -79,7 +80,7 @@
           :columns="displayColumns"
           :pagination="pagination"
           :scrollbar-tabindex="0"
-          empty-text="暂无匹配用户，请调整筛选条件"
+          :empty-text="t('system.user.emptyText')"
           @retry="refreshData"
           @selection-change="onTableSelectionChange"
           @pagination:size-change="handleSizeChange"
@@ -94,7 +95,9 @@
         :form-mode="dialogVisible.type"
         :confirm-loading="submitLoading"
         :form-data="formData"
-        :confirm-text="dialogVisible.type === 'detail' ? '关闭' : '保存用户'"
+        :confirm-text="
+          dialogVisible.type === 'detail' ? t('system.crud.close') : t('system.user.saveUser')
+        "
         @cancel="handleCloseDialog"
         @confirm="dialogVisible.type === 'detail' ? handleCloseDialog() : handleSubmit()"
       >
@@ -112,9 +115,17 @@
             </template>
             <!-- 性别 → 三种状态 Tag -->
             <template #gender="{ row }">
-              <FaStatusTag v-if="row?.gender === '0'" type="success" label="男" />
-              <FaStatusTag v-else-if="row?.gender === '1'" type="warning" label="女" />
-              <FaStatusTag v-else type="info" label="未知" />
+              <FaStatusTag
+                v-if="row?.gender === '0'"
+                type="success"
+                :label="t('system.crud.male')"
+              />
+              <FaStatusTag
+                v-else-if="row?.gender === '1'"
+                type="warning"
+                :label="t('system.crud.female')"
+              />
+              <FaStatusTag v-else type="info" :label="t('system.crud.unknown')" />
             </template>
             <!-- 角色 → 数组 join 渲染 -->
             <template #roles="{ row }">
@@ -143,7 +154,11 @@
             class="crud-dialog-art-form management-form"
           >
             <template #role_ids>
-              <ElSelect v-model="formData.role_ids" multiple placeholder="请选择角色">
+              <ElSelect
+                v-model="formData.role_ids"
+                multiple
+                :placeholder="t('system.user.selectRolesPlaceholder')"
+              >
                 <ElOption
                   v-for="item in roleOptions"
                   :key="item.value"
@@ -160,7 +175,12 @@
       <ElAlert
         v-if="importResult"
         class="mb-4"
-        :title="`导入结果：成功 ${importResult.success_count} 条，失败 ${importResult.failed_count} 条`"
+        :title="
+          t('system.user.importResultTitle', {
+            success: importResult.success_count,
+            failed: importResult.failed_count,
+          })
+        "
         :type="importResultType"
         :closable="false"
         show-icon
@@ -168,7 +188,7 @@
       >
         <ul class="max-h-40 overflow-y-auto">
           <li v-for="error in importResult.errors" :key="error.row">
-            第 {{ error.row }} 行：{{ error.message }}
+            {{ t("system.user.importRowError", { row: error.row, message: error.message }) }}
           </li>
         </ul>
       </ElAlert>
@@ -229,6 +249,7 @@ import type { FormItem } from "@/components/forms/fa-form/index.vue";
 import type FaForm from "@/components/forms/fa-form/index.vue";
 import type { IContentConfig, IObject } from "@/components/modal/types";
 import { ElMessage, ElMessageBox } from "element-plus";
+import { t } from "@/locales";
 
 const { hasAuth } = useAuth();
 const appStore = useAppStore();
@@ -272,7 +293,7 @@ function buildUserRowActions(
   const all: TableOperationAction[] = [
     {
       key: "resetPwd",
-      label: "重置密码",
+      label: t("system.user.resetPwdAction"),
       artType: "edit",
       icon: "ri:refresh-line",
       perm: "module_system:user:update",
@@ -284,14 +305,14 @@ function buildUserRowActions(
     },
     {
       key: "detail",
-      label: "详情",
+      label: t("system.crud.detail"),
       artType: "view",
       perm: "module_system:user:detail",
       run: () => ctx.onDetail(row.id!),
     },
     {
       key: "edit",
-      label: "编辑",
+      label: t("system.crud.edit"),
       artType: "edit",
       perm: "module_system:user:update",
       disabled: sys,
@@ -302,7 +323,7 @@ function buildUserRowActions(
     },
     {
       key: "delete",
-      label: "删除",
+      label: t("system.crud.delete"),
       artType: "delete",
       perm: "module_system:user:delete",
       disabled: sys,
@@ -342,101 +363,124 @@ const { importVisible, exportVisible, openImport, openExport } = useImportExport
 const detailFormData = ref<UserInfo>({});
 
 // 用户详情描述项配置 —— 数据驱动 + 关键字段用具名插槽覆盖
-const userDetailItems: DescriptionsItem[] = [
-  { label: "编号", prop: "id" },
-  { label: "头像", prop: "avatar", slot: "avatar" }, // 自定义插槽渲染
-  { label: "账号", prop: "username" },
-  { label: "用户名", prop: "name" },
-  { label: "性别", prop: "gender", slot: "gender" }, // 三种状态 Tag
-  { label: "角色", prop: "roles", slot: "roles" }, // 数组 join 渲染
-  { label: "邮箱", prop: "email" },
-  { label: "手机号", prop: "mobile" },
-  {
-    label: "是否超管",
-    prop: "is_superuser",
-    tag: {
-      map: { true: { type: "success", text: "是" }, false: { type: "info", text: "否" } },
+const userDetailItems = computed<DescriptionsItem[]>(() => {
+  const items: DescriptionsItem[] = [
+    { label: t("system.user.idCol"), prop: "id" },
+    { label: t("system.user.avatarCol"), prop: "avatar", slot: "avatar" }, // 自定义插槽渲染
+    { label: t("system.user.username"), prop: "username" },
+    { label: t("system.user.nickname"), prop: "name" },
+    { label: t("system.crud.gender"), prop: "gender", slot: "gender" }, // 三种状态 Tag
+    { label: t("system.user.rolesCol"), prop: "roles", slot: "roles" }, // 数组 join 渲染
+    { label: t("system.user.email"), prop: "email" },
+    { label: t("system.user.mobile"), prop: "mobile" },
+    {
+      label: t("system.user.isSuperuser"),
+      prop: "is_superuser",
+      tag: {
+        map: {
+          true: { type: "success", text: t("system.crud.yes") },
+          false: { type: "info", text: t("system.crud.no") },
+        },
+      },
     },
-  },
-  {
-    label: "状态",
-    prop: "status",
-    tag: {
-      map: { 0: { type: "success", text: "启用" }, 1: { type: "danger", text: "停用" } },
+    {
+      label: t("system.crud.status"),
+      prop: "status",
+      tag: {
+        map: {
+          0: { type: "success", text: t("system.crud.enabled") },
+          1: { type: "danger", text: t("system.crud.disabled") },
+        },
+      },
     },
-  },
-  { label: "上次登录时间", prop: "last_login" },
-  { label: "创建人", prop: "created_by.name" },
-  { label: "更新人", prop: "updated_by.name" },
-  { label: "创建时间", prop: "created_time" },
-  { label: "更新时间", prop: "updated_time" },
-  { label: "描述", prop: "description", span: 4 },
-];
+    { label: t("system.user.lastLogin"), prop: "last_login" },
+    { label: t("system.crud.createdBy"), prop: "created_by.name" },
+    { label: t("system.crud.updatedBy"), prop: "updated_by.name" },
+    { label: t("system.crud.createdTime"), prop: "created_time" },
+    { label: t("system.crud.updatedTime"), prop: "updated_time" },
+    { label: t("system.crud.description"), prop: "description", span: 4 },
+  ];
+  return items;
+});
 
 // 用户新增/编辑表单配置 —— 角色多选字段使用插槽渲染
 const userDialogFormItems = computed<FormItem[]>(() => [
   {
     key: "username",
-    label: "账号",
+    label: t("system.user.username"),
     type: "input",
-    props: { placeholder: "请输入账号", disabled: !!formData.value.id },
+    props: { placeholder: t("system.user.usernamePlaceholder"), disabled: !!formData.value.id },
   },
-  { key: "name", label: "用户名", type: "input", props: { placeholder: "请输入用户名" } },
+  {
+    key: "name",
+    label: t("system.user.nickname"),
+    type: "input",
+    props: { placeholder: t("system.user.nicknamePlaceholder") },
+  },
   {
     key: "gender",
-    label: "性别",
+    label: t("system.crud.gender"),
     type: "select",
     props: {
-      placeholder: "请选择性别",
+      placeholder: t("system.user.genderPlaceholder"),
       options: [
-        { label: "男", value: "0" },
-        { label: "女", value: "1" },
-        { label: "未知", value: "2" },
+        { label: t("system.crud.male"), value: "0" },
+        { label: t("system.crud.female"), value: "1" },
+        { label: t("system.crud.unknown"), value: "2" },
       ],
     },
   },
   {
     key: "mobile",
-    label: "手机号",
+    label: t("system.user.mobile"),
     type: "input",
-    props: { placeholder: "请输入手机号码", maxlength: 11 },
+    props: { placeholder: t("system.user.mobilePlaceholder"), maxlength: 11 },
   },
   {
     key: "email",
-    label: "邮箱",
+    label: t("system.user.email"),
     type: "input",
-    props: { placeholder: "请输入邮箱", maxlength: 50 },
+    props: { placeholder: t("system.user.emailPlaceholder"), maxlength: 50 },
   },
-  { key: "role_ids", label: "角色", type: "input" /* 实际渲染由 #role_ids 插槽接管 */ },
+  {
+    key: "role_ids",
+    label: t("system.user.rolesCol"),
+    type: "input" /* 实际渲染由 #role_ids 插槽接管 */,
+  },
   {
     key: "password",
-    label: "密码",
+    label: t("system.user.password"),
     type: "input",
     hidden: !!formData.value.id,
-    props: { placeholder: "请输入密码", type: "password", showPassword: true, clearable: true },
+    props: {
+      placeholder: t("system.user.passwordPlaceholder"),
+      type: "password",
+      showPassword: true,
+      clearable: true,
+    },
   },
-  { key: "is_superuser", label: "是否超管", type: "switch" },
+  { key: "is_superuser", label: t("system.user.isSuperuser"), type: "switch" },
   {
     key: "status",
-    label: "状态",
+    label: t("system.crud.status"),
     type: "radiogroup",
     props: {
       options: [
-        { label: "启用", value: 0 },
-        { label: "停用", value: 1 },
+        { label: t("system.crud.enabled"), value: 0 },
+        { label: t("system.crud.disabled"), value: 1 },
       ],
     },
   },
   {
     key: "description",
-    label: "描述",
+    label: t("system.crud.description"),
     type: "input",
     props: {
       type: "textarea",
       rows: 4,
       maxlength: 100,
       showWordLimit: true,
-      placeholder: "请输入描述",
+      placeholder: t("system.user.descPlaceholder"),
     },
   },
 ]);
@@ -453,34 +497,34 @@ const showSearchBar = ref(true);
 const searchBarRef = ref<InstanceType<typeof FaSearchBar> | null>(null);
 const searchBarRules: Record<string, unknown> = {};
 
-const statusOptions = ref([
-  { label: "启用", value: 0 },
-  { label: "停用", value: 1 },
+const statusOptions = computed(() => [
+  { label: t("system.crud.enabled"), value: 0 },
+  { label: t("system.crud.disabled"), value: 1 },
 ]);
 
 const userSearchItems = computed<SearchFormItem[]>(() => [
   {
-    label: "账号",
+    label: t("system.user.username"),
     key: "username",
     type: "input",
-    placeholder: "请输入账号",
+    placeholder: t("system.user.usernamePlaceholder"),
     clearable: true,
     span: 6,
   },
   {
-    label: "用户名",
+    label: t("system.user.nickname"),
     key: "name",
     type: "input",
-    placeholder: "请输入用户名",
+    placeholder: t("system.user.nicknamePlaceholder"),
     clearable: true,
     span: 6,
   },
   {
-    label: "状态",
+    label: t("system.crud.status"),
     key: "status",
     type: "select",
     props: {
-      placeholder: "请选择状态",
+      placeholder: t("system.crud.selectStatusPlaceholder"),
       options: statusOptions.value,
       clearable: true,
     },
@@ -495,12 +539,12 @@ const { selectedRows, selectedIds, batchDeleting, onTableSelectionChange } =
 async function handleResetPassword(row: UserInfo) {
   try {
     const { value } = await ElMessageBox.prompt(
-      `请输入用户【${row.username ?? ""}】的新密码`,
-      "重置密码",
-      { confirmButtonText: "确定", cancelButtonText: "取消" }
+      t("system.user.resetPwdPrompt", { username: row.username ?? "" }),
+      t("system.user.resetPwdTitle"),
+      { confirmButtonText: t("confirm.confirmBtn"), cancelButtonText: t("confirm.cancelBtn") }
     );
     if (!value || value.length < 6) {
-      ElMessage.warning("密码至少需要6位字符，请重新输入");
+      ElMessage.warning(t("system.user.passwordMinWarn"));
       return;
     }
     await UserAPI.resetUserPassword(row.id!, { password: value });
@@ -517,7 +561,7 @@ async function deleteUserRow(id: number) {
     if (userStore.basicInfo.id && idSet.includes(userStore.basicInfo.id)) {
       userStore.clearUserInfo();
     } else {
-      ElMessage.success("删除成功");
+      ElMessage.success(t("system.user.deleteSuccess"));
     }
     faTableRef.value?.elTableRef?.clearSelection();
     await refreshRemove();
@@ -559,10 +603,10 @@ const {
     },
     columnsFactory: resolveStatusColumns<UserInfo>(() => [
       { type: "selection", width: 48, fixed: "left" },
-      { type: "globalIndex", width: 56, label: "序号" },
+      { type: "globalIndex", width: 56, label: t("system.crud.index") },
       {
         prop: "avatar",
-        label: "头像",
+        label: t("system.user.avatarCol"),
         width: 72,
         align: "center",
         formatter: (row: UserInfo) =>
@@ -575,32 +619,47 @@ const {
             () => (!row.avatar ? h(UserFilled) : undefined)
           ),
       },
-      { prop: "username", label: "账号", minWidth: 100, showOverflowTooltip: true },
-      { prop: "name", label: "用户名", minWidth: 100, showOverflowTooltip: true },
+      {
+        prop: "username",
+        label: t("system.user.username"),
+        minWidth: 100,
+        showOverflowTooltip: true,
+      },
+      { prop: "name", label: t("system.user.nickname"), minWidth: 100, showOverflowTooltip: true },
       {
         prop: "status",
-        label: "状态",
+        label: t("system.crud.status"),
         width: 88,
         status: {
-          0: { type: "success", text: "启用" },
-          1: { type: "danger", text: "停用" },
+          0: { type: "success", text: t("system.crud.enabled") },
+          1: { type: "danger", text: t("system.crud.disabled") },
         },
       },
       {
         prop: "gender",
-        label: "性别",
+        label: t("system.crud.gender"),
         width: 88,
         status: {
-          "0": { type: "success", text: "男" },
-          "1": { type: "warning", text: "女" },
-          "2": { type: "info", text: "未知" },
+          "0": { type: "success", text: t("system.crud.male") },
+          "1": { type: "warning", text: t("system.crud.female") },
+          "2": { type: "info", text: t("system.crud.unknown") },
         },
       },
-      { prop: "created_time", label: "创建时间", width: 168, showOverflowTooltip: true },
-      { prop: "updated_time", label: "更新时间", width: 168, showOverflowTooltip: true },
+      {
+        prop: "created_time",
+        label: t("system.crud.createdTime"),
+        width: 168,
+        showOverflowTooltip: true,
+      },
+      {
+        prop: "updated_time",
+        label: t("system.crud.updatedTime"),
+        width: 168,
+        showOverflowTooltip: true,
+      },
       {
         prop: "operation",
-        label: "操作",
+        label: t("system.crud.operation"),
         width: 280,
         fixed: "right",
         align: "right",
@@ -683,28 +742,30 @@ const formData = ref<UserForm>({
 
 const { dialogVisible } = useCrudDialog();
 
-const rules = reactive({
-  username: [{ required: true, message: "请输入账号", trigger: "blur" }],
-  name: [{ required: true, message: "请输入用户名", trigger: "blur" }],
-  password: [{ required: true, message: "请输入密码", trigger: "blur" }],
-  gender: [{ required: false, message: "请选择性别", trigger: "blur" }],
+const rules = computed(() => ({
+  username: [{ required: true, message: t("system.user.usernameRequired"), trigger: "blur" }],
+  name: [{ required: true, message: t("system.user.nameRequired"), trigger: "blur" }],
+  password: [{ required: true, message: t("system.user.passwordRequired"), trigger: "blur" }],
+  gender: [{ required: false, message: t("system.user.genderRequired"), trigger: "blur" }],
   email: [
     {
       pattern: /\w[-\w.+]*@([A-Za-z0-9][-A-Za-z0-9]+\.)+[A-Za-z]{2,14}/,
-      message: "请输入正确的邮箱地址",
+      message: t("system.user.emailInvalid"),
       trigger: "blur",
     },
   ],
   mobile: [
     {
       pattern: /^1[3|4|5|6|7|8|9][0-9]\d{8}$/,
-      message: "请输入正确的手机号码",
+      message: t("system.user.mobileInvalid"),
       trigger: "blur",
     },
   ],
-  is_superuser: [{ required: true, message: "请选择是否超管", trigger: "blur" }],
-  status: [{ required: true, message: "请选择状态", trigger: "blur" }],
-});
+  is_superuser: [
+    { required: true, message: t("system.user.isSuperuserRequired"), trigger: "blur" },
+  ],
+  status: [{ required: true, message: t("system.user.statusRequired"), trigger: "blur" }],
+}));
 
 const initialFormData: UserForm = {
   id: undefined,
@@ -752,7 +813,10 @@ async function handleImportUpload(formDataUpload: FormData) {
         return;
       }
       importResult.value = result;
-      const message = `导入结果：成功 ${result.success_count} 条，失败 ${result.failed_count} 条`;
+      const message = t("system.user.importResultTitle", {
+        success: result.success_count,
+        failed: result.failed_count,
+      });
       if (!result.failed_count) {
         ElMessage.success(message);
         importVisible.value = false;
@@ -763,11 +827,11 @@ async function handleImportUpload(formDataUpload: FormData) {
       }
       if (result.success_count) await refreshData();
     } else {
-      ElMessage.error(response.data.msg || "导入失败");
+      ElMessage.error(response.data.msg || t("system.user.importFailed"));
     }
   } catch (error: unknown) {
     console.error(error);
-    ElMessage.error("上传失败");
+    ElMessage.error(t("system.user.uploadFailed"));
   } finally {
     uploadLoading.value = false;
   }
@@ -812,7 +876,7 @@ async function handleOpenDialog(type: "create" | "update" | "detail", id?: numbe
   if (type === "detail") {
     if (id) {
       const response = await UserAPI.detailUser(id);
-      dialogVisible.title = "用户详情";
+      dialogVisible.title = t("system.user.detailTitle");
       Object.assign(detailFormData.value, response.data.data ?? {});
     }
   } else {
@@ -822,13 +886,13 @@ async function handleOpenDialog(type: "create" | "update" | "detail", id?: numbe
     ]);
 
     if (id && userRes) {
-      dialogVisible.title = "修改用户";
+      dialogVisible.title = t("system.user.updateTitle");
       Object.assign(formData.value, userRes.data.data);
       formData.value.role_ids = (userRes.data.data.roles || []).map(
         (item: any) => item.id as number
       );
     } else {
-      dialogVisible.title = "新增用户";
+      dialogVisible.title = t("system.user.createTitle");
       Object.assign(formData.value, initialFormData);
       formData.value.id = undefined;
       userFormRenderKey.value += 1;
@@ -892,7 +956,7 @@ async function handleBatchDelete() {
 async function handleMoreClick(status: number) {
   const ids = selectedIds.value;
   if (!ids.length) {
-    ElMessage.warning("请先选择要操作的数据");
+    ElMessage.warning(t("system.crud.selectFirstWarn"));
     return;
   }
   try {

@@ -1,19 +1,28 @@
 <template>
-  <section v-loading="loading" class="usage-panel" aria-label="AI 用量">
+  <section v-loading="loading" class="usage-panel" :aria-label="t('ai.usagePanel.sectionAria')">
     <div class="usage-toolbar">
-      <h3>{{ canManage ? "用户 AI 用量与额度" : "今日 AI 用量" }}</h3>
-      <ElButton :loading="loading" @click="loadUsage">刷新用量</ElButton>
+      <h3>{{ canManage ? t("ai.usagePanel.adminTitle") : t("ai.usagePanel.selfTitle") }}</h3>
+      <ElButton :loading="loading" @click="loadUsage">{{
+        t("ai.usagePanel.refreshUsage")
+      }}</ElButton>
     </div>
-    <FaAsyncState v-if="loadError" state="error" title="用量加载失败" description="请稍后重试。">
-      <template #action><ElButton @click="loadUsage">重试</ElButton></template>
+    <FaAsyncState
+      v-if="loadError"
+      state="error"
+      :title="t('ai.usagePanel.loadErrorTitle')"
+      :description="t('ai.usagePanel.loadErrorDesc')"
+    >
+      <template #action
+        ><ElButton @click="loadUsage">{{ t("ai.common.retry") }}</ElButton></template
+      >
     </FaAsyncState>
     <template v-else-if="usage">
       <ElForm v-if="canManage" :inline="!isNarrow" class="quota-form">
-        <ElFormItem label="用户">
+        <ElFormItem :label="t('ai.usagePanel.userLabel')">
           <ElSelect
             v-model="selectedUser"
             :disabled="loading || saving"
-            aria-label="选择用量用户"
+            :aria-label="t('ai.usagePanel.selectUserAria')"
             @change="loadUsage"
           >
             <ElOption
@@ -24,70 +33,74 @@
             />
           </ElSelect>
         </ElFormItem>
-        <ElFormItem label="每日调用额度">
+        <ElFormItem :label="t('ai.usagePanel.dailyLimitLabel')">
           <ElInputNumber
             v-model="dailyLimit"
             :disabled="loading || saving"
             :min="0"
             :max="1000000"
             :precision="0"
-            placeholder="不限"
-            aria-label="每日调用额度"
+            :placeholder="t('ai.usagePanel.unlimited')"
+            :aria-label="t('ai.usagePanel.dailyLimitLabel')"
           />
         </ElFormItem>
         <ElFormItem
-          ><ElButton :disabled="saving || loading" @click="saveQuota"
-            >保存额度</ElButton
-          ></ElFormItem
+          ><ElButton :disabled="saving || loading" @click="saveQuota">{{
+            t("ai.usagePanel.saveQuota")
+          }}</ElButton></ElFormItem
         >
       </ElForm>
       <ElDescriptions :column="isNarrow ? 1 : 3" border>
-        <ElDescriptionsItem label="统计日期">{{ usage.day }} · 上海时间</ElDescriptionsItem>
-        <ElDescriptionsItem label="调用次数">{{ usage.calls }} 次</ElDescriptionsItem>
-        <ElDescriptionsItem label="剩余额度">{{
-          usage.remaining === null ? "不限" : `${usage.remaining} 次`
+        <ElDescriptionsItem :label="t('ai.usagePanel.statDateLabel')">{{
+          t("ai.usagePanel.statDateValue", { day: usage.day })
+        }}</ElDescriptionsItem>
+        <ElDescriptionsItem :label="t('ai.usagePanel.callsLabel')">{{
+          t("ai.usagePanel.callsUnit", { count: usage.calls })
+        }}</ElDescriptionsItem>
+        <ElDescriptionsItem :label="t('ai.usagePanel.remainingLabel')">{{
+          usage.remaining === null
+            ? t("ai.usagePanel.unlimited")
+            : t("ai.usagePanel.callsUnit", { count: usage.remaining })
         }}</ElDescriptionsItem>
       </ElDescriptions>
       <p class="usage-note">
-        额度留空为不限，0
-        为禁止调用。每次供应商请求（含诊断任务、日志工具循环、记忆提取和能力验证）计 1
-        次，失败或取消也计入。
+        {{ t("ai.usagePanel.quotaNote") }}
       </p>
-      <FaTable :data="usage.items" :loading="loading" empty-text="当日暂无模型调用">
-        <ElTableColumn label="模型 / 协议" min-width="200"
+      <FaTable :data="usage.items" :loading="loading" :empty-text="t('ai.usagePanel.emptyTable')">
+        <ElTableColumn :label="t('ai.usagePanel.colModelProtocol')" min-width="200"
           ><template #default="{ row }"
             >{{ row.model }} · {{ row.protocol }}</template
           ></ElTableColumn
         >
-        <ElTableColumn label="用途" min-width="110"
+        <ElTableColumn :label="t('ai.usagePanel.colPurpose')" min-width="110"
           ><template #default="{ row }">{{
             purposeLabels[row.purpose] || row.purpose
           }}</template></ElTableColumn
         >
-        <ElTableColumn label="请求状态" min-width="90"
+        <ElTableColumn :label="t('ai.usagePanel.colStatus')" min-width="90"
           ><template #default="{ row }">{{
             statusLabels[row.status] || row.status
           }}</template></ElTableColumn
         >
-        <ElTableColumn prop="calls" label="调用次数" min-width="100" />
-        <ElTableColumn label="Token（输入 / 输出 / 总）" min-width="210">
+        <ElTableColumn prop="calls" :label="t('ai.usagePanel.colCalls')" min-width="100" />
+        <ElTableColumn :label="t('ai.usagePanel.colTokens')" min-width="210">
           <template #default="{ row }">
-            {{ row.input_tokens ?? "未知" }} / {{ row.output_tokens ?? "未知" }} /
-            {{ row.total_tokens ?? "未知" }}
-            <span v-if="row.known_usage_calls < row.calls"
-              >（{{ row.calls - row.known_usage_calls }} 次总量未知）</span
-            >
+            {{ row.input_tokens ?? t("ai.common.unknown") }} /
+            {{ row.output_tokens ?? t("ai.common.unknown") }} /
+            {{ row.total_tokens ?? t("ai.common.unknown") }}
+            <span v-if="row.known_usage_calls < row.calls">{{
+              t("ai.usagePanel.unknownTotalCalls", { count: row.calls - row.known_usage_calls })
+            }}</span>
           </template>
         </ElTableColumn>
-        <ElTableColumn label="平均耗时" min-width="110"
+        <ElTableColumn :label="t('ai.usagePanel.colAvgLatency')" min-width="110"
           ><template #default="{ row }">{{
-            row.latency_ms === null ? "未知" : `${Math.round(row.latency_ms)} ms`
+            row.latency_ms === null ? t("ai.common.unknown") : `${Math.round(row.latency_ms)} ms`
           }}</template></ElTableColumn
         >
       </FaTable>
       <p class="usage-note">
-        Token 仅采用供应商返回的数值，未知调用不按 0
-        计算。处理中可能是未完成请求或结果写入中断，无法据此确认供应商未计费。
+        {{ t("ai.usagePanel.usageNote") }}
       </p>
     </template>
   </section>
@@ -101,6 +114,7 @@ import { ElMessage } from "element-plus";
 import AiChatAPI, { type AiUsageSummary } from "@/api/module_ai/chat";
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
 import FaTable from "@/components/tables/fa-table/index.vue";
+import { t } from "@/locales";
 
 const props = withDefaults(defineProps<{ selfOnly?: boolean }>(), { selfOnly: true });
 const userStore = useUserStore();
@@ -113,20 +127,20 @@ const usage = ref<AiUsageSummary>();
 const users = ref<{ id: number; username: string }[]>([]);
 const selectedUser = ref<number>();
 const dailyLimit = ref<number>();
-const purposeLabels: Record<string, string> = {
-  chat: "普通回答",
-  chat_stream: "流式回答",
-  tools: "日志工具",
-  agent: "诊断 Agent",
-  memory: "记忆提取",
-  capability_check: "能力验证",
-};
-const statusLabels: Record<string, string> = {
-  pending: "处理中",
-  succeeded: "成功",
-  failed: "失败",
-  cancelled: "取消",
-};
+const purposeLabels = computed<Record<string, string>>(() => ({
+  chat: t("ai.usagePanel.purposeChat"),
+  chat_stream: t("ai.usagePanel.purposeChatStream"),
+  tools: t("ai.usagePanel.purposeTools"),
+  agent: t("ai.usagePanel.purposeAgent"),
+  memory: t("ai.usagePanel.purposeMemory"),
+  capability_check: t("ai.usagePanel.purposeCapabilityCheck"),
+}));
+const statusLabels = computed<Record<string, string>>(() => ({
+  pending: t("ai.usagePanel.statusPending"),
+  succeeded: t("ai.usagePanel.statusSucceeded"),
+  failed: t("ai.usagePanel.statusFailed"),
+  cancelled: t("ai.usagePanel.statusCancelled"),
+}));
 
 async function loadUsage() {
   loading.value = true;
@@ -155,7 +169,7 @@ async function saveQuota() {
   try {
     const res = await AiChatAPI.updateUsageQuota(selected, dailyLimit.value ?? null);
     if (selected === selectedUser.value) usage.value = res.data.data;
-    ElMessage.success("调用额度已更新");
+    ElMessage.success(t("ai.usagePanel.quotaUpdated"));
   } finally {
     saving.value = false;
   }

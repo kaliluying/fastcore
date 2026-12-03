@@ -6,12 +6,18 @@
           <ElIcon class="file-icon"><Document /></ElIcon>
           <span class="file-name">{{ file.name }}</span>
           <span>{{
-            file.status === "uploading" ? "解析中" : file.status === "error" ? file.error : "已解析"
+            file.status === "uploading"
+              ? t("ai.chatInput.parsing")
+              : file.status === "error"
+                ? file.error
+                : t("ai.chatInput.parsed")
           }}</span>
-          <ElButton v-if="file.status === 'error'" link @click="parseFile(file)">重试</ElButton>
+          <ElButton v-if="file.status === 'error'" link @click="parseFile(file)">{{
+            t("ai.chatInput.retry")
+          }}</ElButton>
           <ElButton
             text
-            :aria-label="`移除 ${file.name}`"
+            :aria-label="t('ai.chatInput.removeFileAria', { name: file.name })"
             :disabled="sending"
             @click="removeFile(file.id)"
             ><ElIcon><Close /></ElIcon
@@ -23,7 +29,7 @@
           <ElInput
             v-model="inputMessage"
             type="textarea"
-            aria-label="问题或消息"
+            :aria-label="t('ai.chatInput.inputAria')"
             :placeholder="placeholder"
             :disabled="disabled"
             :autosize="{ minRows: isNarrowViewport ? 2 : 3, maxRows: isNarrowViewport ? 4 : 6 }"
@@ -49,7 +55,7 @@
               <ElButton
                 class="upload-btn"
                 circle
-                aria-label="添加文档附件"
+                :aria-label="t('ai.chatInput.addAttachmentAria')"
                 :disabled="disabled || sending"
                 ><FaSvgIcon icon="ri:add-line"
               /></ElButton>
@@ -57,13 +63,14 @@
             <span class="composer-divider" aria-hidden="true"></span>
             <span class="composer-mode">
               <FaSvgIcon icon="ri:chat-3-line" />
-              AI 助手
+              {{ t("ai.chatInput.modeLabel") }}
             </span>
           </div>
           <div class="input-actions input-actions--trailing">
-            <span class="input-hint">Enter 发送 · Shift + Enter 换行</span>
+            <span class="input-hint">{{ t("ai.chatInput.hint") }}</span>
             <span class="composer-status" :class="{ 'composer-status--offline': disabled }">
-              <i aria-hidden="true"></i>{{ sending ? "生成中" : "就绪" }}
+              <i aria-hidden="true"></i
+              >{{ sending ? t("ai.chatInput.generating") : t("ai.chatInput.ready") }}
             </span>
             <ElButton
               v-if="!sending"
@@ -76,7 +83,7 @@
               class="send-button"
               type="primary"
               circle
-              aria-label="发送消息"
+              :aria-label="t('ai.chatInput.sendAria')"
               @click="handleSend"
             >
               <FaSvgIcon icon="ri:arrow-up-line" />
@@ -85,7 +92,7 @@
               v-else
               class="send-button stop-button"
               circle
-              aria-label="停止生成"
+              :aria-label="t('ai.chatInput.stopAria')"
               @click="emit('stop')"
             >
               <FaSvgIcon icon="ri:stop-fill" />
@@ -106,6 +113,7 @@ import type { UploadedFile } from "../types";
 import { AiChatAPI } from "@/api/module_ai/chat";
 import { DOCUMENT_ACCEPT, DOCUMENT_FORMAT_LABEL, isSupportedDocument } from "../../documentFormats";
 import { ElMessage } from "element-plus";
+import { t } from "@/locales";
 
 interface Props {
   disabled?: boolean;
@@ -131,8 +139,8 @@ const uploadRef = ref<UploadInstance>();
 const uploadedFiles = ref<UploadedFile[]>([]);
 
 const placeholder = computed(() => {
-  if (props.sending) return "正在回答，你可以先写下一个问题";
-  return "输入问题，或添加文档后提问";
+  if (props.sending) return t("ai.chatInput.sendingPlaceholder");
+  return t("ai.chatInput.defaultPlaceholder");
 });
 
 const handleFileChange = (uploadFile: UploadFile) => {
@@ -141,15 +149,15 @@ const handleFileChange = (uploadFile: UploadFile) => {
 
   const maxSize = 10 * 1024 * 1024;
   if (props.sending || uploadedFiles.value.length >= 5) {
-    ElMessage.warning("最多添加 5 个附件，请等待当前回答结束");
+    ElMessage.warning(t("ai.chatInput.maxFilesWarning"));
     return;
   }
   if (!isSupportedDocument(file.name)) {
-    ElMessage.error(`仅支持 ${DOCUMENT_FORMAT_LABEL} 附件`);
+    ElMessage.error(t("ai.chatInput.unsupportedFormat", { formats: DOCUMENT_FORMAT_LABEL }));
     return;
   }
   if (file.size > maxSize) {
-    ElMessage.error("文件大小不能超过10MB");
+    ElMessage.error(t("ai.chatInput.fileTooLarge"));
     return;
   }
 
@@ -175,11 +183,10 @@ const parseFile = async (file: UploadedFile) => {
   try {
     const response = await AiChatAPI.parseAttachment(body);
     Object.assign(file, response.data.data, { status: "ready" });
-    if (file.truncated)
-      ElMessage.warning(`${file.name} 较长，已截取解析正文；实际用于回答的范围以回答依据为准`);
+    if (file.truncated) ElMessage.warning(t("ai.chatInput.truncatedWarning", { name: file.name }));
   } catch {
     file.status = "error";
-    file.error = "解析失败";
+    file.error = t("ai.chatInput.parseFailed");
   }
 };
 

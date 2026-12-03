@@ -4,7 +4,7 @@
       <div ref="chartRef" class="online-map-canvas">
         <div v-if="!points.length && !loading" class="online-map-empty">
           <FaSvgIcon icon="ri:map-pin-line" />
-          <span>当前在线会话均为内网或未解析坐标</span>
+          <span>{{ t("system.online.mapEmptyHint") }}</span>
         </div>
       </div>
     </div>
@@ -19,6 +19,7 @@ import { echarts, type EChartsOption } from "@/plugins/echarts";
 import FaSvgIcon from "@/components/base/fa-svg-icon/index.vue";
 import OnlineAPI, { type OnlineUserItem } from "@/api/module_system/online";
 import worldGeo from "@/assets/map/world.json";
+import { currentLocale, t } from "@/locales";
 
 defineOptions({ name: "OnlineWorldMap" });
 
@@ -295,7 +296,7 @@ function buildPoints(): void {
     const lat = coord[1] + ((Math.floor(seed / 9) % 9) - 4) * 0.14;
     return [
       {
-        name: user.name || user.user_name || "未知用户",
+        name: user.name || user.user_name || t("system.online.unknownUser"),
         value: [lng, lat, 1],
         sessionId: user.session_id,
         user,
@@ -366,11 +367,13 @@ function render(): void {
         const item = params as { data?: { user?: OnlineUserItem } };
         const user = item.data?.user;
         if (!user) return "";
-        const displayName = escapeHtml(user.name || user.user_name || "未知用户");
+        const displayName = escapeHtml(
+          user.name || user.user_name || t("system.online.unknownUser")
+        );
         const ipaddr = escapeHtml(user.ipaddr || "—");
-        const location = escapeHtml(user.login_location || "未知位置");
-        const browser = escapeHtml(user.browser || "未知浏览器");
-        const os = escapeHtml(user.os || "未知系统");
+        const location = escapeHtml(user.login_location || t("system.online.unknownLocation"));
+        const browser = escapeHtml(user.browser || t("system.online.unknownBrowser"));
+        const os = escapeHtml(user.os || t("system.online.unknownOs"));
         return `<b>${displayName}</b><br/>${ipaddr} · ${location}<br/><span style="color:${muted}">${browser} · ${os}</span>`;
       },
     },
@@ -500,6 +503,11 @@ watch(
 );
 
 watch(() => settingsStore.isDark, render);
+
+watch(currentLocale, () => {
+  buildPoints();
+  render();
+});
 
 onUnmounted(() => {
   resizeObserver?.disconnect();

@@ -4,6 +4,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import { t } from "@/locales";
 import MarkdownIt, { type MarkdownIt as MarkdownItInstance } from "markdown-it";
 import hljs from "highlight.js/lib/core";
 import javascript from "highlight.js/lib/languages/javascript";
@@ -90,8 +91,10 @@ const md: MarkdownItInstance = new MarkdownIt({
 
 type RenderRule = NonNullable<MarkdownItInstance["renderer"]["rules"]["fence"]>;
 const defaultFence = md.renderer.rules.fence;
-const COPY_BTN_HTML =
-  '<button class="code-copy-btn" type="button" title="复制代码" aria-label="复制代码"><svg class="icon-copy" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="icon-check" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></button>';
+function getCopyBtnHtml(): string {
+  const label = t("markdown.copyCode");
+  return `<button class="code-copy-btn" type="button" title="${label}" aria-label="${label}"><svg class="icon-copy" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="13" height="13" rx="2" ry="2"></rect><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"></path></svg><svg class="icon-check" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"></polyline></svg></button>`;
+}
 
 md.renderer.rules.fence = function (...args: Parameters<RenderRule>) {
   const [tokens, idx, options, env, self] = args;
@@ -103,7 +106,7 @@ md.renderer.rules.fence = function (...args: Parameters<RenderRule>) {
     ? defaultFence(tokens, idx, options, env, self)
     : self.renderToken(tokens, idx, options);
   const langAttr = lang ? ` data-lang="${lang.toLowerCase()}"` : "";
-  return rendered.replace(/^<pre([^>]*)>/, `<pre$1${langAttr}>${COPY_BTN_HTML}`);
+  return rendered.replace(/^<pre([^>]*)>/, `<pre$1${langAttr}>${getCopyBtnHtml()}`);
 };
 
 const handleContentClick = async (event: MouseEvent) => {

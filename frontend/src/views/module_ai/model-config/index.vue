@@ -1,19 +1,21 @@
 <template>
   <div class="model-config-page">
     <FaAiPageHeader
-      title="模型配置"
-      description="配置对话模型的连接方式，并查看当前向量运行配置。"
+      :title="t('ai.modelConfig.title')"
+      :description="t('ai.modelConfig.description')"
     />
 
     <ElCard shadow="never">
       <template #header>
         <div class="card-header">
           <div class="header-title">
-            <span>对话模型</span>
+            <span>{{ t("ai.modelConfig.chatModel") }}</span>
             <ElTag effect="plain" type="info">{{ protocolLabel }}</ElTag>
           </div>
           <div class="header-actions">
-            <ElButton :icon="Refresh" :loading="loading" @click="loadConfig">刷新</ElButton>
+            <ElButton :icon="Refresh" :loading="loading" @click="loadConfig">{{
+              t("ai.common.refresh")
+            }}</ElButton>
             <ElButton
               v-auth="'module_ai:model_config:update'"
               type="primary"
@@ -22,7 +24,7 @@
               :disabled="loading || loadError"
               @click="saveConfig"
             >
-              保存
+              {{ t("ai.common.save") }}
             </ElButton>
           </div>
         </div>
@@ -31,11 +33,13 @@
       <FaAsyncState
         v-if="loadError"
         state="error"
-        title="模型配置加载失败"
-        description="当前输入已保留，请重新加载后再保存。"
+        :title="t('ai.modelConfig.loadErrorTitle')"
+        :description="t('ai.modelConfig.loadErrorDesc')"
       >
         <template #action
-          ><ElButton :loading="loading" @click="loadConfig">重试</ElButton></template
+          ><ElButton :loading="loading" @click="loadConfig">{{
+            t("ai.common.retry")
+          }}</ElButton></template
         >
       </FaAsyncState>
 
@@ -48,24 +52,24 @@
         label-width="104px"
         :label-position="isNarrowViewport ? 'top' : 'right'"
       >
-        <ElFormItem label="接口协议" prop="chat_protocol">
+        <ElFormItem :label="t('ai.modelConfig.protocolLabel')" prop="chat_protocol">
           <ElSelect v-model="form.chat_protocol" :disabled="!canEdit" class="form-control">
             <ElOption label="OpenAI · Chat Completions" value="openai" />
             <ElOption label="OpenAI · Responses" value="openai_responses" />
             <ElOption label="Anthropic Claude" value="anthropic" />
           </ElSelect>
         </ElFormItem>
-        <ElFormItem label="API 地址" prop="openai_base_url">
+        <ElFormItem :label="t('ai.modelConfig.baseUrlLabel')" prop="openai_base_url">
           <ElInput v-model="form.openai_base_url" :disabled="!canEdit" autocomplete="url" />
         </ElFormItem>
-        <ElFormItem label="模型名称" prop="openai_model">
+        <ElFormItem :label="t('ai.modelConfig.modelNameLabel')" prop="openai_model">
           <div class="model-picker">
             <ElAutocomplete
               ref="modelInputRef"
               v-model="form.openai_model"
               :disabled="!canEdit"
               :fetch-suggestions="suggestModels"
-              placeholder="输入模型名称，或获取后选择"
+              :placeholder="t('ai.modelConfig.modelPlaceholder')"
               class="model-picker-input"
               @input="showAllModels = false"
             />
@@ -74,7 +78,7 @@
               :loading="fetchingModels"
               :disabled="!canEdit"
               @click="fetchModels"
-              >获取模型</ElButton
+              >{{ t("ai.modelConfig.fetchModels") }}</ElButton
             >
           </div>
         </ElFormItem>
@@ -91,22 +95,25 @@
             :type="config?.openai_api_key_configured ? 'success' : 'danger'"
             effect="plain"
           >
-            {{ config?.openai_api_key_configured ? "已配置" : "未配置" }}
+            {{
+              config?.openai_api_key_configured
+                ? t("ai.modelConfig.apiKeyConfigured")
+                : t("ai.modelConfig.apiKeyUnconfigured")
+            }}
           </ElTag>
         </ElFormItem>
       </ElForm>
 
-      <ElDivider content-position="left">模型能力验证</ElDivider>
+      <ElDivider content-position="left">{{ t("ai.modelConfig.capabilityDivider") }}</ElDivider>
       <p class="check-note">
-        使用当前输入实际请求回答、流式输出和工具调用，最多 3
-        次调用，会消耗用户额度并可能产生供应商费用；不会保存配置。
+        {{ t("ai.modelConfig.capabilityNote") }}
       </p>
       <ElButton
         v-auth="'module_ai:model_config:update'"
         :loading="checking"
         :disabled="loading || loadError || !canEdit"
         @click="checkCapabilities"
-        >验证 3 项能力</ElButton
+        >{{ t("ai.modelConfig.checkCapabilitiesBtn") }}</ElButton
       >
       <ElDescriptions
         v-if="capabilityCheck"
@@ -121,25 +128,29 @@
           :label="capabilityLabels[result.capability]"
         >
           <ElTag :type="result.status === 'passed' ? 'success' : 'danger'">{{
-            result.status === "passed" ? "通过" : "失败"
+            result.status === "passed"
+              ? t("ai.modelConfig.capPassed")
+              : t("ai.modelConfig.capFailed")
           }}</ElTag>
           {{ result.message }} · {{ result.latency_ms }} ms
         </ElDescriptionsItem>
       </ElDescriptions>
       <p v-if="checkError" role="alert">{{ checkError }}</p>
 
-      <ElDivider content-position="left">向量运行状态</ElDivider>
+      <ElDivider content-position="left">{{ t("ai.modelConfig.vectorDivider") }}</ElDivider>
       <ElDescriptions :column="isNarrowViewport ? 1 : 2" border>
-        <ElDescriptionsItem label="向量来源">
+        <ElDescriptionsItem :label="t('ai.modelConfig.embeddingProvider')">
           <ElTag :type="config?.embedding_provider === 'local' ? 'success' : 'warning'">
             {{ config?.embedding_provider || "-" }}
           </ElTag>
         </ElDescriptionsItem>
-        <ElDescriptionsItem label="向量模型">{{ embeddingModelLabel }}</ElDescriptionsItem>
-        <ElDescriptionsItem label="Chroma 持久化目录">{{
+        <ElDescriptionsItem :label="t('ai.modelConfig.embeddingModel')">{{
+          embeddingModelLabel
+        }}</ElDescriptionsItem>
+        <ElDescriptionsItem :label="t('ai.modelConfig.chromaPersistDir')">{{
           config?.chroma_persist_dir || "-"
         }}</ElDescriptionsItem>
-        <ElDescriptionsItem label="Chroma 集合">{{
+        <ElDescriptionsItem :label="t('ai.modelConfig.chromaCollection')">{{
           config?.chroma_collection_name || "-"
         }}</ElDescriptionsItem>
       </ElDescriptions>
@@ -162,17 +173,23 @@ import AiChatAPI, {
   type AiModelConfigUpdate,
   type AiModelCapabilityCheck,
 } from "@/api/module_ai/chat";
+import { t } from "@/locales";
 
 defineOptions({ name: "AiModelConfig" });
 
 const checking = ref(false);
-const checkError = ref("");
+const checkErrorState = ref(false);
+const checkError = computed(() => (checkErrorState.value ? t("ai.modelConfig.checkFailed") : ""));
 const capabilityCheck = ref<AiModelCapabilityCheck>();
-const capabilityLabels = { complete: "普通回答", stream: "流式输出", tools: "工具调用" };
+const capabilityLabels = computed(() => ({
+  complete: t("ai.modelConfig.capComplete"),
+  stream: t("ai.modelConfig.capStream"),
+  tools: t("ai.modelConfig.capTools"),
+}));
 const checkCapabilities = async () => {
   await formRef.value?.validate();
   checking.value = true;
-  checkError.value = "";
+  checkErrorState.value = false;
   capabilityCheck.value = undefined;
   const request = {
     ...form,
@@ -185,7 +202,7 @@ const checkCapabilities = async () => {
     const res = await AiChatAPI.checkModelCapabilities(request);
     if (selection === JSON.stringify(form)) capabilityCheck.value = res.data.data;
   } catch {
-    checkError.value = "验证失败，请检查配置或稍后重试。";
+    checkErrorState.value = true;
   } finally {
     checking.value = false;
   }
@@ -209,10 +226,12 @@ const form = reactive<AiModelConfigUpdate>({
   openai_model: "",
   openai_api_key: "",
 });
-const rules: FormRules<AiModelConfigUpdate> = {
-  openai_base_url: [{ required: true, message: "请输入 API 地址", trigger: "blur" }],
-  openai_model: [{ required: true, message: "请输入模型名称", trigger: "blur" }],
-};
+const rules = computed<FormRules<AiModelConfigUpdate>>(() => ({
+  openai_base_url: [
+    { required: true, message: t("ai.modelConfig.baseUrlRequired"), trigger: "blur" },
+  ],
+  openai_model: [{ required: true, message: t("ai.modelConfig.modelRequired"), trigger: "blur" }],
+}));
 
 const embeddingModelLabel = computed(() => {
   if (!config.value) return "-";
@@ -266,7 +285,9 @@ const fetchModels = async () => {
     showAllModels.value = true;
     await nextTick();
     modelInputRef.value?.focus();
-    ElMessage.success(`已获取 ${modelOptions.value.length} 个模型，可输入名称筛选并选择`);
+    ElMessage.success(
+      t("ai.modelConfig.fetchedModelsSuccess", { count: modelOptions.value.length })
+    );
   } finally {
     fetchingModels.value = false;
   }
@@ -306,7 +327,7 @@ const saveConfig = async () => {
     if (form.openai_api_key?.trim()) body.openai_api_key = form.openai_api_key.trim();
     const res = await AiChatAPI.updateModelConfig(body);
     applyConfig(res.data?.data);
-    ElMessage.success("模型配置已保存");
+    ElMessage.success(t("ai.modelConfig.saveSuccess"));
   } finally {
     saving.value = false;
   }

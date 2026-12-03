@@ -2,7 +2,7 @@
   <div class="online-login-list">
     <ElInput
       v-model="username"
-      placeholder="搜索登录账号"
+      :placeholder="t('system.online.searchUsernamePlaceholder')"
       clearable
       @keyup.enter="search"
       @clear="search"
@@ -15,7 +15,9 @@
           <FaStatusTag
             size="small"
             :type="item.status === 1 ? 'success' : 'danger'"
-            :label="item.status === 1 ? '成功' : '失败'"
+            :label="
+              item.status === 1 ? t('system.online.statusSuccess') : t('system.online.statusFailed')
+            "
           />
         </div>
         <div class="online-login-meta">
@@ -23,11 +25,17 @@
             <FaSvgIcon icon="ri:time-line" />{{ formatDateTimeOrFallback(item.created_time) }}
           </span>
           <span><FaSvgIcon icon="ri:global-line" />{{ item.login_ip || "—" }}</span>
-          <span><FaSvgIcon icon="ri:map-pin-line" />{{ item.login_location || "未知位置" }}</span>
+          <span
+            ><FaSvgIcon icon="ri:map-pin-line" />{{
+              item.login_location || t("system.online.unknownLocation")
+            }}</span
+          >
         </div>
         <div v-if="item.msg" class="online-login-msg">{{ item.msg }}</div>
       </div>
-      <div v-if="!rows.length && !loading" class="online-login-empty">暂无登录记录</div>
+      <div v-if="!rows.length && !loading" class="online-login-empty">
+        {{ t("system.online.noLoginRecords") }}
+      </div>
     </div>
 
     <ElPagination
@@ -49,6 +57,7 @@ import FaSvgIcon from "@/components/base/fa-svg-icon/index.vue";
 import FaStatusTag from "@/components/others/fa-status-tag/index.vue";
 import OnlineAPI, { type OnlineLoginRecord } from "@/api/module_system/online";
 import { formatDateTimeOrFallback } from "@/utils/common";
+import { t } from "@/locales";
 
 defineOptions({ name: "OnlineLoginList" });
 

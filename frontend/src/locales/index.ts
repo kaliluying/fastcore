@@ -21,22 +21,35 @@
  * @author FastCore Team
  */
 
+import { computed, type App, type Ref } from "vue";
 import { createI18n } from "vue-i18n";
 import type { I18n, I18nOptions } from "vue-i18n";
-import type { App } from "vue";
 import { LanguageEnum } from "@/enums/appEnum";
 import { USER_STORE_PERSIST_KEY } from "@/store/modules/userPersistence";
 
 // 同步导入语言文件
 import enMessages from "./langs/en.json";
 import zhMessages from "./langs/zh.json";
+import { commonEn, commonZh } from "./langs/modules/common";
+import { systemEn, systemZh } from "./langs/modules/system";
+import { aiEn, aiZh } from "./langs/modules/ai";
 
 /**
  * 语言消息对象
  */
 const messages = {
-  [LanguageEnum.EN]: enMessages,
-  [LanguageEnum.ZH]: zhMessages,
+  [LanguageEnum.EN]: {
+    ...enMessages,
+    ...commonEn,
+    system: systemEn,
+    ai: aiEn,
+  },
+  [LanguageEnum.ZH]: {
+    ...zhMessages,
+    ...commonZh,
+    system: systemZh,
+    ai: aiZh,
+  },
 };
 
 /**
@@ -52,7 +65,7 @@ export const languageOptions = [
  * 从存储中获取语言设置
  * @returns 语言设置，如果获取失败则返回默认语言
  */
-const getDefaultLanguage = (): LanguageEnum => {
+export const getDefaultLanguage = (): LanguageEnum => {
   try {
     const userStore = localStorage.getItem(USER_STORE_PERSIST_KEY);
 
@@ -66,16 +79,19 @@ const getDefaultLanguage = (): LanguageEnum => {
     console.warn("[i18n] 获取语言设置失败:", error);
   }
 
-  // 返回默认语言
-  console.debug("[i18n] 使用默认语言:", LanguageEnum.ZH);
   return LanguageEnum.ZH;
 };
+
+const initialLanguage = getDefaultLanguage();
+if (typeof document !== "undefined") {
+  document.documentElement.lang = initialLanguage === LanguageEnum.EN ? "en" : "zh-CN";
+}
 
 /**
  * i18n 配置选项
  */
 const i18nOptions: I18nOptions = {
-  locale: getDefaultLanguage(),
+  locale: initialLanguage,
   legacy: false,
   globalInjection: true,
   fallbackLocale: LanguageEnum.ZH,
@@ -87,11 +103,32 @@ const i18nOptions: I18nOptions = {
  */
 const i18n: I18n = createI18n(i18nOptions);
 
+/** 当前响应式语言枚举 */
+export const currentLocale = computed<LanguageEnum>({
+  get: () => {
+    const loc = (i18n.global.locale as unknown as Ref<string>).value;
+    return loc === LanguageEnum.EN ? LanguageEnum.EN : LanguageEnum.ZH;
+  },
+  set: (val: LanguageEnum) => {
+    (i18n.global.locale as unknown as Ref<string>).value = val;
+  },
+});
+
+/** 同步切换应用语言与 HTML lang 属性 */
+export function setAppLanguage(lang: LanguageEnum | string): LanguageEnum {
+  const normalized = lang === LanguageEnum.EN ? LanguageEnum.EN : LanguageEnum.ZH;
+  currentLocale.value = normalized;
+  if (typeof document !== "undefined") {
+    document.documentElement.lang = normalized === LanguageEnum.EN ? "en" : "zh-CN";
+  }
+  return normalized;
+}
+
 /**
  * 翻译函数类型
  */
 interface Translation {
-  (key: string): string;
+  (key: string, params?: Record<string, string | number>): string;
 }
 
 /**
@@ -99,6 +136,23 @@ interface Translation {
  * 可在任何地方使用，无需导入 useI18n
  */
 export const $t = i18n.global.t as Translation;
+
+/** 响应式翻译函数，可在组件、computed 与非组件工具中安全使用 */
+export function t(key: string, params?: Record<string, string | number>): string {
+  void currentLocale.value;
+  return params ? $t(key, params) : $t(key);
+}
+
+/** 按菜单/按钮原文映射本地化名称 */
+export function translateMenuLabel(label: string): string {
+  void currentLocale.value;
+  if (!label) return "";
+  const fullKey = `menuLabels.${label}`;
+  if (i18n.global.te(fullKey)) {
+    return $t(fullKey);
+  }
+  return label;
+}
 
 export default i18n;
 

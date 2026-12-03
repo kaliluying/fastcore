@@ -1,73 +1,99 @@
+import { computed } from "vue";
 import type { DescriptionsItem } from "@/components/others/fa-descriptions/index.vue";
+import { t } from "@/locales";
 
 /** 菜单详情抽屉的字段列表（顺序即展示顺序） */
-export const menuDetailItems: DescriptionsItem[] = [
-  { label: "编号", prop: "id" },
-  { label: "菜单名称", prop: "name" },
-  { label: "菜单类型", prop: "type", slot: "type" },
-  { label: "图标", prop: "icon", slot: "icon" },
-  { label: "权限标识", prop: "permission" },
-  { label: "路由名称", prop: "route_name" },
-  { label: "路由路径", prop: "route_path" },
-  { label: "组件路径", prop: "component_path" },
-  { label: "激活菜单路径", prop: "active_path" },
-  { label: "重定向", prop: "redirect" },
-  { label: "外链地址", prop: "link" },
-  { label: "父级编号", prop: "parent_id" },
-  { label: "父级菜单", prop: "parent_name" },
-  {
-    label: "是否缓存",
-    prop: "keep_alive",
-    tag: {
-      map: { true: { type: "success", text: "是" }, false: { type: "danger", text: "否" } },
+export const menuDetailItems = computed<DescriptionsItem[]>(() => {
+  const items: DescriptionsItem[] = [
+    { label: t("system.menu.idCol"), prop: "id" },
+    { label: t("system.menu.menuName"), prop: "name" },
+    { label: t("system.menu.menuType"), prop: "type", slot: "type" },
+    { label: t("system.menu.icon"), prop: "icon", slot: "icon" },
+    { label: t("system.menu.permission"), prop: "permission" },
+    { label: t("system.menu.routeName"), prop: "route_name" },
+    { label: t("system.menu.routePath"), prop: "route_path" },
+    { label: t("system.menu.componentPath"), prop: "component_path" },
+    { label: t("system.menu.activeMenuPath"), prop: "active_path" },
+    { label: t("system.menu.redirect"), prop: "redirect" },
+    { label: t("system.menu.link"), prop: "link" },
+    { label: t("system.menu.parentId"), prop: "parent_id" },
+    { label: t("system.menu.parentName"), prop: "parent_name" },
+    {
+      label: t("system.menu.keepAlive"),
+      prop: "keep_alive",
+      tag: {
+        map: {
+          true: { type: "success", text: t("system.crud.yes") },
+          false: { type: "danger", text: t("system.crud.no") },
+        },
+      },
     },
-  },
-  {
-    label: "是否显示",
-    prop: "hidden",
-    tag: {
-      map: { true: { type: "success", text: "是" }, false: { type: "danger", text: "否" } },
+    {
+      label: t("system.menu.hidden"),
+      prop: "hidden",
+      tag: {
+        map: {
+          true: { type: "success", text: t("system.crud.yes") },
+          false: { type: "danger", text: t("system.crud.no") },
+        },
+      },
     },
-  },
-  { label: "菜单标题", prop: "title" },
-  {
-    label: "是否固定路由",
-    prop: "affix",
-    tag: {
-      map: { true: { type: "success", text: "是" }, false: { type: "danger", text: "否" } },
+    { label: t("system.menu.menuTitle"), prop: "title" },
+    {
+      label: t("system.menu.affix"),
+      prop: "affix",
+      tag: {
+        map: {
+          true: { type: "success", text: t("system.crud.yes") },
+          false: { type: "danger", text: t("system.crud.no") },
+        },
+      },
     },
-  },
-  {
-    label: "嵌入iframe",
-    prop: "is_iframe",
-    tag: {
-      map: { true: { type: "success", text: "是" }, false: { type: "danger", text: "否" } },
+    {
+      label: t("system.menu.isIframe"),
+      prop: "is_iframe",
+      tag: {
+        map: {
+          true: { type: "success", text: t("system.crud.yes") },
+          false: { type: "danger", text: t("system.crud.no") },
+        },
+      },
     },
-  },
-  {
-    label: "隐藏标签页",
-    prop: "is_hide_tab",
-    tag: {
-      map: { true: { type: "success", text: "是" }, false: { type: "danger", text: "否" } },
+    {
+      label: t("system.menu.isHideTab"),
+      prop: "is_hide_tab",
+      tag: {
+        map: {
+          true: { type: "success", text: t("system.crud.yes") },
+          false: { type: "danger", text: t("system.crud.no") },
+        },
+      },
     },
-  },
-  {
-    label: "显示红点角标",
-    prop: "show_badge",
-    tag: {
-      map: { true: { type: "success", text: "是" }, false: { type: "danger", text: "否" } },
+    {
+      label: t("system.menu.showBadge"),
+      prop: "show_badge",
+      tag: {
+        map: {
+          true: { type: "success", text: t("system.crud.yes") },
+          false: { type: "danger", text: t("system.crud.no") },
+        },
+      },
     },
-  },
-  { label: "文字角标内容", prop: "show_text_badge" },
-  {
-    label: "状态",
-    prop: "status",
-    tag: {
-      map: { 0: { type: "success", text: "启用" }, 1: { type: "danger", text: "停用" } },
+    { label: t("system.menu.showTextBadge"), prop: "show_text_badge" },
+    {
+      label: t("system.crud.status"),
+      prop: "status",
+      tag: {
+        map: {
+          0: { type: "success", text: t("system.crud.enabled") },
+          1: { type: "danger", text: t("system.crud.disabled") },
+        },
+      },
     },
-  },
-  { label: "排序", prop: "order" },
-  { label: "创建时间", prop: "created_time" },
-  { label: "更新时间", prop: "updated_time" },
-  { label: "描述", prop: "description", span: 4 },
-];
+    { label: t("system.crud.order"), prop: "order" },
+    { label: t("system.crud.createdTime"), prop: "created_time" },
+    { label: t("system.crud.updatedTime"), prop: "updated_time" },
+    { label: t("system.crud.description"), prop: "description", span: 4 },
+  ];
+  return items;
+});

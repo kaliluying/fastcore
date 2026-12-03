@@ -23,7 +23,7 @@
         v-if="showScrollBottom"
         type="button"
         class="scroll-bottom-pill"
-        aria-label="回到底部"
+        :aria-label="t('ai.chatMessages.scrollToBottom')"
         @click="handleScrollToBottomClick"
       >
         <svg
@@ -39,7 +39,7 @@
         >
           <polyline points="6 9 12 15 18 9" />
         </svg>
-        <span class="scroll-text">回到底部</span>
+        <span class="scroll-text">{{ t("ai.chatMessages.scrollToBottom") }}</span>
       </button>
     </Transition>
   </div>
@@ -48,6 +48,7 @@
 <script setup lang="ts">
 import { ref, nextTick, watch, onMounted, onUnmounted } from "vue";
 import { ElScrollbar } from "element-plus";
+import { t } from "@/locales";
 import WelcomeScreen from "./FaWelcomeScreen.vue";
 import FaMessageItem from "./FaMessageItem.vue";
 import type { ChatMessage } from "../types";

@@ -2,76 +2,85 @@
   <div class="category-page">
     <div class="category-header">
       <div>
-        <h1>分类管理</h1>
-        <p>维护分类名称、显示顺序和启用状态。</p>
+        <h1>{{ t("system.category.title") }}</h1>
+        <p>{{ t("system.category.description") }}</p>
       </div>
-      <ElButton v-auth="'module_demo:category:create'" type="primary" @click="openCreate"
-        >新增分类</ElButton
-      >
+      <ElButton v-auth="'module_demo:category:create'" type="primary" @click="openCreate">{{
+        t("system.category.addCategory")
+      }}</ElButton>
     </div>
     <ElCard shadow="never">
       <ElForm class="category-filters" :inline="true" :model="query" @submit.prevent="search">
-        <ElFormItem label="分类名称">
+        <ElFormItem :label="t('system.category.nameLabel')">
           <ElInput
             v-model="query.name"
-            placeholder="输入名称"
+            :placeholder="t('system.category.namePlaceholder')"
             clearable
             maxlength="64"
             @keyup.enter="search"
           />
         </ElFormItem>
-        <ElFormItem label="状态">
+        <ElFormItem :label="t('system.crud.status')">
           <ElSelect
             v-model="query.status"
-            placeholder="全部"
+            :placeholder="t('system.crud.all')"
             clearable
             @clear="query.status = undefined"
           >
-            <ElOption label="启用" :value="0" />
-            <ElOption label="停用" :value="1" />
+            <ElOption :label="t('system.crud.enabled')" :value="0" />
+            <ElOption :label="t('system.crud.disabled')" :value="1" />
           </ElSelect>
         </ElFormItem>
         <ElFormItem>
-          <ElButton type="primary" :loading="loading" @click="search">查询</ElButton>
-          <ElButton @click="resetQuery">重置</ElButton>
+          <ElButton type="primary" :loading="loading" @click="search">{{
+            t("system.crud.query")
+          }}</ElButton>
+          <ElButton @click="resetQuery">{{ t("system.crud.reset") }}</ElButton>
         </ElFormItem>
       </ElForm>
       <FaAsyncState
         v-if="loadError"
         state="error"
-        title="分类列表加载失败"
-        description="当前筛选和列表已保留，请重试。"
+        :title="t('system.category.loadFailedTitle')"
+        :description="t('system.category.loadFailedDesc')"
       >
         <template #action
-          ><ElButton :loading="loading" @click="loadData">重试加载</ElButton></template
+          ><ElButton :loading="loading" @click="loadData">{{
+            t("system.category.retryLoad")
+          }}</ElButton></template
         >
       </FaAsyncState>
       <ElTable
         v-loading="loading"
         :data="rows"
         row-key="id"
-        empty-text="没有匹配的分类"
+        :empty-text="t('system.category.emptyText')"
         @sort-change="changeSort"
       >
         <ElTableColumn
           prop="name"
-          label="分类名称"
+          :label="t('system.category.nameLabel')"
           min-width="180"
           sortable="custom"
           show-overflow-tooltip
         />
-        <ElTableColumn prop="order" label="排序" width="100" sortable="custom" />
-        <ElTableColumn label="状态" width="100">
+        <ElTableColumn prop="order" :label="t('system.crud.order')" width="100" sortable="custom" />
+        <ElTableColumn :label="t('system.crud.status')" width="100">
           <template #default="{ row }"
             ><ElTag :type="row.status === 0 ? 'success' : 'info'">{{
-              row.status === 0 ? "启用" : "停用"
+              row.status === 0 ? t("system.crud.enabled") : t("system.crud.disabled")
             }}</ElTag></template
           >
         </ElTableColumn>
-        <ElTableColumn prop="description" label="说明" min-width="200" show-overflow-tooltip />
-        <ElTableColumn prop="created_time" label="创建时间" min-width="180" />
+        <ElTableColumn
+          prop="description"
+          :label="t('system.category.noteLabel')"
+          min-width="200"
+          show-overflow-tooltip
+        />
+        <ElTableColumn prop="created_time" :label="t('system.crud.createdTime')" min-width="180" />
         <!-- @vue-generic {Category} -->
-        <ElTableColumn label="操作" width="150">
+        <ElTableColumn :label="t('system.crud.operation')" width="150">
           <template #default="{ row }">
             <ElButton
               v-auth="'module_demo:category:update'"
@@ -79,7 +88,7 @@
               type="primary"
               :disabled="saving"
               @click="openEdit(row)"
-              >编辑</ElButton
+              >{{ t("system.crud.edit") }}</ElButton
             >
             <ElButton
               v-auth="'module_demo:category:delete'"
@@ -88,7 +97,7 @@
               :loading="deletingId === row.id"
               :disabled="deletingId !== null"
               @click="remove(row)"
-              >删除</ElButton
+              >{{ t("system.crud.delete") }}</ElButton
             >
           </template>
         </ElTableColumn>
@@ -105,7 +114,9 @@
     <ElDialog
       v-model="dialogVisible"
       append-to-body
-      :title="editingId === null ? '新增分类' : '编辑分类'"
+      :title="
+        editingId === null ? t('system.category.addCategory') : t('system.category.editCategory')
+      "
       width="min(92vw, 520px)"
       :close-on-click-modal="false"
       :close-on-press-escape="!saving"
@@ -119,18 +130,22 @@
         :disabled="saving"
         @submit.prevent="save"
       >
-        <ElFormItem label="分类名称" prop="name"
-          ><ElInput v-model="form.name" maxlength="64" placeholder="例如：办公用品"
+        <ElFormItem :label="t('system.category.nameLabel')" prop="name"
+          ><ElInput
+            v-model="form.name"
+            maxlength="64"
+            :placeholder="t('system.category.nameExamplePlaceholder')"
         /></ElFormItem>
-        <ElFormItem label="显示排序" prop="order"
+        <ElFormItem :label="t('system.category.orderLabel')" prop="order"
           ><ElInputNumber v-model="form.order" :min="0" :max="999999"
         /></ElFormItem>
-        <ElFormItem label="状态"
+        <ElFormItem :label="t('system.crud.status')"
           ><ElRadioGroup v-model="form.status"
-            ><ElRadio :value="0">启用</ElRadio><ElRadio :value="1">停用</ElRadio></ElRadioGroup
+            ><ElRadio :value="0">{{ t("system.crud.enabled") }}</ElRadio
+            ><ElRadio :value="1">{{ t("system.crud.disabled") }}</ElRadio></ElRadioGroup
           ></ElFormItem
         >
-        <ElFormItem label="说明"
+        <ElFormItem :label="t('system.category.noteLabel')"
           ><ElInput
             v-model="form.description"
             type="textarea"
@@ -141,15 +156,19 @@
       </ElForm>
       <p v-if="saveError" class="category-error" role="alert">{{ saveError }}</p>
       <template #footer
-        ><ElButton :disabled="saving" @click="dialogVisible = false">取消</ElButton
-        ><ElButton type="primary" :loading="saving" @click="save">保存</ElButton></template
+        ><ElButton :disabled="saving" @click="dialogVisible = false">{{
+          t("system.crud.cancel")
+        }}</ElButton
+        ><ElButton type="primary" :loading="saving" @click="save">{{
+          t("system.crud.save")
+        }}</ElButton></template
       >
     </ElDialog>
   </div>
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from "vue";
+import { computed, onMounted, reactive, ref } from "vue";
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from "element-plus";
 import CategoryAPI, {
   type Category,
@@ -157,6 +176,7 @@ import CategoryAPI, {
   type CategoryQuery,
 } from "@/api/module_demo/category";
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
+import { t } from "@/locales";
 
 defineOptions({ name: "DemoCategory" });
 
@@ -172,19 +192,26 @@ const saving = ref(false);
 const saveError = ref("");
 const formRef = ref<FormInstance>();
 const form = reactive<CategoryForm>({ name: "", order: 0, status: 0, description: null });
-const rules: FormRules = {
-  name: [{ required: true, whitespace: true, message: "请输入分类名称", trigger: "blur" }],
+const rules = computed<FormRules>(() => ({
+  name: [
+    {
+      required: true,
+      whitespace: true,
+      message: t("system.category.nameRequired"),
+      trigger: "blur",
+    },
+  ],
   order: [
     {
       required: true,
       type: "number",
       min: 0,
       max: 999999,
-      message: "请输入有效的显示排序",
+      message: t("system.category.orderRequired"),
       trigger: "blur",
     },
   ],
-};
+}));
 let loadVersion = 0;
 
 async function loadData(): Promise<void> {
@@ -249,7 +276,7 @@ async function save(): Promise<void> {
     dialogVisible.value = false;
     await loadData();
   } catch {
-    saveError.value = "保存失败，输入已保留。请检查填写内容或是否重复后重试。";
+    saveError.value = t("system.category.saveFailed");
   } finally {
     saving.value = false;
   }
@@ -258,9 +285,13 @@ async function remove(row: Category): Promise<void> {
   if (deletingId.value !== null) return;
   try {
     await ElMessageBox.confirm(
-      `删除分类「${row.name}」？删除后不再显示，名称仍保留。`,
-      "删除分类",
-      { type: "warning" }
+      t("system.category.deleteConfirmMsg", { name: row.name }),
+      t("system.category.deleteConfirmTitle"),
+      {
+        type: "warning",
+        confirmButtonText: t("confirm.confirmBtn"),
+        cancelButtonText: t("confirm.cancelBtn"),
+      }
     );
   } catch {
     return;
@@ -272,7 +303,7 @@ async function remove(row: Category): Promise<void> {
       query.page_no = (query.page_no || 1) - 1;
     await loadData();
   } catch {
-    ElMessage.error("删除失败，请刷新后重试。");
+    ElMessage.error(t("system.category.deleteFailed"));
   } finally {
     deletingId.value = null;
   }

@@ -2,6 +2,7 @@ import type { Ref } from "vue";
 import type { FormItem } from "@/components/forms/fa-form/index.vue";
 import type { MenuForm } from "@/api/module_platform/menu";
 import { MenuTypeEnum } from "@/enums/system/menu.enum";
+import { t } from "@/locales";
 
 /**
  * 新增/编辑抽屉的表单项：条件控制走 hidden，布局走 span 12（半宽）/24（全宽）
@@ -10,82 +11,140 @@ import { MenuTypeEnum } from "@/enums/system/menu.enum";
  * @returns Element Plus 表单项配置数组。
  */
 export function buildMenuFormItems(formData: Ref<MenuForm>): FormItem[] {
-  const t = formData.value.type as MenuTypeEnum;
+  const menuType = formData.value.type as MenuTypeEnum;
   return [
-    { key: "type", label: "菜单类型", type: "input" },
+    { key: "type", label: t("system.menu.menuType"), type: "input" },
     {
       key: "parent_id",
-      label: "父级菜单",
+      label: t("system.menu.parentName"),
       type: "input",
-      hidden: t === MenuTypeEnum.CATALOG,
+      hidden: menuType === MenuTypeEnum.CATALOG,
     },
-    { key: "name", label: "菜单名称", type: "input", props: { placeholder: "请输入菜单名称" } },
-    { key: "title", label: "菜单标题", type: "input", props: { placeholder: "请输入菜单标题" } },
-    { key: "icon", label: "图标", type: "input", hidden: t === MenuTypeEnum.BUTTON },
-    { key: "link", label: "外链地址", type: "input", hidden: t !== MenuTypeEnum.EXTLINK },
-    { key: "route_name", label: "路由名称", type: "input", hidden: t === MenuTypeEnum.BUTTON },
+    {
+      key: "name",
+      label: t("system.menu.menuName"),
+      type: "input",
+      props: { placeholder: t("system.menu.menuNamePlaceholder") },
+    },
+    {
+      key: "title",
+      label: t("system.menu.menuTitle"),
+      type: "input",
+      props: { placeholder: t("system.menu.menuTitlePlaceholder") },
+    },
+    {
+      key: "icon",
+      label: t("system.menu.icon"),
+      type: "input",
+      hidden: menuType === MenuTypeEnum.BUTTON,
+    },
+    {
+      key: "link",
+      label: t("system.menu.link"),
+      type: "input",
+      hidden: menuType !== MenuTypeEnum.EXTLINK,
+    },
+    {
+      key: "route_name",
+      label: t("system.menu.routeName"),
+      type: "input",
+      hidden: menuType === MenuTypeEnum.BUTTON,
+    },
     {
       key: "permission",
-      label: "权限标识",
+      label: t("system.menu.permission"),
       type: "input",
-      hidden: t !== MenuTypeEnum.BUTTON && t !== MenuTypeEnum.MENU,
+      hidden: menuType !== MenuTypeEnum.BUTTON && menuType !== MenuTypeEnum.MENU,
     },
     {
       key: "route_path",
-      label: "路由路径",
+      label: t("system.menu.routePath"),
       type: "input",
-      hidden: t !== MenuTypeEnum.CATALOG && t !== MenuTypeEnum.MENU && t !== MenuTypeEnum.EXTLINK,
+      hidden:
+        menuType !== MenuTypeEnum.CATALOG &&
+        menuType !== MenuTypeEnum.MENU &&
+        menuType !== MenuTypeEnum.EXTLINK,
     },
     {
       key: "component_path",
-      label: "组件路径",
+      label: t("system.menu.componentPath"),
       type: "input",
-      hidden: t !== MenuTypeEnum.MENU,
+      hidden: menuType !== MenuTypeEnum.MENU,
     },
     {
       key: "active_path",
-      label: "激活菜单路径",
+      label: t("system.menu.activeMenuPath"),
       type: "input",
-      hidden: t !== MenuTypeEnum.CATALOG && t !== MenuTypeEnum.MENU,
+      hidden: menuType !== MenuTypeEnum.CATALOG && menuType !== MenuTypeEnum.MENU,
     },
     {
       key: "redirect",
-      label: "重定向",
+      label: t("system.menu.redirect"),
       type: "input",
-      hidden: t !== MenuTypeEnum.CATALOG && t !== MenuTypeEnum.MENU,
+      hidden: menuType !== MenuTypeEnum.CATALOG && menuType !== MenuTypeEnum.MENU,
     },
-    { key: "order", label: "排序", type: "number", props: { controlsPosition: "right", min: 1 } },
-    { key: "is_iframe", label: "嵌入iframe", type: "input", hidden: t !== MenuTypeEnum.EXTLINK },
+    {
+      key: "order",
+      label: t("system.crud.order"),
+      type: "number",
+      props: { controlsPosition: "right", min: 1 },
+    },
+    {
+      key: "is_iframe",
+      label: t("system.menu.isIframe"),
+      type: "input",
+      hidden: menuType !== MenuTypeEnum.EXTLINK,
+    },
     {
       key: "status",
-      label: "状态",
+      label: t("system.crud.status"),
       type: "radiogroup",
       props: {
         options: [
-          { label: "启用", value: 0 },
-          { label: "禁用", value: 1 },
+          { label: t("system.crud.enabled"), value: 0 },
+          { label: t("system.crud.disabled"), value: 1 },
         ],
       },
     },
-    { key: "hidden", label: "是否隐藏", type: "input", hidden: t === MenuTypeEnum.BUTTON },
+    {
+      key: "hidden",
+      label: t("system.menu.isHidden"),
+      type: "input",
+      hidden: menuType === MenuTypeEnum.BUTTON,
+    },
     {
       key: "keep_alive",
-      label: "缓存页面",
+      label: t("system.menu.keepAlivePage"),
       type: "input",
-      hidden: t !== MenuTypeEnum.MENU,
+      hidden: menuType !== MenuTypeEnum.MENU,
     },
-    { key: "affix", label: "常驻标签栏", type: "input", hidden: t === MenuTypeEnum.BUTTON },
-    { key: "is_hide_tab", label: "隐藏标签页", type: "input", hidden: t === MenuTypeEnum.BUTTON },
-    { key: "show_badge", label: "显示红点角标", type: "input", hidden: t === MenuTypeEnum.BUTTON },
+    {
+      key: "affix",
+      label: t("system.menu.affixTab"),
+      type: "input",
+      hidden: menuType === MenuTypeEnum.BUTTON,
+    },
+    {
+      key: "is_hide_tab",
+      label: t("system.menu.isHideTab"),
+      type: "input",
+      hidden: menuType === MenuTypeEnum.BUTTON,
+    },
+    {
+      key: "show_badge",
+      label: t("system.menu.showBadge"),
+      type: "input",
+      hidden: menuType === MenuTypeEnum.BUTTON,
+    },
     {
       key: "show_text_badge",
-      label: "文字角标内容",
+      label: t("system.menu.showTextBadge"),
       type: "input",
-      hidden: t === MenuTypeEnum.BUTTON || !formData.value.show_badge,
+      hidden: menuType === MenuTypeEnum.BUTTON || !formData.value.show_badge,
     },
     {
       key: "description",
-      label: "描述",
+      label: t("system.crud.description"),
       type: "input",
       span: 24,
       props: {
@@ -93,7 +152,7 @@ export function buildMenuFormItems(formData: Ref<MenuForm>): FormItem[] {
         rows: 4,
         maxlength: 100,
         showWordLimit: true,
-        placeholder: "请输入描述",
+        placeholder: t("system.menu.descPlaceholder"),
       },
     },
   ];

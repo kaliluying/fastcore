@@ -59,17 +59,17 @@
             autocomplete="off"
             maxlength="8"
             :aria-label="$t('login.captchaCode')"
-            placeholder="请输入验证码"
+            :placeholder="$t('loginCaptcha.placeholder')"
           />
           <button
             type="button"
             class="captcha-image shrink-0 overflow-hidden rounded border border-(--el-border-color)"
             :disabled="captchaLoading"
-            aria-label="刷新验证码"
+            :aria-label="$t('loginCaptcha.refreshAria')"
             @click="emit('refresh-captcha')"
           >
-            <img v-if="captchaImage" :src="captchaImage" alt="验证码" />
-            <span v-else>刷新</span>
+            <img v-if="captchaImage" :src="captchaImage" :alt="$t('loginCaptcha.imgAlt')" />
+            <span v-else>{{ $t("loginCaptcha.refreshBtn") }}</span>
           </button>
         </div>
       </ElFormItem>

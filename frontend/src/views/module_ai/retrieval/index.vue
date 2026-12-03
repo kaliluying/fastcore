@@ -1,9 +1,9 @@
 <template>
   <div class="retrieval-page">
-    <FaAiPageHeader title="检索测试" description="选择知识库并输入问题，检查哪些内容会被找到。">
+    <FaAiPageHeader :title="t('ai.retrieval.title')" :description="t('ai.retrieval.description')">
       <template #actions
         ><ElButton @click="qualityVisible = !qualityVisible">{{
-          qualityVisible ? "返回单次检索" : "批量评测与反馈"
+          qualityVisible ? t("ai.retrieval.backToSingle") : t("ai.retrieval.batchEvalAndFeedback")
         }}</ElButton></template
       >
     </FaAiPageHeader>
@@ -12,10 +12,12 @@
       <FaAsyncState
         v-if="basesError"
         state="error"
-        title="知识库选项加载失败"
-        description="请重试加载，已输入的问题不会清除。"
+        :title="t('ai.retrieval.loadBasesErrorTitle')"
+        :description="t('ai.retrieval.loadBasesErrorDesc')"
       >
-        <template #action><ElButton @click="loadBases">重试加载</ElButton></template>
+        <template #action
+          ><ElButton @click="loadBases">{{ t("ai.retrieval.retryLoad") }}</ElButton></template
+        >
       </FaAsyncState>
       <!-- 主查询区 -->
       <ElForm
@@ -24,14 +26,14 @@
         class="retrieval-form"
         :label-position="isNarrowViewport ? 'top' : 'right'"
       >
-        <ElFormItem label="知识库">
+        <ElFormItem :label="t('ai.retrieval.kbLabel')">
           <ElSelect
             v-model="form.knowledge_base_ids"
             multiple
             filterable
             clearable
             class="base-select"
-            placeholder="选择知识库"
+            :placeholder="t('ai.retrieval.kbPlaceholder')"
           >
             <ElOption
               v-for="item in bases"
@@ -41,11 +43,11 @@
             />
           </ElSelect>
         </ElFormItem>
-        <ElFormItem label="问题">
+        <ElFormItem :label="t('ai.retrieval.queryLabel')">
           <ElInput
             v-model="form.query"
             type="textarea"
-            placeholder="输入一个需要从资料中查证的问题"
+            :placeholder="t('ai.retrieval.queryPlaceholder')"
             :rows="4"
             maxlength="1000"
             show-word-limit
@@ -61,12 +63,12 @@
             :aria-expanded="showAdvanced"
             @click="showAdvanced = !showAdvanced"
           >
-            高级设置
+            {{ t("ai.retrieval.advancedSettings") }}
             <span class="toggle-icon">{{ showAdvanced ? "▲" : "▼" }}</span>
           </ElButton>
         </ElFormItem>
         <div v-show="showAdvanced" class="advanced-panel">
-          <ElFormItem label="片段数量">
+          <ElFormItem :label="t('ai.retrieval.topKLabel')">
             <ElInputNumber v-model="form.top_k" :min="1" :max="20" />
           </ElFormItem>
         </div>
@@ -77,7 +79,7 @@
             :icon="Search"
             :loading="asyncState === 'loading'"
             @click="testRetrieval"
-            >检索</ElButton
+            >{{ t("ai.retrieval.searchBtn") }}</ElButton
           >
         </ElFormItem>
       </ElForm>
@@ -86,13 +88,13 @@
 
       <!-- 检索结果 -->
       <div class="results-section">
-        <p class="results-title">检索结果</p>
+        <p class="results-title">{{ t("ai.retrieval.resultsTitle") }}</p>
 
         <FaAsyncState
           v-if="asyncState === 'idle'"
           state="empty"
-          title="等待检索"
-          description="选择知识库并提交问题，在这里检查匹配的资料片段。"
+          :title="t('ai.retrieval.idleTitle')"
+          :description="t('ai.retrieval.idleDesc')"
         />
 
         <FaAsyncState
@@ -100,21 +102,23 @@
           :state="asyncStateForDisplay"
           :title="
             asyncState === 'error'
-              ? '检索失败'
+              ? t('ai.retrieval.errorTitle')
               : asyncState === 'empty'
-                ? '未找到匹配片段'
+                ? t('ai.retrieval.emptyTitle')
                 : undefined
           "
           :description="
             asyncState === 'error'
-              ? '问题和选项已保留，请稍后重试。'
+              ? t('ai.retrieval.errorDesc')
               : asyncState === 'empty'
-                ? '尝试更具体的问题，并确认所选知识库的文档已完成索引。'
+                ? t('ai.retrieval.emptyDesc')
                 : undefined
           "
         >
           <template v-if="asyncState === 'error'" #action
-            ><ElButton @click="testRetrieval">重试检索</ElButton></template
+            ><ElButton @click="testRetrieval">{{
+              t("ai.retrieval.retrySearch")
+            }}</ElButton></template
           >
         </FaAsyncState>
 
@@ -122,20 +126,24 @@
           <article v-for="(item, index) in results" :key="index" class="result-card">
             <div class="result-meta fa-data fa-num">
               <span class="result-number">#{{ index + 1 }}</span>
-              <span v-if="item.metadata.knowledge_base_id != null"
-                >知识库 {{ item.metadata.knowledge_base_id }}</span
-              >
-              <span v-if="item.metadata.document_id != null"
-                >文档 {{ item.metadata.document_id }}</span
-              >
-              <span v-if="item.metadata.chunk_index != null"
-                >分块 {{ item.metadata.chunk_index }}</span
-              >
-              <span v-if="Number.isFinite(item.distance)"
-                >距离 {{ Number(item.distance).toFixed(4) }}</span
-              >
+              <span v-if="item.metadata.knowledge_base_id != null">{{
+                t("ai.retrieval.metaKb", { id: String(item.metadata.knowledge_base_id) })
+              }}</span>
+              <span v-if="item.metadata.document_id != null">{{
+                t("ai.retrieval.metaDoc", { id: String(item.metadata.document_id) })
+              }}</span>
+              <span v-if="item.metadata.chunk_index != null">{{
+                t("ai.retrieval.metaChunk", { index: String(item.metadata.chunk_index) })
+              }}</span>
+              <span v-if="Number.isFinite(item.distance)">{{
+                t("ai.retrieval.metaDistance", { distance: Number(item.distance).toFixed(4) })
+              }}</span>
               <span v-if="Number.isFinite(item.score)"
-                >{{ retrievalMode === "bm25" ? "BM25 得分" : "融合得分" }}
+                >{{
+                  retrievalMode === "bm25"
+                    ? t("ai.retrieval.scoreBm25")
+                    : t("ai.retrieval.scoreHybrid")
+                }}
                 {{ Number(item.score).toFixed(4) }}</span
               >
             </div>
@@ -157,6 +165,7 @@ import KnowledgeAPI, { type KnowledgeBase, type RetrievalHit } from "@/api/modul
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
 import FaAiPageHeader from "@/views/module_ai/components/FaAiPageHeader.vue";
 import QualityPanel from "./QualityPanel.vue";
+import { t } from "@/locales";
 
 defineOptions({ name: "AiRetrievalTest" });
 
@@ -196,11 +205,11 @@ const loadBases = async () => {
 
 const testRetrieval = async () => {
   if (!form.query.trim()) {
-    ElMessage.warning("请输入问题");
+    ElMessage.warning(t("ai.retrieval.queryRequiredWarning"));
     return;
   }
   if (!form.knowledge_base_ids.length) {
-    ElMessage.warning("请选择知识库");
+    ElMessage.warning(t("ai.retrieval.kbRequiredWarning"));
     return;
   }
   asyncState.value = "loading";

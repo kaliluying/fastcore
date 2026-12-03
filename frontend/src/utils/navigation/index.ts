@@ -1,7 +1,7 @@
 import type { RouteLocationNormalized, RouteRecordRaw } from "vue-router";
 import { router } from "@/router/instance";
 import type { AppRouteRecord } from "@/types";
-import i18n, { $t } from "@/locales";
+import i18n, { $t, translateMenuLabel } from "@/locales";
 import AppConfig from "@/config";
 import { useSettingsStore } from "@/store/modules/setting.store";
 import { useWorktabStore } from "@/store/modules/worktab.store";
@@ -37,7 +37,7 @@ export const formatMenuTitle = (title: string): string => {
     return title.split(".").pop() || title;
   }
 
-  return title;
+  return translateMenuLabel(title);
 };
 
 export function isIframe(url: string): boolean {

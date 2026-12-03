@@ -4,7 +4,7 @@
     <div class="mb-3 flex items-center gap-3 shrink-0">
       <ElInput
         v-model="filterText"
-        placeholder="搜索菜单名称"
+        :placeholder="t('menuTreeTable.searchPlaceholder')"
         clearable
         class="menu-tree-search-input"
         :prefix-icon="Search"
@@ -12,9 +12,11 @@
       />
       <ElButton type="primary" size="small" plain @click="toggleExpand">
         <template #icon><SwitchIcon /></template>
-        {{ isExpanded ? "收起" : "展开" }}
+        {{ isExpanded ? t("menuTreeTable.collapse") : t("menuTreeTable.expand") }}
       </ElButton>
-      <ElCheckbox v-model="parentChildLinked"> 父子联动 </ElCheckbox>
+      <ElCheckbox v-model="parentChildLinked">
+        {{ t("menuTreeTable.parentChildLinked") }}
+      </ElCheckbox>
     </div>
 
     <ElTable
@@ -32,12 +34,12 @@
       <ElTableColumn type="selection" width="48" />
       <ElTableColumn
         prop="name"
-        label="菜单名称"
+        :label="t('menuTreeTable.menuName')"
         width="220"
         show-overflow-tooltip
         :formatter="(row) => formatMenuName(asMenuNode(row))"
       />
-      <ElTableColumn label="功能权限">
+      <ElTableColumn :label="t('menuTreeTable.perms')">
         <template #default="{ row }">
           <ElCheckboxGroup
             v-model="checkedBtns[row.id]"
@@ -48,7 +50,7 @@
               v-for="btn in getMenuBtns(asMenuNode(row))"
               :key="btn.id"
               :value="btn.id"
-              :label="btn.name"
+              :label="formatMenuTitle(btn.name ?? '')"
             />
           </ElCheckboxGroup>
         </template>
@@ -60,6 +62,8 @@
 <script setup lang="ts">
 import { Search, Switch as SwitchIcon } from "@element-plus/icons-vue";
 import type { CheckboxValueType } from "element-plus";
+import { t } from "@/locales";
+import { formatMenuTitle } from "@/utils/navigation";
 import { useMenuTreeTable, type MenuTreeNode } from "./composables/useMenuTreeTable";
 
 defineOptions({ name: "FaMenuTreeTable" });

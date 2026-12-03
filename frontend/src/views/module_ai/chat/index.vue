@@ -6,7 +6,7 @@
         v-model:size="sidebarPanelSize"
         :min="64"
         :max="400"
-        aria-label="会话列表"
+        :aria-label="t('ai.chatPage.sessionListAria')"
         class="chat-split-panel sidebar-panel"
         :class="{ collapsed: isSidebarCollapsed }"
       >
@@ -20,7 +20,7 @@
         />
       </ElSplitterPanel>
       <ElSplitterPanel :min="isMobileViewport ? 0 : 360" class="chat-split-panel center-panel">
-        <ElContainer aria-label="对话内容" class="chat-container">
+        <ElContainer :aria-label="t('ai.chatPage.chatContentAria')" class="chat-container">
           <ElHeader class="chat-header">
             <FaChatNavbar
               :message-count="messages.length"
@@ -32,19 +32,25 @@
               @show-evidence="isEvidenceDrawerOpen = true"
               @show-usage="usageOpen = true"
             >
-              <ElButton text @click="diagnosticAgentOpen = true">诊断 Agent</ElButton>
+              <ElButton text @click="diagnosticAgentOpen = true">{{
+                t("ai.chatPage.diagnosticAgentBtn")
+              }}</ElButton>
             </FaChatNavbar>
           </ElHeader>
           <ElMain class="chat-main" :aria-busy="switchingSession">
-            <p v-if="switchingSession" class="builtin-tool-notice" role="status">正在加载对话…</p>
+            <p v-if="switchingSession" class="builtin-tool-notice" role="status">
+              {{ t("ai.chatPage.loadingConversation") }}
+            </p>
             <FaAsyncState
               v-else-if="restoreRequired"
               state="error"
-              title="对话恢复失败"
-              description="未能加载已保存的对话，请重试，或在会话列表中选择其他对话。"
+              :title="t('ai.chatPage.restoreFailedTitle')"
+              :description="t('ai.chatPage.restoreFailedDesc')"
             >
               <template #action>
-                <ElButton @click="restoreSession">重试加载对话</ElButton>
+                <ElButton @click="restoreSession">{{
+                  t("ai.chatPage.retryLoadConversation")
+                }}</ElButton>
               </template>
             </FaAsyncState>
             <FaChatMessages
@@ -71,10 +77,10 @@
             >
               <FaSvgIcon icon="ri:terminal-box-line" />
               <span v-if="currentLogContextId && !sending">
-                日志追问中 · 沿用条件重新查询（10 分钟内）
+                {{ t("ai.chatPage.logFollowupActive") }}
               </span>
               <span v-else-if="sending && toolQueryIndex">
-                正在检索运行日志（第 {{ toolQueryIndex }} 次）
+                {{ t("ai.chatPage.queryingRuntimeLogs", { index: toolQueryIndex }) }}
               </span>
               <ElButton
                 v-if="currentLogContextId"
@@ -82,12 +88,12 @@
                 :disabled="sending"
                 @click="currentLogContextId = null"
               >
-                结束日志追问
+                {{ t("ai.chatPage.endLogFollowup") }}
               </ElButton>
             </p>
             <p v-else-if="logAvailability === 'error'" class="builtin-tool-notice">
-              日志服务连接异常
-              <ElButton link @click="loadRuntimeLogStatus">重试</ElButton>
+              {{ t("ai.chatPage.logServiceError") }}
+              <ElButton link @click="loadRuntimeLogStatus">{{ t("ai.common.retry") }}</ElButton>
             </p>
             <FaChatInput
               ref="chatInputRef"
@@ -104,31 +110,39 @@
         v-model:size="evidencePanelSize"
         :min="200"
         :max="420"
-        aria-label="回答依据"
+        :aria-label="t('ai.chatPage.evidenceAria')"
         class="chat-split-panel evidence-panel"
       >
         <div class="evidence-heading">
-          <strong>回答依据</strong>
-          <ElButton text aria-label="关闭回答依据" @click="isEvidenceDrawerOpen = false"
-            >关闭</ElButton
+          <strong>{{ t("ai.chatPage.evidenceTitle") }}</strong>
+          <ElButton
+            text
+            :aria-label="t('ai.chatPage.closeEvidenceAria')"
+            @click="isEvidenceDrawerOpen = false"
+            >{{ t("ai.common.close") }}</ElButton
           >
         </div>
         <FaRuntimeLogReport :results="activeLogResults" />
         <p v-if="!activeCitations.length && !activeLogResults.length" class="evidence-empty">
-          当前回答暂无依据。
+          {{ t("ai.chatPage.evidenceEmpty") }}
         </p>
         <FaCitationList :citations="activeCitations" @select="selectedCitation = $event" />
       </ElSplitterPanel>
     </ElSplitter>
     <FaDiagnosticAgent v-model="diagnosticAgentOpen" />
-    <ElDrawer v-model="usageOpen" append-to-body title="今日 AI 用量" size="min(92vw, 720px)">
+    <ElDrawer
+      v-model="usageOpen"
+      append-to-body
+      :title="t('ai.chatPage.usageDrawerTitle')"
+      size="min(92vw, 720px)"
+    >
       <UsagePanel v-if="usageOpen" />
     </ElDrawer>
     <!-- 移动端会话抽屉（≤768px 时使用） -->
     <ElDrawer
       v-model="isMobileDrawerOpen"
       append-to-body
-      title="会话列表"
+      :title="t('ai.chatPage.sessionListAria')"
       direction="ltr"
       size="260px"
     >
@@ -144,25 +158,27 @@
     <ElDrawer
       append-to-body
       :model-value="isCompactViewport && isEvidenceDrawerOpen"
-      title="回答依据"
+      :title="t('ai.chatPage.evidenceTitle')"
       size="min(90vw, 380px)"
       @update:model-value="isEvidenceDrawerOpen = $event"
     >
       <FaRuntimeLogReport :results="activeLogResults" />
       <p v-if="!activeCitations.length && !activeLogResults.length" class="evidence-empty">
-        当前回答暂无依据。
+        {{ t("ai.chatPage.evidenceEmpty") }}
       </p>
       <FaCitationList :citations="activeCitations" @select="selectedCitation = $event" />
     </ElDrawer>
     <ElDialog
       append-to-body
       :model-value="!!selectedCitation"
-      title="引用片段"
+      :title="t('ai.chatPage.citationDialogTitle')"
       width="min(90vw, 640px)"
       @close="selectedCitation = null"
     >
       <h3>{{ selectedCitation?.title }}</h3>
-      <p class="citation-preview">{{ selectedCitation?.snippet || "暂无片段" }}</p>
+      <p class="citation-preview">
+        {{ selectedCitation?.snippet || t("ai.chatPage.citationNoSnippet") }}
+      </p>
     </ElDialog>
   </div>
 </template>
@@ -197,6 +213,7 @@ import FaChatInput from "./components/FaChatInput.vue";
 import FaAiProcessStatus from "@/views/module_ai/components/FaAiProcessStatus.vue";
 import FaCitationList from "@/views/module_ai/components/FaCitationList.vue";
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
+import { t } from "@/locales";
 
 // 状态
 const messages = ref<ChatMessage[]>([]);
@@ -325,7 +342,7 @@ const handleStreamMessage = (data: string) => {
       message.request?.logContextId === currentLogContextId.value
     )
       currentLogContextId.value = null;
-    failCurrentRequest(event.message || "生成失败，请重试");
+    failCurrentRequest(event.message || t("ai.chatPage.generateFailed"));
   }
   if (event.type === "done" || event.type === "cancelled") {
     if (event.type === "done") {
@@ -440,7 +457,7 @@ const handleSendMessage = async (
   )
     return;
   if (logContextId && (files?.length || baseIds.length)) {
-    ElMessage.warning("日志追问不能混用附件或知识库，请先结束日志追问。草稿和已选资料会保留。");
+    ElMessage.warning(t("ai.chatPage.logFollowupConflict"));
     return;
   }
   sending.value = true;
@@ -448,7 +465,7 @@ const handleSendMessage = async (
   error.value = "";
   const generation = ++sendGeneration;
   const knowledgeBaseIds = [...baseIds];
-  const question = message.trim() || "请根据附件内容回答。";
+  const question = message.trim() || t("ai.chatPage.attachmentQuestionFallback");
   try {
     if (generation !== sendGeneration) return;
     const requestId = generateId();
@@ -486,11 +503,11 @@ const handleSendMessage = async (
     await AiChatAPI.stream(body, controller.signal, handleStreamMessage, () => {
       if (clearInput && generation === sendGeneration) chatInputRef.value?.clearDraft(message);
     });
-    if (activeRequest?.id === requestId) failCurrentRequest("回答连接中断，回答未确认保存，请重试");
+    if (activeRequest?.id === requestId) failCurrentRequest(t("ai.chatPage.streamInterrupted"));
     chatMessagesRef.value?.scrollToBottom();
   } catch (cause) {
     if (generation === sendGeneration && activeRequest) {
-      failCurrentRequest(cause instanceof Error ? cause.message : "发送失败，请重试");
+      failCurrentRequest(cause instanceof Error ? cause.message : t("ai.chatPage.sendFailed"));
     }
   } finally {
     if (generation === sendGeneration) streamController = null;
@@ -508,7 +525,7 @@ const handleSelectSession = async (
   if (!isCurrentLogin()) return;
   const sessionId = session.id || session.session_id;
   if (!sessionId) {
-    ElMessage.error("会话 ID 缺失，无法切换");
+    ElMessage.error(t("ai.chatPage.missingSessionId"));
     return;
   }
   stopGeneration();
@@ -524,8 +541,8 @@ const handleSelectSession = async (
       if (!restoring)
         ElMessage.error(
           isSuccessResponse(responseData)
-            ? "会话不存在或暂时无法加载，请重试"
-            : responseData?.msg || "获取会话详情失败"
+            ? t("ai.chatPage.sessionNotFound")
+            : responseData?.msg || t("ai.chatPage.fetchSessionDetailFailed")
         );
       return;
     }
@@ -565,10 +582,15 @@ const handleSelectSession = async (
 
     isMobileDrawerOpen.value = false;
     chatMessagesRef.value?.scrollToBottom();
-    if (!restoring) ElMessage.success(`已切换到会话：${session.title || "未命名会话"}`);
+    if (!restoring)
+      ElMessage.success(
+        t("ai.chatPage.switchedSession", {
+          title: session.title || t("ai.chatPage.unnamedSession"),
+        })
+      );
   } catch {
     if (generation === selectionGeneration && isCurrentLogin()) {
-      if (!restoring) ElMessage.error("获取会话详情失败");
+      if (!restoring) ElMessage.error(t("ai.chatPage.fetchSessionDetailFailed"));
     }
   } finally {
     if (generation === selectionGeneration) {
@@ -605,7 +627,7 @@ const handleNewSession = () => {
   currentLogContextId.value = null;
   messages.value = [];
   isEvidenceDrawerOpen.value = false;
-  ElMessage.success("已开启新对话");
+  ElMessage.success(t("ai.chatPage.newConversationStarted"));
 };
 
 const handleDeleteSession = (sessionId: string) => {
@@ -621,20 +643,24 @@ const handleDeleteSession = (sessionId: string) => {
 
 const handleClearChat = async () => {
   try {
-    await ElMessageBox.confirm("清空当前显示？已保存的会话历史不会删除。", "确认清空", {
-      confirmButtonText: "确定",
-      cancelButtonText: "取消",
-      type: "warning",
-    });
+    await ElMessageBox.confirm(
+      t("ai.chatPage.clearConfirmMessage"),
+      t("ai.chatPage.clearConfirmTitle"),
+      {
+        confirmButtonText: t("ai.common.confirm"),
+        cancelButtonText: t("ai.common.cancel"),
+        type: "warning",
+      }
+    );
     stopGeneration();
     selectionGeneration += 1;
     pendingSelectionId = null;
     switchingSession.value = false;
     messages.value = [];
     currentLogContextId.value = null;
-    ElMessage.success("对话已清空");
+    ElMessage.success(t("ai.chatPage.chatCleared"));
   } catch {
-    ElMessage.info("已取消清空对话");
+    ElMessage.info(t("ai.chatPage.clearCancelled"));
   }
 };
 

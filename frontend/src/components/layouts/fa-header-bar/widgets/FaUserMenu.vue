@@ -15,7 +15,7 @@
       <template #reference>
         <button
           type="button"
-          aria-label="打开账户菜单"
+          :aria-label="t('userMenu.openMenu')"
           class="fa-user-menu__avatar-ref mr-5 max-sm:mr-[16px] cursor-pointer flex size-8.5 max-sm:w-6.5 max-sm:h-6.5 shrink-0 items-center justify-center"
         >
           <img

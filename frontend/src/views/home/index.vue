@@ -8,16 +8,19 @@
       @refresh="loadHealthStatus"
     />
     <section v-if="featuredLinks.length" class="knowledge-launch" aria-labelledby="launch-title">
-      <h2 id="launch-title" class="workspace-section-title">知识工作</h2>
-      <nav class="knowledge-launch__resources" aria-label="知识工作入口">
+      <h2 id="launch-title" class="workspace-section-title">
+        {{ t("system.home.knowledgeWorkTitle") }}
+      </h2>
+      <nav class="knowledge-launch__resources" :aria-label="t('system.home.knowledgeWorkAria')">
         <RouterLink v-if="chatLink" :to="chatLink.path" class="knowledge-launch__action">
           <span class="knowledge-launch__icon" aria-hidden="true">
             <FaSvgIcon :icon="chatLink.icon" />
           </span>
           <strong>{{ formatMenuTitle(chatLink.title) }}</strong>
-          <p>围绕团队资料提问，获取带有来源的回答。</p>
+          <p>{{ t("system.home.chatDesc") }}</p>
           <span class="knowledge-launch__link">
-            开始 AI 对话 <FaSvgIcon icon="ri:arrow-right-line" aria-hidden="true" />
+            {{ t("system.home.chatAction") }}
+            <FaSvgIcon icon="ri:arrow-right-line" aria-hidden="true" />
           </span>
         </RouterLink>
         <RouterLink v-for="link in knowledgeLinks" :key="link.path" :to="link.path">
@@ -28,12 +31,16 @@
           <p>
             {{
               link.path === "/ai/knowledge"
-                ? "组织团队知识，管理资料与访问范围。"
-                : "上传文档，跟踪解析与索引处理进度。"
+                ? t("system.home.knowledgeDesc")
+                : t("system.home.documentDesc")
             }}
           </p>
           <span class="knowledge-launch__link">
-            {{ link.path === "/ai/knowledge" ? "管理知识库" : "管理文档" }}
+            {{
+              link.path === "/ai/knowledge"
+                ? t("system.home.knowledgeAction")
+                : t("system.home.documentAction")
+            }}
             <FaSvgIcon icon="ri:arrow-right-line" aria-hidden="true" />
           </span>
         </RouterLink>
@@ -52,10 +59,10 @@
         aria-labelledby="pending-panel-title"
       >
         <div class="pending-panel__header">
-          <h2 id="pending-panel-title">待处理</h2>
-          <span>{{ pendingItems.length }} 项</span>
+          <h2 id="pending-panel-title">{{ t("system.home.pendingTitle") }}</h2>
+          <span>{{ t("system.home.pendingCount", { count: pendingItems.length }) }}</span>
         </div>
-        <nav aria-label="待处理事项">
+        <nav :aria-label="t('system.home.pendingAria')">
           <RouterLink v-for="item in pendingItems" :key="item.key" :to="item.path">
             <span class="pending-panel__count" aria-hidden="true">
               {{ item.count === null ? "!" : item.count }}
@@ -71,7 +78,7 @@
       </section>
 
       <p v-if="!canViewLoginTrend && !pendingItems.length && !quickLinks.length" class="home-empty">
-        暂无可用入口，请联系管理员分配访问权限。
+        {{ t("system.home.emptyHint") }}
       </p>
     </div>
   </div>
@@ -86,6 +93,7 @@ import type { AppRouteRecord } from "@/types/router";
 import { useMenuStore, useUserStore } from "@stores";
 import { hasPermissionCode } from "@/utils/auth/permission";
 import { formatMenuTitle, HttpError } from "@utils";
+import { t } from "@/locales";
 import Banner from "./modules/banner.vue";
 import LoginTrend from "./modules/login-trend.vue";
 import WorkspaceMetrics from "./modules/workspace-metrics.vue";
@@ -155,7 +163,7 @@ const pendingItems = computed(() => {
     if (stats.failed_documents > 0) {
       items.push({
         key: "failed",
-        label: "文档解析失败",
+        label: t("system.home.failedDocuments"),
         count: stats.failed_documents,
         path: documentPath,
       });
@@ -163,7 +171,7 @@ const pendingItems = computed(() => {
     if (stats.processing_documents > 0) {
       items.push({
         key: "processing",
-        label: "文档等待解析",
+        label: t("system.home.processingDocuments"),
         count: stats.processing_documents,
         path: documentPath,
       });
@@ -173,7 +181,7 @@ const pendingItems = computed(() => {
   if (usage && usage.daily_limit !== null && usage.remaining === 0 && chatLink.value) {
     items.push({
       key: "quota",
-      label: "今日 AI 调用额度已用尽",
+      label: t("system.home.quotaExhausted"),
       count: null,
       path: chatLink.value.path,
     });
@@ -185,14 +193,24 @@ const healthData = ref<HealthReadiness | null>(null);
 const healthLoading = ref(false);
 const hasLoaded = ref(false);
 const healthDescription = computed(() => {
-  if (healthState.value === "unavailable") return "暂时无法检查系统状态，请稍后重试";
+  if (healthState.value === "unavailable") return t("system.home.healthUnavailable");
   if (!healthData.value) return "";
 
   const failedDependencies = Object.entries(healthData.value.dependencies)
     .filter(([, dependency]) => dependency.enabled && dependency.status !== 1)
-    .map(([name]) => (name === "database" ? "数据库" : name === "redis" ? "Redis" : name));
-  if (failedDependencies.length) return `${failedDependencies.join("、")}连接异常`;
-  return "基础服务需要检查";
+    .map(([name]) =>
+      name === "database"
+        ? t("system.home.depDatabase")
+        : name === "redis"
+          ? t("system.home.depRedis")
+          : name
+    );
+  if (failedDependencies.length) {
+    return t("system.home.depErrorSuffix", {
+      deps: failedDependencies.join(t("system.home.depErrorJoiner")),
+    });
+  }
+  return t("system.home.healthNeedCheck");
 });
 
 function isHealthReadiness(value: unknown): value is HealthReadiness {

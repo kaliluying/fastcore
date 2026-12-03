@@ -1,13 +1,20 @@
 <template>
   <div class="profile-page">
-    <FaPageHeader title="个人中心" description="管理个人资料与登录密码" />
+    <FaPageHeader
+      :title="t('system.profile.title')"
+      :description="t('system.profile.description')"
+    />
 
-    <section class="account-surface" aria-label="账号设置" :aria-busy="loading">
+    <section
+      class="account-surface"
+      :aria-label="t('system.profile.accountSettingsAria')"
+      :aria-busy="loading"
+    >
       <header class="identity-header">
         <img
           v-if="avatar && !avatarFailed"
           :src="avatar"
-          alt="当前用户头像"
+          :alt="t('system.profile.avatarAlt')"
           class="identity-avatar"
           @error="avatarFailed = true"
         />
@@ -15,8 +22,12 @@
           <FaSvgIcon icon="ri:user-3-line" />
         </div>
         <div class="identity-copy">
-          <span class="identity-kicker">当前账号</span>
-          <h2>{{ currentUser?.name || currentUser?.username || "当前用户" }}</h2>
+          <span class="identity-kicker">{{ t("system.profile.currentAccountKicker") }}</span>
+          <h2>
+            {{
+              currentUser?.name || currentUser?.username || t("system.profile.currentUserFallback")
+            }}
+          </h2>
           <p class="identity-account">{{ currentUser?.username || "-" }}</p>
         </div>
         <span class="identity-role">{{ roleLabel }}</span>
@@ -24,10 +35,10 @@
 
       <div class="detail-panel">
         <ElTabs v-model="activeTab" @tab-change="changeTab">
-          <ElTabPane label="基本资料" name="info">
+          <ElTabPane :label="t('system.profile.tabBasic')" name="info">
             <div class="panel-intro">
-              <h3>基本资料</h3>
-              <p>这些信息用于展示当前账号与联系您。</p>
+              <h3>{{ t("system.profile.basicIntroTitle") }}</h3>
+              <p>{{ t("system.profile.basicIntroDesc") }}</p>
             </div>
             <ElAlert
               v-if="loadError"
@@ -38,9 +49,9 @@
               class="load-alert"
             >
               <template #default>
-                <ElButton link type="primary" :loading="loading" @click="loadProfile"
-                  >重新加载资料</ElButton
-                >
+                <ElButton link type="primary" :loading="loading" @click="loadProfile">{{
+                  t("system.profile.reloadProfile")
+                }}</ElButton>
               </template>
             </ElAlert>
             <ElForm
@@ -54,10 +65,10 @@
               class="profile-form profile-form--info"
               @submit.prevent="saveProfile"
             >
-              <ElFormItem label="登录账号">
+              <ElFormItem :label="t('system.profile.usernameLabel')">
                 <ElInput :model-value="currentUser?.username || ''" disabled />
               </ElFormItem>
-              <ElFormItem label="姓名" prop="name">
+              <ElFormItem :label="t('system.profile.nameLabel')" prop="name">
                 <ElInput
                   v-model="profileForm.name"
                   maxlength="32"
@@ -65,28 +76,28 @@
                   autocomplete="name"
                 />
               </ElFormItem>
-              <ElFormItem label="邮箱" prop="email">
+              <ElFormItem :label="t('system.profile.emailLabel')" prop="email">
                 <ElInput
                   v-model="profileForm.email"
                   type="email"
                   autocomplete="email"
-                  placeholder="选填"
+                  :placeholder="t('system.profile.optionalPlaceholder')"
                 />
               </ElFormItem>
-              <ElFormItem label="手机号" prop="mobile">
+              <ElFormItem :label="t('system.profile.mobileLabel')" prop="mobile">
                 <ElInput
                   v-model="profileForm.mobile"
                   autocomplete="tel"
                   inputmode="tel"
                   maxlength="11"
-                  placeholder="选填"
+                  :placeholder="t('system.profile.optionalPlaceholder')"
                 />
               </ElFormItem>
-              <ElFormItem label="性别" prop="gender">
+              <ElFormItem :label="t('system.profile.genderLabel')" prop="gender">
                 <ElSelect v-model="profileForm.gender" class="full-width">
-                  <ElOption label="男" value="0" />
-                  <ElOption label="女" value="1" />
-                  <ElOption label="未知" value="2" />
+                  <ElOption :label="t('system.profile.genderMale')" value="0" />
+                  <ElOption :label="t('system.profile.genderFemale')" value="1" />
+                  <ElOption :label="t('system.profile.genderUnknown')" value="2" />
                 </ElSelect>
               </ElFormItem>
               <ElAlert
@@ -99,26 +110,28 @@
               />
               <div class="form-actions">
                 <span class="save-state" role="status">{{
-                  hasProfileChanges ? "有尚未保存的修改" : "资料已同步"
+                  hasProfileChanges
+                    ? t("system.profile.unsavedChanges")
+                    : t("system.profile.syncedChanges")
                 }}</span>
                 <ElButton
                   type="primary"
                   native-type="submit"
                   :loading="saving"
                   :disabled="loading || !currentUser || !hasProfileChanges"
-                  >保存资料</ElButton
+                  >{{ t("system.profile.saveProfile") }}</ElButton
                 >
               </div>
             </ElForm>
           </ElTabPane>
 
-          <ElTabPane label="修改密码" name="password">
+          <ElTabPane :label="t('system.profile.tabPassword')" name="password">
             <div class="panel-intro">
-              <h3>账号安全</h3>
-              <p>定期更新密码，保护您的账号。</p>
+              <h3>{{ t("system.profile.securityIntroTitle") }}</h3>
+              <p>{{ t("system.profile.securityIntroDesc") }}</p>
             </div>
             <p class="form-hint">
-              <FaSvgIcon icon="ri:information-line" />修改后将退出当前登录，请使用新密码重新登录。
+              <FaSvgIcon icon="ri:information-line" />{{ t("system.profile.passwordHint") }}
             </p>
             <ElForm
               ref="passwordFormRef"
@@ -129,7 +142,11 @@
               class="profile-form profile-form--password"
               @submit.prevent="changePassword"
             >
-              <ElFormItem label="当前密码" prop="old_password" class="password-current">
+              <ElFormItem
+                :label="t('system.profile.currentPasswordLabel')"
+                prop="old_password"
+                class="password-current"
+              >
                 <ElInput
                   v-model="passwordForm.old_password"
                   type="password"
@@ -137,7 +154,7 @@
                   autocomplete="current-password"
                 />
               </ElFormItem>
-              <ElFormItem label="新密码" prop="new_password">
+              <ElFormItem :label="t('system.profile.newPasswordLabel')" prop="new_password">
                 <ElInput
                   v-model="passwordForm.new_password"
                   type="password"
@@ -145,7 +162,7 @@
                   autocomplete="new-password"
                 />
               </ElFormItem>
-              <ElFormItem label="确认新密码" prop="confirm_password">
+              <ElFormItem :label="t('system.profile.confirmPasswordLabel')" prop="confirm_password">
                 <ElInput
                   v-model="passwordForm.confirm_password"
                   type="password"
@@ -162,20 +179,22 @@
                 class="form-feedback"
               />
               <div class="form-actions">
-                <ElButton type="primary" native-type="submit" :loading="changingPassword"
-                  >修改密码并重新登录</ElButton
-                >
+                <ElButton type="primary" native-type="submit" :loading="changingPassword">{{
+                  t("system.profile.changePasswordBtn")
+                }}</ElButton>
               </div>
             </ElForm>
           </ElTabPane>
 
-          <ElTabPane label="登录设备" name="sessions">
+          <ElTabPane :label="t('system.profile.tabSessions')" name="sessions">
             <div class="panel-intro sessions-header">
               <div>
-                <h3>登录设备</h3>
-                <p>查看当前账号在各端的活跃会话，并下线不再使用的设备。</p>
+                <h3>{{ t("system.profile.sessionsIntroTitle") }}</h3>
+                <p>{{ t("system.profile.sessionsIntroDesc") }}</p>
               </div>
-              <ElButton :loading="sessionsLoading" @click="loadSessions">刷新设备</ElButton>
+              <ElButton :loading="sessionsLoading" @click="loadSessions">{{
+                t("system.profile.refreshSessions")
+              }}</ElButton>
             </div>
 
             <ElAlert
@@ -187,33 +206,40 @@
               class="load-alert"
             >
               <template #default>
-                <ElButton link type="primary" :loading="sessionsLoading" @click="loadSessions"
-                  >重新加载</ElButton
-                >
+                <ElButton link type="primary" :loading="sessionsLoading" @click="loadSessions">{{
+                  t("system.profile.reloadSessions")
+                }}</ElButton>
               </template>
             </ElAlert>
 
             <div v-else v-loading="sessionsLoading" class="session-list">
               <div v-if="!sessions.length && !sessionsLoading" class="session-empty">
-                暂无活跃设备记录
+                {{ t("system.profile.sessionsEmpty") }}
               </div>
               <article v-for="item in sessions" :key="item.session_id" class="session-item">
                 <div class="session-item__main">
                   <div class="session-item__title">
                     <strong
-                      >{{ item.browser || "未知浏览器" }} · {{ item.os || "未知系统" }}</strong
+                      >{{ item.browser || t("system.profile.unknownBrowser") }} ·
+                      {{ item.os || t("system.profile.unknownOs") }}</strong
                     >
                     <ElTag v-if="item.is_current" size="small" type="success" effect="light">
-                      当前设备
+                      {{ t("system.profile.currentDeviceTag") }}
                     </ElTag>
                     <ElTag v-if="item.login_type" size="small" type="info" effect="plain">
                       {{ item.login_type }}
                     </ElTag>
                   </div>
                   <p class="session-item__meta">
-                    <span>IP：{{ item.ipaddr || "-" }}</span>
-                    <span>地点：{{ item.login_location || "-" }}</span>
-                    <span>登录时间：{{ formatDateTimeOrFallback(item.login_time) }}</span>
+                    <span>{{ t("system.profile.ipPrefix") }}{{ item.ipaddr || "-" }}</span>
+                    <span
+                      >{{ t("system.profile.locationPrefix")
+                      }}{{ item.login_location || "-" }}</span
+                    >
+                    <span
+                      >{{ t("system.profile.loginTimePrefix")
+                      }}{{ formatDateTimeOrFallback(item.login_time) }}</span
+                    >
                   </p>
                 </div>
                 <ElButton
@@ -223,7 +249,7 @@
                   :disabled="revokingSessionId !== null"
                   @click="revokeSession(item)"
                 >
-                  下线此设备
+                  {{ t("system.profile.revokeDeviceBtn") }}
                 </ElButton>
               </article>
             </div>
@@ -245,6 +271,7 @@ import FaPageHeader from "@/components/layouts/fa-page-header/index.vue";
 import { confirmDelete } from "@/hooks/core/useConfirm";
 import { redirectToLogin } from "@/utils/auth";
 import { formatDateTimeOrFallback } from "@/utils/common";
+import { t } from "@/locales";
 
 defineOptions({ name: "Profile" });
 
@@ -274,7 +301,10 @@ const roleLabel = computed(
     currentUser.value?.roles
       ?.map((role) => role.name)
       .filter(Boolean)
-      .join("、") || (userStore.info.is_superuser ? "超级管理员" : "用户")
+      .join(t("system.profile.roleJoiner")) ||
+    (userStore.info.is_superuser
+      ? t("system.profile.superAdminRole")
+      : t("system.profile.userRole"))
 );
 const hasProfileChanges = computed(
   () =>
@@ -285,29 +315,50 @@ const hasProfileChanges = computed(
       profileForm.gender !== (currentUser.value?.gender || "2"))
 );
 
-const profileRules: FormRules = {
-  name: [{ required: true, whitespace: true, message: "请输入姓名", trigger: "blur" }],
-  email: [{ type: "email", message: "邮箱格式不正确", trigger: "blur" }],
-  mobile: [{ pattern: /^1\d{10}$/, message: "手机号格式不正确", trigger: "blur" }],
-};
-const passwordRules: FormRules = {
+const profileRules = computed<FormRules>(() => ({
+  name: [
+    {
+      required: true,
+      whitespace: true,
+      message: t("system.profile.nameRequired"),
+      trigger: "blur",
+    },
+  ],
+  email: [{ type: "email", message: t("system.profile.emailInvalid"), trigger: "blur" }],
+  mobile: [{ pattern: /^1\d{10}$/, message: t("system.profile.mobileInvalid"), trigger: "blur" }],
+}));
+const passwordRules = computed<FormRules>(() => ({
   old_password: [
-    { required: true, min: 6, max: 128, message: "当前密码需为 6–128 位", trigger: "blur" },
+    {
+      required: true,
+      min: 6,
+      max: 128,
+      message: t("system.profile.currentPasswordRule"),
+      trigger: "blur",
+    },
   ],
   new_password: [
-    { required: true, min: 6, max: 128, message: "新密码需为 6–128 位", trigger: "blur" },
+    {
+      required: true,
+      min: 6,
+      max: 128,
+      message: t("system.profile.newPasswordRule"),
+      trigger: "blur",
+    },
   ],
   confirm_password: [
-    { required: true, message: "请再次输入新密码", trigger: "blur" },
+    { required: true, message: t("system.profile.confirmPasswordRequired"), trigger: "blur" },
     {
       validator: (_rule, value, callback) =>
         callback(
-          value === passwordForm.new_password ? undefined : new Error("两次输入的新密码不一致")
+          value === passwordForm.new_password
+            ? undefined
+            : new Error(t("system.profile.passwordMismatch"))
         ),
       trigger: "blur",
     },
   ],
-};
+}));
 
 watch(
   () => route.query.tab,
@@ -346,7 +397,7 @@ async function loadProfile(): Promise<void> {
     profileForm.gender = user.gender || "2";
     avatarFailed.value = false;
   } catch {
-    loadError.value = "个人资料加载失败";
+    loadError.value = t("system.profile.loadProfileFailed");
   } finally {
     loading.value = false;
   }
@@ -374,7 +425,7 @@ async function saveProfile(): Promise<void> {
     if (profileForm.gender !== (currentUser.value?.gender || "2"))
       changes.gender = profileForm.gender;
     if (Object.keys(changes).length === 0) {
-      ElMessage.info("资料没有变化");
+      ElMessage.info(t("system.profile.noProfileChanges"));
       return;
     }
 
@@ -382,11 +433,11 @@ async function saveProfile(): Promise<void> {
     saved = true;
     await userStore.getUserInfo();
     await loadProfile();
-    ElMessage.success("个人资料已保存");
+    ElMessage.success(t("system.profile.profileSaved"));
   } catch {
     profileError.value = saved
-      ? "资料已保存，但显示刷新失败。请重新加载资料。"
-      : "保存失败，已保留您的修改，请重试。";
+      ? t("system.profile.profileSavedRefreshFailed")
+      : t("system.profile.profileSaveFailed");
   } finally {
     saving.value = false;
   }
@@ -400,11 +451,11 @@ async function changePassword(): Promise<void> {
   try {
     if (!(await passwordFormRef.value?.validate().catch(() => false))) return;
     if (passwordForm.new_password !== passwordForm.confirm_password) {
-      passwordError.value = "两次输入的新密码不一致";
+      passwordError.value = t("system.profile.passwordMismatch");
       return;
     }
     if (passwordForm.new_password === passwordForm.old_password) {
-      passwordError.value = "新密码不能与当前密码相同";
+      passwordError.value = t("system.profile.passwordSameAsOld");
       return;
     }
 
@@ -416,12 +467,12 @@ async function changePassword(): Promise<void> {
     passwordForm.old_password = "";
     passwordForm.new_password = "";
     passwordForm.confirm_password = "";
-    ElMessage.success("密码已修改，请重新登录");
+    ElMessage.success(t("system.profile.passwordChangedRelogin"));
     await userStore.logout();
   } catch {
     passwordError.value = changed
-      ? "密码已修改，请退出当前账号后使用新密码登录。"
-      : "密码修改失败，请检查当前密码后重试。";
+      ? t("system.profile.passwordChangedManualRelogin")
+      : t("system.profile.passwordChangeFailed");
   } finally {
     changingPassword.value = false;
   }
@@ -435,17 +486,17 @@ async function loadSessions(): Promise<void> {
     const response = await OnlineAPI.current();
     sessions.value = response.data.data ?? [];
   } catch {
-    sessionsError.value = "登录设备列表加载失败，请稍后重试。";
+    sessionsError.value = t("system.profile.loadSessionsFailed");
   } finally {
     sessionsLoading.value = false;
   }
 }
 
 async function revokeSession(item: OnlineUserItem): Promise<void> {
-  const label = `${item.browser || "未知浏览器"} · ${item.os || "未知系统"}`;
+  const label = `${item.browser || t("system.profile.unknownBrowser")} · ${item.os || t("system.profile.unknownOs")}`;
   const prompt = item.is_current
-    ? `确认下线当前设备（${label}）？下线后您将立即退出登录。`
-    : `确认下线设备「${label}」？`;
+    ? t("system.profile.revokeCurrentPrompt", { label })
+    : t("system.profile.revokeOtherPrompt", { label });
   try {
     await confirmDelete(prompt);
   } catch {
@@ -456,10 +507,10 @@ async function revokeSession(item: OnlineUserItem): Promise<void> {
   try {
     await OnlineAPI.revokeCurrentSession(item.session_id);
     if (item.is_current) {
-      await redirectToLogin("当前设备已下线，请重新登录");
+      await redirectToLogin(t("system.profile.currentDeviceRevoked"));
       return;
     }
-    ElMessage.success("设备下线成功");
+    ElMessage.success(t("system.profile.deviceRevokedSuccess"));
     await loadSessions();
   } finally {
     revokingSessionId.value = null;
