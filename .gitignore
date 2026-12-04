@@ -6,6 +6,7 @@ __pycache__
 
 .vscode
 .idea
+.agents/
 .DS_Store
 *.log
 *.local
