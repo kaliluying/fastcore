@@ -47,20 +47,29 @@ async def set_permission_cache(
     user_id: int,
     permission_map: dict[str, int],
     menu_ids: Iterable[int],
-) -> None:
-    """写入用户权限缓存。"""
+) -> bool:
+    """写入用户权限缓存。失败时删掉旧键，避免这次请求继续相信过期权限。"""
+    key = f"{_PREFIX}{user_id}"
     try:
         payload = {
             "permission_map": permission_map,
             "menu_ids": sorted({int(mid) for mid in menu_ids}),
         }
-        await RedisCURD(redis).set(
-            key=f"{_PREFIX}{user_id}",
+        stored = await RedisCURD(redis).set(
+            key=key,
             value=json.dumps(payload, ensure_ascii=False),
             expire=_TTL_SECONDS,
         )
     except Exception as exc:
         logger.warning(f"写入权限缓存失败: {exc}")
+        stored = False
+    if stored:
+        return True
+    try:
+        await RedisCURD(redis).delete(key)
+    except Exception as exc:
+        logger.warning(f"清除失效权限缓存失败: {exc}")
+    return False
 
 
 async def clear_permission_cache(redis: Redis | None, user_id: int | None = None) -> None:

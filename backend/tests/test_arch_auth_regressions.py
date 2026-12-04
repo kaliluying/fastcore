@@ -261,7 +261,7 @@ async def test_crud_unexpected_database_error_keeps_details_out_of_public_messag
 
 
 @pytest.mark.parametrize("action", ["disable_parent", "enable_child"])
-async def test_menu_edit_applies_the_same_status_cascade_as_batch_action(arch_sessions, action):
+async def test_menu_edit_applies_the_same_status_cascade_as_batch_action(arch_sessions, arch_redis, action):
     initial_status = 0 if action == "disable_parent" else 1
     async with arch_sessions() as db:
         actor = UserModel(username="operator", name="Operator", password="fixture", is_superuser=True)
@@ -275,7 +275,7 @@ async def test_menu_edit_applies_the_same_status_cascade_as_batch_action(arch_se
         db.add(button)
         await db.commit()
 
-        service = MenuService(AuthSchema(db=db, user=actor))
+        service = MenuService(AuthSchema(db=db, user=actor, redis=arch_redis))
         target_id = root.id if action == "disable_parent" else button.id
         target_status = 1 if action == "disable_parent" else 0
         await service.update(target_id, MenuUpdateSchema(status=target_status))
@@ -285,7 +285,7 @@ async def test_menu_edit_applies_the_same_status_cascade_as_batch_action(arch_se
 
 @pytest.mark.parametrize("action", ["create", "move"])
 @pytest.mark.parametrize("status", [0, 1])
-async def test_menu_create_and_move_apply_existing_status_cascade(arch_sessions, action, status):
+async def test_menu_create_and_move_apply_existing_status_cascade(arch_sessions, arch_redis, action, status):
     async with arch_sessions() as db:
         actor = UserModel(username="menu-operator", name="Operator", password="fixture", is_superuser=True)
         root = MenuModel(name="Root", type=1, route_name="CascadeRoot", route_path="/cascade-root", redirect="/cascade-root/page", status=1)
@@ -295,7 +295,7 @@ async def test_menu_create_and_move_apply_existing_status_cascade(arch_sessions,
         page = MenuModel(name="Page", type=2, parent_id=root.id, route_name="CascadePage", route_path="page", component_path="module_system/user/index", permission="cascade:page:query", status=1)
         db.add(page)
         await db.flush()
-        service = MenuService(AuthSchema(db=db, user=actor))
+        service = MenuService(AuthSchema(db=db, user=actor, redis=arch_redis))
         if action == "create":
             button = await service.create(MenuCreateSchema(name="Button", order=1, type=3, parent_id=page.id, permission="cascade:button:write", status=status))
         else:

@@ -27,6 +27,8 @@ export default (env) => {
   config.cacheDir = ${JSON.stringify(path.join(root, "vite-cache"))};
   config.server.open = false;
   config.server.proxy["/api/v1"].rewrite = (path) => path.replace(/^\\/api\\/v1/, "");
+  // 导出时才动态导入 exceljs；首次发现依赖会触发整页重载，导致下载事件丢失。
+  config.optimizeDeps = { ...config.optimizeDeps, include: [...(config.optimizeDeps?.include ?? []), "exceljs"] };
   return config;
 };`);
   const log = fs.openSync(path.join(root, "vite.log"), "w");
@@ -55,6 +57,8 @@ export default (env) => {
     browser = await chromium.launch({ channel: "chrome", headless: true });
     page = await browser.newPage({ viewport: { width: 1440, height: 1000 } });
     page.setDefaultTimeout(30000);
+    // 新手引导会遮罩页面并拦截点击；验收从干净浏览器开始，先关闭引导。
+    await page.addInitScript(() => localStorage.setItem("showGuide", "false"));
     page.on("pageerror", (error) => errors.push(error.message));
     page.on("console", (message) => {
       if (message.type() === "warning" && message.text().includes("[intlify]"))
@@ -89,7 +93,7 @@ export default (env) => {
       await exporting.locator(".el-form-item").filter({ hasText: "数据源" }).locator(".el-select").click();
       await page.getByRole("option", { name: "全量数据 (所有分页的数据)", exact: true }).click();
       const downloading = page.waitForEvent("download");
-      await exporting.getByRole("button", { name: "确 定", exact: true }).click();
+      await exporting.getByRole("button", { name: /确\s*定/ }).click();
       const download = await downloading;
       await download.saveAs(path.join(root, `browser-${resource}-export.xlsx`));
       await exporting.waitFor({ state: "hidden" });

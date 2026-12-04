@@ -1,11 +1,13 @@
 import base64
 import hashlib
+import hmac
 import os
 
 _PBKDF2_ALGO = "sha256"
 _PBKDF2_ITERATIONS = 600_000
 _PBKDF2_SALT_LEN = 16
 _PBKDF2_PREFIX = "$pbkdf2-sha256$"
+_DUMMY_SALT = bytes(_PBKDF2_SALT_LEN)
 
 
 class PwdUtil:
@@ -23,18 +25,7 @@ class PwdUtil:
             salt = base64.b64decode(salt_b64)
             expected = base64.b64decode(hash_b64)
             dk = hashlib.pbkdf2_hmac(_PBKDF2_ALGO, plain_password.encode(), salt, int(iters_str))
-            return dk == expected
+            return hmac.compare_digest(dk, expected)
         except Exception:
+            hashlib.pbkdf2_hmac(_PBKDF2_ALGO, plain_password.encode(), _DUMMY_SALT, _PBKDF2_ITERATIONS)
             return False
-
-    @staticmethod
-    def check_password_strength(password: str) -> str | None:
-        if len(password) < 6:
-            return "密码长度至少6位"
-        if not any(c.isupper() for c in password):
-            return "密码需要包含大写字母"
-        if not any(c.islower() for c in password):
-            return "密码需要包含小写字母"
-        if not any(c.isdigit() for c in password):
-            return "密码需要包含数字"
-        return None

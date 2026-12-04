@@ -28,6 +28,7 @@ RESTART_RESULT = (
 
 async def verify_reliability() -> dict:
     import httpx
+    from accounts import ensure_admin
     from fastapi import BackgroundTasks, UploadFile
     from sqlalchemy import func, select, update
 
@@ -42,7 +43,6 @@ async def verify_reliability() -> dict:
     from app.plugin.module_ai.knowledge import document_lifecycle as knowledge
     from app.plugin.module_ai.knowledge.model import KnowledgeBaseModel, KnowledgeDocumentModel
     from app.plugin.module_ai.memory.model import AiMemoryModel
-    from app.utils.hash_bcrpy_util import PwdUtil
     from main import create_app
 
     release = asyncio.Event()
@@ -90,8 +90,8 @@ async def verify_reliability() -> dict:
     settings.RATE_LIMITER_TIMES = 100
     uploads.UPLOAD_RECOVERY_DELAY_SECONDS = 0
     async with async_db_session() as db:
-        user_id = await db.scalar(select(UserModel.id).where(UserModel.username == "admin"))
-        await db.execute(update(UserModel).where(UserModel.id == user_id).values(password=PwdUtil.hash_password("isolated-acceptance")))
+        admin = await ensure_admin(db, "isolated-acceptance")
+        user_id = admin.id
         await db.commit()
 
     async def job_count():

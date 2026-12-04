@@ -278,16 +278,15 @@ def serve(port: int, mode: str):
     async def lifespan(app):
         async with actual_lifespan(app):
             assert runtime._workers, "Production manifest must start the agent worker"
-            from sqlalchemy import update
 
-            from app.api.v1.module_system.user.model import UserModel
+            from accounts import ensure_admin
+
             from app.core.database import async_db_session
             from app.core.logger import logger
-            from app.utils.hash_bcrpy_util import PwdUtil
 
             if not (root / "admin-ready").exists():
-                async with async_db_session() as db, db.begin():
-                    await db.execute(update(UserModel).where(UserModel.username == "admin").values(password=PwdUtil.hash_password(PASSWORD)))
+                async with async_db_session() as db:
+                    await ensure_admin(db, PASSWORD)
                 (root / "admin-ready").touch()
             logger.warning(f"{MARKER}: connection pool wait exceeded; consult the isolated runbook")
             (root / f"worker-start-{os.getpid()}.json").write_text(json.dumps({
@@ -306,6 +305,8 @@ def serve(port: int, mode: str):
 def provision(root: Path, database_type: str, processes: Processes):
     from redis import Redis
 
+    if database_type not in {"mysql", "postgresql"}:
+        raise ValueError("验收数据库必须为 mysql 或 postgresql")
     ports = set()
     while len(ports) < 4:
         ports.add(free_port())

@@ -266,14 +266,29 @@ async def _initialize_test_app(app) -> None:
     app.state.redis = _mock_redis
 
     # 将 admin 密码重置为已知密码 "admin123"
-    from sqlalchemy import update
+    from sqlalchemy import select
 
     from app.api.v1.module_system.user.model import UserModel
     from app.core.database import async_db_session
     from app.utils.hash_bcrpy_util import PwdUtil
 
     async with async_db_session() as db:
-        await db.execute(update(UserModel).where(UserModel.username == "admin").values(password=PwdUtil.hash_password("admin123")))
+        admin = (await db.execute(select(UserModel).where(UserModel.username == "admin"))).scalar_one_or_none()
+        if admin is None:
+            admin = UserModel(
+                username="admin",
+                name="管理员",
+                password=PwdUtil.hash_password("admin123"),
+                is_superuser=True,
+                status=0,
+                must_change_password=False,
+            )
+            db.add(admin)
+        else:
+            admin.password = PwdUtil.hash_password("admin123")
+            admin.must_change_password = False
+            admin.status = 0
+            admin.is_superuser = True
         await db.commit()
 
 

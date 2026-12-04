@@ -1,5 +1,6 @@
 """通过真实 TCP HTTP 验证认证、知识库、SSE 与重启持久化。"""
 
+import asyncio
 import io
 import json
 import os
@@ -64,6 +65,22 @@ def serve(port: int) -> None:
     uvicorn.run(application, host="127.0.0.1", port=port, log_level="warning")
 
 
+def prepare_admin() -> None:
+    """Create or refresh the local admin account used by the HTTP checks."""
+    async def prepare() -> None:
+        from accounts import ensure_admin
+
+        from app.core.database import async_db_session, async_engine
+
+        try:
+            async with async_db_session() as db:
+                await ensure_admin(db, "isolated-acceptance")
+        finally:
+            await async_engine.dispose()
+
+    asyncio.run(prepare())
+
+
 def verify_http() -> dict:
     import httpx
     from openpyxl import load_workbook
@@ -72,6 +89,7 @@ def verify_http() -> dict:
     from app.config.setting import settings
 
     root = Path(os.environ["FASTCORE_INTEGRATION_ROOT"])
+    prepare_admin()
     with socket.socket() as listener:
         listener.bind(("127.0.0.1", 0))
         port = listener.getsockname()[1]

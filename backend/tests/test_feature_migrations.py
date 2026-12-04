@@ -93,7 +93,9 @@ class FeatureMigrationTests(unittest.TestCase):
         self.assertEqual(last_login.down_revision, agent.revision)
         approvals = load_revision("20261117_agent_approvals")
         self.assertEqual(approvals.down_revision, last_login.revision)
-        self.assertEqual(ScriptDirectory.from_config(config).get_heads(), [approvals.revision])
+        must_change = load_revision("20261203_must_change_password")
+        self.assertEqual(must_change.down_revision, approvals.revision)
+        self.assertEqual(ScriptDirectory.from_config(config).get_heads(), [must_change.revision])
 
     def test_approval_migration_matches_models_and_preserves_history(self):
         agent = load_revision("20261024_agent_runs")

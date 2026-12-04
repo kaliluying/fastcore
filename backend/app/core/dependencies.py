@@ -271,8 +271,30 @@ async def _load_user_with_cached_permissions(
 
     user = await _load_authenticated_user(user_id, db=db, load_menus=True)
     permission_map, menu_ids = _build_permission_data(user)
-    await set_permission_cache(redis, user.id, permission_map, menu_ids)
+    if not await set_permission_cache(redis, user.id, permission_map, menu_ids):
+        logger.warning("权限缓存写入失败，本次请求改用数据库权限")
     return user, permission_map, menu_ids
+
+
+
+_PASSWORD_CHANGE_ALLOW = {
+    ("PUT", "/system/user/password/change"),
+    ("POST", "/system/auth/logout"),
+    ("GET", "/system/user/current/info"),
+}
+
+
+def _enforce_password_change(request: Request, user) -> None:
+    """首次登录必须改密。只放行改密、退出和查看自己的资料。"""
+    if not getattr(user, "must_change_password", False):
+        return
+    path = request.url.path
+    marker = "/system/"
+    if marker in path:
+        path = path[path.index(marker):]
+    if (request.method.upper(), path) in _PASSWORD_CHANGE_ALLOW:
+        return
+    raise CustomException(msg="请先修改密码", code=10403, status_code=403)
 
 
 async def get_current_user(
@@ -344,6 +366,7 @@ async def get_current_user(
         session_id=session_id,
     )
     auth.user = user
+    _enforce_password_change(request, user)
     return auth
 
 

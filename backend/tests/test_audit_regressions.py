@@ -6,6 +6,7 @@ from unittest.mock import AsyncMock
 
 import httpx
 import pytest
+from fakeredis import FakeAsyncRedis
 from fastapi import APIRouter, BackgroundTasks, FastAPI
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
@@ -68,7 +69,7 @@ async def test_authentication_preserves_disabled_role_bindings(audit_sessions):
 async def test_soft_deleted_authorization_is_not_granted(audit_sessions, deleted):
     user_id, role_id, menu_id = await seed_user(audit_sessions)
     async with audit_sessions() as db:
-        auth = AuthSchema(db=db, user=SimpleNamespace(id=user_id, is_superuser=True), check_data_scope=False)
+        auth = AuthSchema(db=db, user=SimpleNamespace(id=user_id, is_superuser=True), check_data_scope=False, redis=FakeAsyncRedis(decode_responses=True))
         if deleted == "role":
             await RoleService(auth).delete([role_id])
         else:

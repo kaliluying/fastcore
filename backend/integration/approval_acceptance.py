@@ -6,6 +6,7 @@
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import shutil
@@ -273,6 +274,8 @@ def run(database_types: list[str]) -> None:
 
 
 if __name__ == "__main__":
-    arguments = sys.argv[1:] or ["both"]
-    run(["mysql", "postgresql"] if arguments[0] == "both" else arguments)
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("database", nargs="?", default="both", choices=("mysql", "postgresql", "both"))
+    arguments = parser.parse_args()
+    run(["mysql", "postgresql"] if arguments.database == "both" else [arguments.database])
     os._exit(0)

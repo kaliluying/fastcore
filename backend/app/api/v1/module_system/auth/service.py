@@ -49,6 +49,13 @@ CaptchaKey = NewType("CaptchaKey", str)
 CaptchaBase64 = NewType("CaptchaBase64", str)
 
 
+async def _insert_login_log(db: AsyncSession, data) -> None:
+    from app.api.v1.module_system.log.crud import LoginLogCRUD
+
+    await LoginLogCRUD(AuthSchema(db=db, check_data_scope=False)).create(data=data)
+    await db.commit()
+
+
 async def _write_login_log(
     db: AsyncSession,
     *,
@@ -60,30 +67,32 @@ async def _write_login_log(
     request_browser: str | None = None,
     msg: str | None = None,
 ) -> None:
-    """写入登录日志并立即提交。
+    """写入登录日志。
 
-    日志与登录请求共用会话：另开连接时，本请求已持有的事务会阻塞这次写入
-    （SQLite 只能有一个写者，实测等 5s 后抛 `database is locked`），日志会被丢弃。
-    写入后立即提交，失败登录的日志在后续回滚时也不会丢失。
+    MySQL 和 PostgreSQL 用独立会话提交，避免把登录请求里还没完成的改动一起提交。
+    SQLite 同时只能有一个写者，独立会话会和请求事务互相卡住，所以仍用请求会话。
     """
-    from app.api.v1.module_system.log.crud import LoginLogCRUD
     from app.api.v1.module_system.log.schema import LoginLogCreateSchema
+    from app.core.database import async_db_session
 
+    data = LoginLogCreateSchema(
+        username=username,
+        status=status,
+        login_ip=login_ip,
+        login_location=login_location,
+        request_os=request_os,
+        request_browser=request_browser,
+        msg=msg,
+    )
     try:
-        await LoginLogCRUD(AuthSchema(db=db, check_data_scope=False)).create(
-            data=LoginLogCreateSchema(
-                username=username,
-                status=status,
-                login_ip=login_ip,
-                login_location=login_location,
-                request_os=request_os,
-                request_browser=request_browser,
-                msg=msg,
-            )
-        )
-        await db.commit()
+        if settings.DATABASE_TYPE == "sqlite":
+            await _insert_login_log(db, data)
+            return
+        async with async_db_session() as log_db:
+            await _insert_login_log(log_db, data)
     except Exception as exc:
-        await db.rollback()
+        if settings.DATABASE_TYPE == "sqlite":
+            await db.rollback()
         logger.warning(f"登录日志写入失败: {exc}")
 
 
@@ -92,29 +101,42 @@ def _resolve_request_ip(request: Request) -> str:
     return get_client_ip(request)
 
 
+def _login_digest(value: str) -> str:
+    """对登录键材料取哈希，避免把用户名或 IP 明文放进 Redis 键。"""
+    return hashlib.sha256(value.encode("utf-8")).hexdigest()
+
+
 def _login_subject_digest(username: str, request_ip: str) -> str:
     """对登录主体和可信客户端地址取哈希，供 Redis 键名使用。"""
-    subject = f"{username.strip().lower()}\x00{request_ip.strip()}"
-    return hashlib.sha256(subject.encode("utf-8")).hexdigest()
+    subject = f"{username.strip().lower()}|{request_ip.strip()}"
+    return _login_digest(subject)
+
+
+def _login_account_digest(username: str) -> str:
+    """只按账号取哈希。换 IP 仍然计入同一把锁。"""
+    return _login_digest(username.strip().lower())
 
 
 def _login_failure_key(username: str, request_ip: str) -> str:
     """生成不暴露原始登录输入的 Redis 键名。"""
-    digest = _login_subject_digest(username, request_ip)
-    return f"auth:login:failure:{digest}"
+    return f"auth:login:failure:{_login_subject_digest(username, request_ip)}"
 
 
 def _login_lock_key(username: str, request_ip: str) -> str:
-    """返回 Redis 短期账号锁的键名。"""
-    digest = _login_subject_digest(username, request_ip)
-    return f"auth:login:lock:{digest}"
+    """返回账号加 IP 的短期锁键名。"""
+    return f"auth:login:lock:{_login_subject_digest(username, request_ip)}"
 
 
-async def _get_login_failure_count(redis: Redis, username: str, request_ip: str) -> int:
-    """读取指定账号与客户端组合的当前登录失败次数。"""
-    if await RedisCURD(redis).exists(_login_lock_key(username, request_ip)):
-        return settings.LOGIN_MAX_FAILURES
-    value = await RedisCURD(redis).get(_login_failure_key(username, request_ip))
+def _login_account_failure_key(username: str) -> str:
+    return f"auth:login:account-failure:{_login_account_digest(username)}"
+
+
+def _login_account_lock_key(username: str) -> str:
+    return f"auth:login:account-lock:{_login_account_digest(username)}"
+
+
+async def _read_counter(redis: Redis, key: str) -> int:
+    value = await RedisCURD(redis).get(key)
     if isinstance(value, bytes):
         value = value.decode("utf-8", errors="ignore")
     try:
@@ -123,37 +145,41 @@ async def _get_login_failure_count(redis: Redis, username: str, request_ip: str)
         return 0
 
 
-async def _record_login_failure(redis: Redis, username: str, request_ip: str) -> int:
-    """递增账号登录失败计数并设置过期时间。
+async def _get_login_failure_count(redis: Redis, username: str, request_ip: str) -> int:
+    """读取失败次数。账号锁或账号加 IP 的锁任一把存在，都视为已锁定。"""
+    crud = RedisCURD(redis)
+    if await crud.exists(_login_account_lock_key(username)) or await crud.exists(_login_lock_key(username, request_ip)):
+        return settings.LOGIN_MAX_FAILURES
+    return max(
+        await _read_counter(redis, _login_account_failure_key(username)),
+        await _read_counter(redis, _login_failure_key(username, request_ip)),
+    )
 
-    优先使用 Redis 原子操作 ``INCR``；兼容路径用于轻量测试替身及非标准 Redis 客户端。
-    """
-    key = _login_failure_key(username, request_ip)
+
+async def _bump_counter(redis: Redis, key: str, lock_key: str) -> int:
     try:
         count = int(await redis.incr(key))
         await redis.expire(key, settings.LOGIN_FAILURE_WINDOW_SECONDS)
-        if count >= settings.LOGIN_MAX_FAILURES:
-            await RedisCURD(redis).set(
-                _login_lock_key(username, request_ip),
-                "1",
-                expire=settings.LOGIN_LOCK_SECONDS,
-            )
-        return count
     except (AttributeError, TypeError, ValueError):
-        count = await _get_login_failure_count(redis, username, request_ip) + 1
+        count = await _read_counter(redis, key) + 1
         await RedisCURD(redis).set(key, str(count), expire=settings.LOGIN_FAILURE_WINDOW_SECONDS)
-        if count >= settings.LOGIN_MAX_FAILURES:
-            await RedisCURD(redis).set(
-                _login_lock_key(username, request_ip),
-                "1",
-                expire=settings.LOGIN_LOCK_SECONDS,
-            )
-        return count
+    if count >= settings.LOGIN_MAX_FAILURES:
+        await RedisCURD(redis).set(lock_key, "1", expire=settings.LOGIN_LOCK_SECONDS)
+    return count
+
+
+async def _record_login_failure(redis: Redis, username: str, request_ip: str) -> int:
+    """同时递增账号锁和账号加 IP 的锁。换 IP 不能把账号计数清零。"""
+    account_count = await _bump_counter(redis, _login_account_failure_key(username), _login_account_lock_key(username))
+    ip_count = await _bump_counter(redis, _login_failure_key(username, request_ip), _login_lock_key(username, request_ip))
+    return max(account_count, ip_count)
 
 
 async def _clear_login_failures(redis: Redis, username: str, request_ip: str) -> None:
-    """在登录成功后清除对应账号与客户端的失败计数。"""
+    """登录成功后清掉这个账号、以及这个账号加当前 IP 的失败计数。"""
     await RedisCURD(redis).delete(
+        _login_account_failure_key(username),
+        _login_account_lock_key(username),
         _login_failure_key(username, request_ip),
         _login_lock_key(username, request_ip),
     )
