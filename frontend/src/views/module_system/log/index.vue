@@ -252,6 +252,7 @@ import {
 import type { IObject } from "@/components/modal/types";
 import type { SearchFormItem } from "@/components/forms/fa-search-bar/index.vue";
 import type FaSearchBar from "@/components/forms/fa-search-bar/index.vue";
+import type { DescriptionsItem } from "@/components/others/fa-descriptions/index.vue";
 import FaStatusTag from "@/components/others/fa-status-tag/index.vue";
 import FaCopyButton from "@/components/others/fa-copy-button/index.vue";
 import { t } from "@/locales";
@@ -416,9 +417,7 @@ const opExportContentConfig = computed(() => ({
 
 const opFormData = ref<OperationLogTable>({} as OperationLogTable);
 
-const opDetailItems = computed<
-  import("@/components/others/fa-descriptions/index.vue").DescriptionsItem[]
->(() => [
+const opDetailItems = computed<DescriptionsItem[]>(() => [
   { label: t("system.crud.description"), prop: "description", span: 8 },
   { label: t("system.log.requestPath"), prop: "request_path" },
   { label: t("system.log.requestMethod"), prop: "request_method", slot: "request_method" },

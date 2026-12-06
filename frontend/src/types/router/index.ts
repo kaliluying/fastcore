@@ -20,7 +20,7 @@
  * @author FastCore Team
  */
 
-import { RouteRecordRaw } from "vue-router";
+import type { RouteRecordRaw } from "vue-router";
 import "vue-router";
 
 declare module "vue-router" {

@@ -6,7 +6,7 @@ import { router } from "@/router/instance";
 import { useWorktabStore } from "./worktab.store";
 import { useMenuStore } from "./menu.store";
 import { useAppStore } from "./app.store";
-import { AppRouteRecord } from "@/types/router";
+import type { AppRouteRecord } from "@/types/router";
 import { Auth } from "@/utils/auth";
 import { setPageTitle } from "@/utils/navigation";
 import { setAppLanguage } from "@/locales";
@@ -19,9 +19,10 @@ import { ElNotification } from "element-plus";
 import { store } from "../pinia";
 import type { UserInfo } from "@/api/module_system/user";
 import { USER_STORE_PERSISTED_FIELDS, USER_STORE_PERSIST_KEY } from "./userPersistence";
+import type * as RouterBeforeEach from "@/router/beforeEach";
 
 /** 延迟导入路由守卫辅助函数，避免状态模块与守卫之间的循环依赖。 */
-let _routerUtilsPromise: Promise<typeof import("@/router/beforeEach")> | null = null;
+let _routerUtilsPromise: Promise<typeof RouterBeforeEach> | null = null;
 const getRouterUtils = () => {
   if (!_routerUtilsPromise) _routerUtilsPromise = import("@/router/beforeEach");
   return _routerUtilsPromise;

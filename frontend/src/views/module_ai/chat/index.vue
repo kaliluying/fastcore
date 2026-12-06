@@ -199,7 +199,8 @@ import {
 } from "@vueuse/core";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { Auth } from "@/utils/auth";
-import AiChatAPI, { ChatSession } from "@/api/module_ai/chat";
+import type { ChatSession } from "@/api/module_ai/chat";
+import AiChatAPI from "@/api/module_ai/chat";
 import KnowledgeAPI, { type KnowledgeBase } from "@/api/module_ai/knowledge";
 import QualityAPI from "@/api/module_ai/quality";
 import UsagePanel from "@/views/module_ai/model-config/UsagePanel.vue";

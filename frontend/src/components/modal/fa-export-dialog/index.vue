@@ -83,6 +83,7 @@ import { type FormInstance, type FormRules, ElMessage } from "element-plus";
 import { nextTick, ref, reactive, computed } from "vue";
 import { saveXlsxDownload } from "@/utils/common";
 import { t } from "@/locales";
+import type { Column as ExcelColumn } from "exceljs";
 
 defineOptions({ name: "FaExportDialog", inheritAttrs: false });
 
@@ -223,7 +224,7 @@ async function handleExports() {
     const { default: ExcelJS } = await import("exceljs");
     const workbook = new ExcelJS.Workbook();
     const worksheet = workbook.addWorksheet(sheetname);
-    const columns: Partial<import("exceljs").Column>[] = [];
+    const columns: Partial<ExcelColumn>[] = [];
     cols.value.forEach((col) => {
       if (col.label && col.prop && exportsFormData.fields.includes(col.prop)) {
         columns.push({ header: col.label, key: col.prop });

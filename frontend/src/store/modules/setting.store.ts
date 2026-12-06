@@ -4,9 +4,10 @@
  */
 import { defineStore } from "pinia";
 import { ref, computed, watch } from "vue";
-import { MenuThemeType } from "@/types/store";
+import type { MenuThemeType } from "@/types/store";
 import AppConfig from "@/config";
-import { SystemThemeEnum, MenuThemeEnum, MenuTypeEnum, ContainerWidthEnum } from "@/enums/appEnum";
+import type { MenuThemeEnum, MenuTypeEnum, ContainerWidthEnum } from "@/enums/appEnum";
+import { SystemThemeEnum } from "@/enums/appEnum";
 import { SETTING_DEFAULT_CONFIG } from "@/config/setting";
 import {
   setElementThemeColor,

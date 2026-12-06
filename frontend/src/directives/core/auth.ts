@@ -17,7 +17,7 @@
  */
 
 import { useUserStore } from "@stores";
-import { App, Directive, DirectiveBinding } from "vue";
+import type { App, Directive, DirectiveBinding } from "vue";
 import { hasPermissionCode } from "@/utils/auth/permission";
 
 export type AuthDirective = Directive<HTMLElement, string>;

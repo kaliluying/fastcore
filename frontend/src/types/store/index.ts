@@ -23,8 +23,8 @@
  * @author FastCore Team
  */
 
-import { MenuThemeEnum, SystemThemeEnum } from "@/enums/appEnum";
-import { LocationQueryRaw } from "vue-router";
+import type { MenuThemeEnum, SystemThemeEnum } from "@/enums/appEnum";
+import type { LocationQueryRaw } from "vue-router";
 import type { UserInfo } from "@/api/module_system/user";
 
 /** 系统主题样式（light | dark） */
