@@ -32,4 +32,5 @@ jobs:
         run: |
           corepack pnpm install --frozen-lockfile
           corepack pnpm exec vite build
+          corepack pnpm run lint:eslint:check
           corepack pnpm check frontend

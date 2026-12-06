@@ -1,4 +1,5 @@
 <template>
+  <!-- eslint-disable-next-line vue/no-v-html -- renderedContent 已由 DOMPurify.sanitize 清洗 -->
   <div class="markdown-content" @click="handleContentClick" v-html="renderedContent"></div>
 </template>
 
