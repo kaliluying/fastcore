@@ -11,6 +11,8 @@ import type { AppRouteRecord } from "@/types/router";
 import { defineComponent, h, onMounted, ref } from "vue";
 import { useRoute } from "vue-router";
 
+import { IFRAME_ROUTES_KEY } from "@/constants";
+
 export const HOME_PAGE_PATH = "/home";
 
 /** 首页 meta（侧栏、静态子路由共用） */
@@ -55,15 +57,15 @@ export class IframeRouteManager {
 
   save(): void {
     if (this.iframeRoutes.length > 0) {
-      sessionStorage.setItem("iframeRoutes", JSON.stringify(this.iframeRoutes));
+      sessionStorage.setItem(IFRAME_ROUTES_KEY, JSON.stringify(this.iframeRoutes));
     } else {
-      sessionStorage.removeItem("iframeRoutes");
+      sessionStorage.removeItem(IFRAME_ROUTES_KEY);
     }
   }
 
   load(): void {
     try {
-      const data = sessionStorage.getItem("iframeRoutes");
+      const data = sessionStorage.getItem(IFRAME_ROUTES_KEY);
       if (data) {
         this.iframeRoutes = JSON.parse(data);
       }
