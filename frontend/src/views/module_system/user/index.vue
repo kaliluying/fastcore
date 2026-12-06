@@ -675,20 +675,22 @@ const {
 
 const displayColumns = computed(() =>
   isCompact.value
-    ? columns.value.map((column: ColumnOption<UserInfo>) => ({ ...column, fixed: undefined }))
-    : columns.value
+    ? (columns?.value?.map((column: ColumnOption<UserInfo>) => ({ ...column, fixed: undefined })) ??
+      [])
+    : (columns?.value ?? [])
 );
 
-const userCrudCols = computed(() =>
-  columns.value.map((c: ColumnOption<UserInfo>) => {
-    const t = (c as { type?: string }).type;
-    return {
-      prop: c.prop,
-      label: c.label,
-      type: t === "selection" ? ("selection" as const) : ("default" as const),
-      show: true,
-    };
-  })
+const userCrudCols = computed(
+  () =>
+    columns?.value?.map((c: ColumnOption<UserInfo>) => {
+      const t = (c as { type?: string }).type;
+      return {
+        prop: c.prop,
+        label: c.label,
+        type: t === "selection" ? ("selection" as const) : ("default" as const),
+        show: true,
+      };
+    }) ?? []
 );
 
 const exportQueryParams = computed(() => {

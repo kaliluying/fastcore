@@ -241,8 +241,8 @@ export function useTable<TApiFn extends AnyApiFn>(config: UseTableConfig<TApiFn>
 
   // 列配置
   const columnConfig = columnsFactory ? useTableColumns<TRecord>(columnsFactory) : null;
-  const columns = columnConfig?.columns;
-  const columnChecks = columnConfig?.columnChecks;
+  const columns = columnConfig?.columns ?? computed<ColumnOption<TRecord>[]>(() => []);
+  const columnChecks = columnConfig?.columnChecks ?? ref<ColumnOption<TRecord>[]>([]);
 
   // 是否有数据
   const hasData = computed(() => data.value.length > 0);
