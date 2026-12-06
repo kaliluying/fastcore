@@ -197,15 +197,13 @@ describe("table shared request isolation", () => {
   it("does not merge different APIs with identical parameters", async () => {
     const pending = Promise.withResolvers<unknown>();
     const firstApi = vi.fn().mockReturnValue(pending.promise);
-    const secondApi = vi
-      .fn()
-      .mockResolvedValue({
-        items: [{ id: 2 }],
-        total: 1,
-        page_no: 1,
-        page_size: 10,
-        has_next: false,
-      });
+    const secondApi = vi.fn().mockResolvedValue({
+      items: [{ id: 2 }],
+      total: 1,
+      page_no: 1,
+      page_size: 10,
+      has_next: false,
+    });
     const first = createTable(firstApi);
     const second = createTable(secondApi);
     const calls = [first.table.fetchData(), second.table.fetchData()];

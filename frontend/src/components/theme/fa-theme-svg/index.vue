@@ -2,6 +2,7 @@
 <!-- 图片地址 https://iconpark.oceanengine.com/illustrations/13 -->
 <template>
   <div class="theme-svg" :style="sizeStyle">
+    <!-- eslint-disable-next-line vue/no-v-html -- svgContent 已由 DOMPurify.sanitize 清洗 -->
     <div v-if="src" class="svg-container" v-html="svgContent"></div>
   </div>
 </template>

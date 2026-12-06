@@ -44,6 +44,7 @@
 | 查询操作符词表只有一份 | `app/core/base_crud.py` 的 `build_conditions` / `SEARCH_OPS` | `backend/tests/core/test_base_crud_filters.py` |
 | 状态、账号字段校验只有一份 | `app/core/validator.py` 的 `StatusInt` / `AccountStr` | `backend/tests/core/test_schema_validators.py` |
 | 前端依赖方向：`src/api` 不依赖 views/store/router/components/hooks，`src/store` 不依赖 views/components | `frontend/src/api`、`frontend/src/store` 的既有分层 | `frontend/tests/module-boundaries.test.cjs` |
+| 前端反模式：`any`、`as unknown as`、存储键字面量、未清洗 `v-html`、类型导入写成值导入 | `frontend/eslint.config.mjs` 的选择器与提示文案 | `pnpm lint:eslint:check`（CI `architecture.yml`，现存违规为警告并在 PR 分批清理） |
 | 知识库文档格式只有一处声明 | `app/plugin/module_ai/knowledge/extractors.py` 的 `DOCUMENT_SUFFIXES`；查询集合、错误提示和浏览器投影均以它为准 | `backend/tests/plugin/module_ai/knowledge/test_document_suffix_support.py` |
 | 日期格式只有一处定义 | `frontend/src/utils/common/index.ts` 的 `DATE_FORMAT` / `DATE_TIME_FORMAT` | `frontend/tests/date-format.test.cjs` |
 | 目录逃逸判断只有一份实现 | `app/utils/common_util.py` 的 `resolve_within_root` | `backend/tests/core/test_path_containment.py` |
