@@ -65,9 +65,9 @@ const selectConfig = computed<ISelectConfig>(() => ({
   ],
   async indexAction(params: UserPageQuery) {
     // 映射查询参数到后端接口
-    const query: any = { ...params };
+    const query: UserPageQuery & { status?: string | boolean } = { ...params };
     // 清理空字符串/空值，避免后端 422
-    Object.keys(query).forEach((k) => {
+    (Object.keys(query) as Array<keyof typeof query>).forEach((k) => {
       const v = query[k];
       if (v === "" || v === null || v === undefined) {
         delete query[k];
