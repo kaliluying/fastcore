@@ -11,7 +11,7 @@ export const UserAPI = {
     });
   },
 
-  uploadCurrentUserAvatar(body: any) {
+  uploadCurrentUserAvatar(body: FormData) {
     return request<ApiResponse<UploadFilePath>>({
       url: `/common/file/upload?upload_type=avatar`,
       method: "post",

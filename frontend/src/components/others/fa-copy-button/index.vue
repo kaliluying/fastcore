@@ -14,6 +14,7 @@
 </template>
 
 <script setup lang="ts">
+import type { CSSProperties } from "vue";
 import { DocumentCopy } from "@element-plus/icons-vue";
 import { ElMessage } from "element-plus";
 import { t } from "@/locales";
@@ -25,7 +26,7 @@ defineOptions({
 
 interface Props {
   text?: string;
-  style?: Record<string, any>;
+  style?: CSSProperties;
 }
 
 const props = withDefaults(defineProps<Props>(), {

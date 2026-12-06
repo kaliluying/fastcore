@@ -79,7 +79,7 @@ const props = withDefaults(defineProps<Props>(), {
   list: () => [],
 });
 
-const scrollbarRef = ref<any>();
+const scrollbarRef = ref<{ wrapRef?: HTMLElement }>();
 const showLeftArrow = ref(false);
 const showRightArrow = ref(false);
 
