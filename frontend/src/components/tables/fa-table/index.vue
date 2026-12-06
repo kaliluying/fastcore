@@ -12,7 +12,7 @@
             <ElTableV2
               ref="elTableV2Ref"
               :columns="v2Columns"
-              :data="(data as Record<string, any>[]) || []"
+              :data="(data as Record<string, unknown>[]) || []"
               :width="autoWidth"
               :height="autoHeight"
               :row-height="estimatedRowHeight"
@@ -198,7 +198,7 @@ interface PaginationOptions {
 }
 
 /** FaTable 组件的 Props 接口 */
-interface Props extends TableProps<Record<string, any>> {
+interface Props extends TableProps<Record<string, unknown>> {
   /** 加载状态 */
   loading?: boolean;
   error?: { message: string } | null;
@@ -545,7 +545,7 @@ const v2Columns = computed<any[]>(() => {
               ? "right"
               : undefined,
         cellRenderer: (cellData: any) => {
-          const row = cellData.rowData as Record<string, any>;
+          const row = cellData.rowData as Record<string, unknown>;
           const slotName = (col.slotName || col.prop) as string;
           if (col.useSlot && col.prop && slots[slotName]) {
             return slots[slotName]!({

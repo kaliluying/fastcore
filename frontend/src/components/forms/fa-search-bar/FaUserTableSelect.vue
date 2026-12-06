@@ -36,7 +36,7 @@ interface Emits {
 
 const emit = defineEmits<Emits>();
 
-const selectConfig = computed<ISelectConfig>(() => ({
+const selectConfig = computed<ISelectConfig<UserPageQuery>>(() => ({
   pk: "id",
   /** 与 FaSearchBar 栅格内 ElInput 一致，占满表单项内容区 */
   width: "100%",

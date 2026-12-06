@@ -50,9 +50,14 @@ export interface UseLoadingReturn {
   /** 判断指定 key 是否 loading */
   isLoading: (key: string) => boolean;
   /** 包装异步函数（key-less 模式） */
-  withLoading: <T extends (...args: any[]) => Promise<any>>(fn: T) => T;
+  withLoading: <A extends unknown[], R>(
+    fn: (...args: A) => Promise<R>
+  ) => (...args: A) => Promise<R>;
   /** 包装异步函数并绑定 key（多 key 模式） */
-  withKeyLoading: <T extends (...args: any[]) => Promise<any>>(key: string, fn: T) => T;
+  withKeyLoading: <A extends unknown[], R>(
+    key: string,
+    fn: (...args: A) => Promise<R>
+  ) => (...args: A) => Promise<R>;
   /** 手动 run（多 key 模式） */
   run: <T>(key: string, fn: () => Promise<T>) => Promise<T>;
   /** 重置所有 loading（通常不需要） */
@@ -90,30 +95,30 @@ export function useLoading(defaultKey?: string): UseLoadingReturn {
   /**
    * 包装异步函数（key-less 模式：自动用 defaultKey 或全状态）
    */
-  function withLoading<T extends (...args: any[]) => Promise<any>>(fn: T): T {
+  function withLoading<A extends unknown[], R>(fn: (...args: A) => Promise<R>) {
     const key = defaultKey ?? "__default__";
-    return (async (...args: Parameters<T>) => {
+    return async (...args: A): Promise<R> => {
       setLoading(key, true);
       try {
         return await fn(...args);
       } finally {
         setLoading(key, false);
       }
-    }) as T;
+    };
   }
 
   /**
    * 包装异步函数 + 显式 key
    */
-  function withKeyLoading<T extends (...args: any[]) => Promise<any>>(key: string, fn: T): T {
-    return (async (...args: Parameters<T>) => {
+  function withKeyLoading<A extends unknown[], R>(key: string, fn: (...args: A) => Promise<R>) {
+    return async (...args: A): Promise<R> => {
       setLoading(key, true);
       try {
         return await fn(...args);
       } finally {
         setLoading(key, false);
       }
-    }) as T;
+    };
   }
 
   /**

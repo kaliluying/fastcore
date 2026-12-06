@@ -59,7 +59,7 @@
               <!-- Select 选择器 -->
               <template v-else-if="item.type === 'select'">
                 <ElSelect v-model="queryParams[item.prop]" v-bind="item.attrs">
-                  <template v-for="option in item.options" :key="option.value">
+                  <template v-for="option in item.options" :key="String(option.value)">
                     <ElOption :label="option.label" :value="option.value" />
                   </template>
                 </ElSelect>
@@ -152,7 +152,7 @@ defineOptions({ name: "FaTableSelect" });
 
 // 显式声明插槽类型（支持动态列插槽）
 defineSlots<{
-  [slotName: string]: (props: Record<string, any>) => void;
+  [slotName: string]: (props: Record<string, unknown>) => void;
 }>();
 
 import { ref, reactive, computed } from "vue";
@@ -162,9 +162,9 @@ import { ElMessage } from "element-plus";
 import { t } from "@/locales";
 
 /** 对象类型 */
-export type IObject = Record<string, any>;
+export type IObject = object;
 /** 定义接收的属性 */
-export interface ISelectConfig<T = any> {
+export interface ISelectConfig<T = unknown> {
   /** 宽度 */
   width?: string;
   /** 占位符 */
@@ -174,7 +174,7 @@ export interface ISelectConfig<T = any> {
     width?: number | string;
   };
   /** 列表的网络请求函数(需返回promise) */
-  indexAction: (_queryParams: T) => Promise<any>;
+  indexAction: (_queryParams: T) => Promise<{ total: number; list: IObject[] }>;
   /** 主键名(跨页选择必填,默认为id) */
   pk?: string;
   /** 多选 */
@@ -188,11 +188,11 @@ export interface ISelectConfig<T = any> {
     /** 键名 */
     prop: string;
     /** 组件属性 */
-    attrs?: IObject;
+    attrs?: Record<string, unknown>;
     /** 初始值 */
-    initialValue?: any;
+    initialValue?: unknown;
     /** 可选项(适用于select组件) */
-    options?: { label: string; value: any }[];
+    options?: { label: string; value: string | number | boolean }[];
   }>;
   /** 列选项 */
   tableColumns: Array<{
@@ -200,7 +200,7 @@ export interface ISelectConfig<T = any> {
     label?: string;
     prop?: string;
     width?: string | number;
-    [key: string]: any;
+    [key: string]: unknown;
   }>;
 }
 interface Props {
@@ -214,7 +214,7 @@ const props = withDefaults(defineProps<Props>(), {
 
 // 自定义事件
 interface Emits {
-  confirmClick: [selection: any[]];
+  confirmClick: [selection: IObject[]];
   clearClick: [];
 }
 
@@ -242,6 +242,7 @@ const page_size = 10;
 const queryParams = reactive<{
   page_no: number;
   page_size: number;
+  // eslint-disable-next-line no-restricted-syntax -- 动态表单字段名由运行时 selectConfig.formItems 决定，值随控件变化（string/number/Date/数组），unknown 会让模板 v-model 无法绑定；字段显式声明后可删除本豁免
   [key: string]: any;
 }>({
   page_no: 1,
@@ -302,20 +303,21 @@ const confirmText = computed(() => {
     ? t("tableSelect.confirmWithCount", { count: selectedItems.value.length })
     : t("tableSelect.confirm");
 });
-function handleSelect(selection: any[]) {
+function handleSelect(selection: IObject[]) {
   if (isMultiple || selection.length === 0) {
     // 多选
     selectedItems.value = selection;
   } else {
     // 单选
     const selected = selection[selection.length - 1];
+    if (!selected) return;
     selectedItems.value = [selected];
     tableRef.value?.clearSelection();
     tableRef.value?.toggleRowSelection(selected, true);
     tableRef.value?.setCurrentRow(selected);
   }
 }
-function handleSelectAll(selection: any[]) {
+function handleSelectAll(selection: IObject[]) {
   if (isMultiple) {
     selectedItems.value = selection;
   }
