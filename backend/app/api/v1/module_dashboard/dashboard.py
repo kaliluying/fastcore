@@ -65,7 +65,7 @@ async def get_login_trend_controller(
         )
         .where(
             LoginLogModel.status == 1,
-            LoginLogModel.is_deleted == False,  # noqa: E712
+            LoginLogModel.is_deleted.is_(False),
             LoginLogModel.created_time >= start_at,
             LoginLogModel.created_time < end_at,
         )
@@ -83,7 +83,7 @@ async def get_login_trend_controller(
     user_query = (
         select(user_day, func.count(UserModel.id).label("new_users"))
         .where(
-            UserModel.is_deleted == False,  # noqa: E712
+            UserModel.is_deleted.is_(False),
             UserModel.created_time >= start_at,
             UserModel.created_time < end_at,
         )

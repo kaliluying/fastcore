@@ -101,7 +101,7 @@ class ChatSessionCRUD:
     ) -> tuple[list[ChatSession], int]:
         filters = [
             ChatSessionModel.user_id == self.user_id,
-            ChatSessionModel.is_deleted == False,  # noqa: E712
+            ChatSessionModel.is_deleted.is_(False),
         ]
         if title := (search or {}).get("title"):
             filters.append(ChatSessionModel.session_data["session_name"].as_string().like(f"%{title}%"))
@@ -130,7 +130,7 @@ class ChatSessionCRUD:
             conditions = (
                 ChatSessionModel.session_id == session_id,
                 ChatSessionModel.user_id == self.user_id,
-                ChatSessionModel.is_deleted == False,  # noqa: E712
+                ChatSessionModel.is_deleted.is_(False),
             )
             # 读取前先获取写锁，SQLite 也不例外；仅保存期间持有此锁。
             await self.db.execute(
@@ -185,7 +185,7 @@ class ChatSessionCRUD:
             select(ChatSessionModel).where(
                 ChatSessionModel.session_id.in_(session_ids),
                 ChatSessionModel.user_id == self.user_id,
-                ChatSessionModel.is_deleted == False,  # noqa: E712
+                ChatSessionModel.is_deleted.is_(False),
             )
         )
         for obj in result.scalars().all():
@@ -197,7 +197,7 @@ class ChatSessionCRUD:
             select(ChatSessionModel).where(
                 ChatSessionModel.session_id == session_id,
                 ChatSessionModel.user_id == self.user_id,
-                ChatSessionModel.is_deleted == False,  # noqa: E712
+                ChatSessionModel.is_deleted.is_(False),
             )
         )
         return result.scalars().first()

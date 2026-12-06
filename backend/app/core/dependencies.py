@@ -227,7 +227,7 @@ async def _load_user_from_db(
         .options(role_loader)
         .where(
             UserModel.id == user_id if user_id is not None else UserModel.username == username,
-            UserModel.is_deleted == False,  # noqa: E712
+            UserModel.is_deleted.is_(False),
         )
     )
     if populate_existing:

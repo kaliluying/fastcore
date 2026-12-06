@@ -528,7 +528,7 @@ class RagChatChain:
                 select(ChatSessionModel).where(
                     ChatSessionModel.session_id == session_id,
                     ChatSessionModel.user_id == self.user_id,
-                    ChatSessionModel.is_deleted == False,  # noqa: E712
+                    ChatSessionModel.is_deleted.is_(False),
                 )
             )
             obj = result.scalars().first()

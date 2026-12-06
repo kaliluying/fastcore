@@ -98,8 +98,8 @@ async def _source_exists(db: AsyncSession, job: Job) -> bool:
     return await db.scalar(select(ChatSessionModel.id).where(
         ChatSessionModel.session_id == job.session_id,
         ChatSessionModel.user_id == job.user_id,
-        ChatSessionModel.is_deleted == False,
-        select(UserModel.id).where(UserModel.id == int(job.user_id), UserModel.is_deleted == False).exists(),
+        ChatSessionModel.is_deleted.is_(False),
+        select(UserModel.id).where(UserModel.id == int(job.user_id), UserModel.is_deleted.is_(False)).exists(),
     )) is not None
 
 

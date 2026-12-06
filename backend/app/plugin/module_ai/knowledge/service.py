@@ -77,13 +77,13 @@ class KnowledgeService:
 
     async def get_stats(self) -> KnowledgeStatsSchema:
         """统计当前账号可见的知识库与文档状态分布，供首页概览使用。"""
-        base_sql = select(func.count(KnowledgeBaseModel.id)).where(KnowledgeBaseModel.is_deleted == False)  # noqa: E712
+        base_sql = select(func.count(KnowledgeBaseModel.id)).where(KnowledgeBaseModel.is_deleted.is_(False))
         base_sql = await Permission(model=KnowledgeBaseModel, auth=self.auth).filter_query(base_sql)
         knowledge_bases = (await self.auth.db.execute(base_sql)).scalar_one() or 0
 
         doc_sql = (
             select(KnowledgeDocumentModel.index_status, func.count(KnowledgeDocumentModel.id))
-            .where(KnowledgeDocumentModel.is_deleted == False)  # noqa: E712
+            .where(KnowledgeDocumentModel.is_deleted.is_(False))
             .group_by(KnowledgeDocumentModel.index_status)
         )
         doc_sql = await Permission(model=KnowledgeDocumentModel, auth=self.auth).filter_query(doc_sql)

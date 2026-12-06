@@ -18,7 +18,7 @@ class KnowledgeBaseCRUD(CRUDBase[KnowledgeBaseModel, KnowledgeBaseCreateSchema, 
         result = await self.db.execute(
             select(func.count(KnowledgeDocumentModel.id)).where(
                 KnowledgeDocumentModel.knowledge_base_id == knowledge_base_id,
-                KnowledgeDocumentModel.is_deleted == False,  # noqa: E712
+                KnowledgeDocumentModel.is_deleted.is_(False),
             )
         )
         return result.scalar_one() or 0
@@ -28,7 +28,7 @@ class KnowledgeBaseCRUD(CRUDBase[KnowledgeBaseModel, KnowledgeBaseCreateSchema, 
             select(KnowledgeDocumentModel.index_status, func.count(KnowledgeDocumentModel.id))
             .where(
                 KnowledgeDocumentModel.knowledge_base_id == knowledge_base_id,
-                KnowledgeDocumentModel.is_deleted == False,  # noqa: E712
+                KnowledgeDocumentModel.is_deleted.is_(False),
             )
             .group_by(KnowledgeDocumentModel.index_status)
         )
@@ -42,7 +42,7 @@ class KnowledgeBaseCRUD(CRUDBase[KnowledgeBaseModel, KnowledgeBaseCreateSchema, 
             select(KnowledgeDocumentModel.knowledge_base_id, func.count(KnowledgeDocumentModel.id))
             .where(
                 KnowledgeDocumentModel.knowledge_base_id.in_(knowledge_base_ids),
-                KnowledgeDocumentModel.is_deleted == False,  # noqa: E712
+                KnowledgeDocumentModel.is_deleted.is_(False),
             )
             .group_by(KnowledgeDocumentModel.knowledge_base_id)
         )
@@ -62,7 +62,7 @@ class KnowledgeBaseCRUD(CRUDBase[KnowledgeBaseModel, KnowledgeBaseCreateSchema, 
             )
             .where(
                 KnowledgeDocumentModel.knowledge_base_id.in_(knowledge_base_ids),
-                KnowledgeDocumentModel.is_deleted == False,  # noqa: E712
+                KnowledgeDocumentModel.is_deleted.is_(False),
             )
             .group_by(KnowledgeDocumentModel.knowledge_base_id, KnowledgeDocumentModel.index_status)
         )
@@ -133,7 +133,7 @@ class KnowledgeChunkCRUD(CRUDBase[KnowledgeChunkModel, dict, dict]):
         result = await self.db.execute(
             select(func.count(KnowledgeChunkModel.id)).where(
                 KnowledgeChunkModel.document_id == document_id,
-                KnowledgeChunkModel.is_deleted == False,  # noqa: E712
+                KnowledgeChunkModel.is_deleted.is_(False),
             )
         )
         return result.scalar_one() or 0
@@ -146,7 +146,7 @@ class KnowledgeChunkCRUD(CRUDBase[KnowledgeChunkModel, dict, dict]):
             select(KnowledgeChunkModel.document_id, func.count(KnowledgeChunkModel.id))
             .where(
                 KnowledgeChunkModel.document_id.in_(document_ids),
-                KnowledgeChunkModel.is_deleted == False,  # noqa: E712
+                KnowledgeChunkModel.is_deleted.is_(False),
             )
             .group_by(KnowledgeChunkModel.document_id)
         )

@@ -129,6 +129,7 @@ select = [
     "B",
     "C4",
     "UP",
+    "RUF100",
 ]
 ignore = [
     "E501",  # 长行：ruff format 不拆分超长字符串/注释，测试用例与日志文案里仍有必要保留
@@ -136,7 +137,6 @@ ignore = [
     "B904",  # Within an `except` clause
     "B010",  # Do not call with a constant attribute value.
     "B009",  # Do not use getattr() with a constant attribute value.
-    "E712",  # Avoid equality comparisons to `False`; use `not getattr(self.model, "is_deleted"):` for false checks
 ]
 
 [tool.ruff.lint.per-file-ignores]
