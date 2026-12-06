@@ -28,7 +28,7 @@ export async function refreshAppCaches(opts: RefreshCacheOptions = {}) {
 
   const userStore = useUserStore(store);
 
-  const tasks: Promise<any>[] = [];
+  const tasks: Promise<unknown>[] = [];
 
   if (refreshUser) {
     tasks.push(userStore.getUserInfo());

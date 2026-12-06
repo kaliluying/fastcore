@@ -21,6 +21,8 @@
  * @author FastCore Team
  */
 
+import type { VNode } from "vue";
+
 /** 搜索组件类型 */
 export type SearchComponentType =
   | "input"
@@ -57,7 +59,7 @@ export interface StatusColumnItem {
 export type StatusColumnConfig = Partial<Record<string, StatusColumnItem>>;
 
 /** 表格列配置接口 */
-export interface ColumnOption<T = any> {
+export interface ColumnOption<T = unknown> {
   /** 列类型 */
   type?: "selection" | "expand" | "index" | "globalIndex";
   /** 列属性名 */
@@ -73,9 +75,9 @@ export interface ColumnOption<T = any> {
   /** 是否可排序 */
   sortable?: boolean | "custom";
   /** 过滤器选项 */
-  filters?: any[];
+  filters?: Array<{ text: string; value: string }>;
   /** 过滤方法 */
-  filterMethod?: (value: any, row: any) => boolean;
+  filterMethod?: (value: unknown, row: unknown) => boolean;
   /** 过滤器位置 */
   filterPlacement?: string;
   /** 是否禁用 */
@@ -85,7 +87,7 @@ export interface ColumnOption<T = any> {
   /** 是否选中显示 */
   checked?: boolean;
   /** 自定义渲染函数 */
-  formatter?: (row: T) => any;
+  formatter?: (row: T) => string | VNode;
   /** 状态列快捷配置：value -> { type, text }，会自动生成 formatter */
   /** 与 formatter 互斥，同时配置时 formatter 优先 */
   status?: StatusColumnConfig;
@@ -99,7 +101,7 @@ export interface ColumnOption<T = any> {
   /** 表头插槽名称（默认为 `${prop}-header`） */
   headerSlotName?: string;
   /** 其他属性 */
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 /** 分页配置 */
@@ -133,7 +135,7 @@ export interface FormRule {
   /** 正则表达式 */
   pattern?: RegExp;
   /** 自定义验证函数 */
-  validator?: (rule: any, value: any, callback: any) => void;
+  validator?: (rule: unknown, value: unknown, callback: unknown) => void;
 }
 
 /** 对话框配置 */

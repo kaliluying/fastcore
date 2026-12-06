@@ -84,7 +84,7 @@
 import { Download, UploadFilled } from "@element-plus/icons-vue";
 import { ElMessage, type UploadUserFile } from "element-plus";
 import { computed, ref, reactive } from "vue";
-import type { IContentConfig, IObject } from "@/components/modal/types";
+import type { IContentConfig } from "@/components/modal/types";
 import { saveXlsxDownload } from "@/utils/common";
 import { t } from "@/locales";
 
@@ -172,7 +172,7 @@ interface Props {
   /**
    * 上传请求的额外参数
    */
-  uploadData?: IObject;
+  uploadData?: Record<string, string | Blob>;
 
   /**
    * 导入配置
@@ -211,9 +211,9 @@ const importModalVisible = defineModel<boolean>("modelValue", {
 
 interface Emits {
   /** 导入成功事件 */
-  "import-success": [data: any];
+  "import-success": [data: unknown];
   /** 导入失败事件 */
-  "import-fail": [error: any];
+  "import-fail": [error: unknown];
   /** 关闭事件 */
   close: [];
   /** 下载模板事件 */
@@ -254,8 +254,13 @@ async function handleDownloadTemplate() {
       window.open(importTemplate);
     } else if (typeof importTemplate === "function") {
       const response = await importTemplate();
-      const fileData = response.data;
-      const cd = response.headers?.["content-disposition"] as string | undefined;
+      if (typeof response !== "object" || response === null || !("data" in response)) {
+        throw new Error("导入模板响应格式不正确");
+      }
+      const payload = response as { data: Blob; headers?: Record<string, unknown> };
+      const fileData = payload.data;
+      const rawCd = payload.headers?.["content-disposition"];
+      const cd = typeof rawCd === "string" ? rawCd : undefined;
       let fileName = props.defaultTemplateFileName || "template.xlsx";
       if (cd) {
         try {
@@ -291,13 +296,15 @@ const handleUpload = async () => {
     formData.append(props.uploadFileName, file);
 
     Object.keys(props.uploadData).forEach((key) => {
-      formData.append(key, props.uploadData[key]);
+      const value = props.uploadData[key];
+      if (value !== undefined) formData.append(key, value);
     });
 
     emit("upload", formData, file);
-  } catch (error: any) {
+  } catch (error) {
     console.error("上传失败:", error);
-    ElMessage.error(t("importDialog.uploadFailedPrefix") + (error.message || error));
+    const message = error instanceof Error ? error.message : String(error);
+    ElMessage.error(t("importDialog.uploadFailedPrefix") + message);
     emit("import-fail", error);
   }
 };

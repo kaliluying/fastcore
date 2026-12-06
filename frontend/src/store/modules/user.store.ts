@@ -12,6 +12,7 @@ import { setPageTitle } from "@/utils/navigation";
 import { setAppLanguage } from "@/locales";
 import { StorageConfig } from "@/utils/storage";
 import AuthAPI from "@/api/module_system/auth";
+import type { LoginFormData } from "@/api/module_system/auth";
 import UserAPI from "@/api/module_system/user";
 import type { MenuTable } from "@/api/module_platform/menu";
 import { ResultEnum } from "@/enums/api/result.enum";
@@ -198,7 +199,7 @@ export const useUserStore = defineStore(
     /**
      * 登录。
      */
-    async function login(loginForm: any) {
+    async function login(loginForm: LoginFormData) {
       const response = await AuthAPI.login(loginForm);
       const data = response.data.data;
       if (response.data.code === ResultEnum.SUCCESS) {
@@ -208,7 +209,7 @@ export const useUserStore = defineStore(
           type: "success",
         });
       }
-      rememberMe.value = loginForm.remember;
+      rememberMe.value = loginForm.remember ?? false;
 
       const accessToken = data?.access_token || "";
       const refreshToken = data?.refresh_token || "";
