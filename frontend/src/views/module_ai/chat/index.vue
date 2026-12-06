@@ -424,6 +424,18 @@ const retryMessage = (messageId: string) => {
     );
 };
 
+/** 运行记录里的 citations 是后端 JSON，按 ChatCitation 形状收窄。 */
+const toCitations = (value: unknown): ChatCitation[] =>
+  Array.isArray(value)
+    ? value.filter(
+        (item): item is ChatCitation =>
+          typeof item === "object" &&
+          item !== null &&
+          typeof (item as Partial<ChatCitation>).id === "string" &&
+          typeof (item as Partial<ChatCitation>).title === "string"
+      )
+    : [];
+
 const addMessage = (type: "user" | "assistant", content: string, files?: UploadedFile[]) => {
   messages.value.push({
     id: generateId(),
@@ -563,18 +575,20 @@ const handleSelectSession = async (
       feedback?.data?.data?.items?.map((item) => [item.run_id, item]) ?? []
     );
 
-    runs.forEach((run: any) => {
-      const runMessages = run.messages || [];
-      runMessages.forEach((msg: any) => {
-        if (msg.role === "user" || msg.role === "assistant") {
+    runs.forEach((run) => {
+      const runMessages = run.messages ?? [];
+      runMessages.forEach((msg) => {
+        if ((msg.role === "user" || msg.role === "assistant") && typeof msg.content === "string") {
           addMessage(msg.role, msg.content);
           const restored = messages.value[messages.value.length - 1];
           if (restored) {
-            restored.citations = msg.citations || [];
-            restored.runId = run.run_id;
+            restored.citations = toCitations(msg.citations);
             restored.sessionId = sessionId;
-            restored.feedbackRating = feedbackByRun.get(run.run_id)?.rating;
-            restored.feedbackComment = feedbackByRun.get(run.run_id)?.comment;
+            if (run.run_id) {
+              restored.runId = run.run_id;
+              restored.feedbackRating = feedbackByRun.get(run.run_id)?.rating;
+              restored.feedbackComment = feedbackByRun.get(run.run_id)?.comment;
+            }
             if (msg.role === "assistant") evidenceMessageId.value = restored.id;
           }
         }
