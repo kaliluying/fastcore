@@ -28,3 +28,25 @@
 - 登录后的授权菜单来自用户信息，经过 `src/router/MenuProcessor.ts` 转换，再由 `src/router/core/RouteRegistry.ts` 注册。页面存在但无法访问时，沿用户菜单、转换、注册和守卫检查。
 - 后端测试的 `backend/tests/conftest.py` 使用临时 SQLite 和模拟 Redis；这只证明测试环境行为。跨数据库、接口、前端或浏览器的功能，按用户级端到端验收规则取得运行证据。
 - `frontend/package.json` 的 `lint` 脚本会修复或重写文件；运行前确认修改范围，验证后检查差异。
+
+## 规则与拦截方式
+
+下表只列能被命令确定性拦住或已由测试守住的规则；没有拦截手段的判断类要求仍写在上面各节，靠评审执行。
+
+| 规则 | 谁在拦 |
+| --- | --- |
+| 后端布尔列过滤用 `.is_(False)` / `.is_(True)`，禁止 `== False` 比较 | `ruff` 的 `E712`（`backend/pyproject.toml`） |
+| 未使用的 `noqa` 必须删除，不为已忽略的规则写豁免 | `ruff` 的 `RUF100` |
+| 前端禁止 `any`，未知来源用 `unknown` 并收窄 | ESLint `no-restricted-syntax`（`TSAnyKeyword`，error） |
+| 前端禁止 `as unknown as` 双重断言 | ESLint `local/no-unknown-assertion`（error） |
+| 存储键必须复用键名常量 | ESLint `local/no-literal-storage-key`（error） |
+| 类型导入必须写 `import type` | ESLint `@typescript-eslint/consistent-type-imports`（error） |
+| `v-html` 只渲染经 DOMPurify 清洗的内容 | ESLint `vue/no-v-html`（error） |
+| barrel 文件不得用同名本地导出遮蔽 `export *` | `frontend/src/utils/ui/index.spec.ts`（vitest） |
+| `src/api` 不得依赖 views/store/router/components/hooks；`src/store` 不得依赖 views/components | `frontend/tests/module-boundaries.test.cjs` |
+| 上传/静态/下载目录只有 `app/config/setting.py` 一处定义 | `backend/tests/core/test_config_paths.py` |
+| 状态/账号校验只有 `app/core/validator.py` 一处实现 | `backend/tests/core/test_schema_validators.py` |
+| 日期格式只有 `DATE_FORMAT` / `DATE_TIME_FORMAT` 一处定义 | `frontend/tests/date-format.test.cjs` |
+| 浏览器保存文件只有 `saveBlobDownload` / `saveXlsxDownload` 一处实现 | `frontend/tests/download-helper.test.cjs` |
+| 业务模块必须显式登记，AI 模块依赖方向固定 | `backend/tests/test_module_boundaries.py` |
+| 前端生产构建后再做类型检查与 lint（构建会生成自动导入声明） | CI `architecture.yml` 的步骤顺序，见 `frontend/package.json` 脚本 |

@@ -94,7 +94,7 @@ class QualityService:
     async def list_feedback(self, *, session_id: str | None, all_users: bool, page_no: int, page_size: int, status: str | None) -> dict[str, Any]:
         if all_users:
             self.require_admin()
-        statement = select(AnswerFeedbackModel).where(AnswerFeedbackModel.is_deleted == False)
+        statement = select(AnswerFeedbackModel).where(AnswerFeedbackModel.is_deleted.is_(False))
         if not all_users:
             statement = statement.where(AnswerFeedbackModel.user_id == self.user_id)
         if session_id:
@@ -119,7 +119,7 @@ class QualityService:
         self.require_admin()
         if data.status == "resolved" and not data.resolution:
             raise CustomException(msg="请填写处理说明", status_code=422)
-        row = (await self.db.execute(select(AnswerFeedbackModel).where(AnswerFeedbackModel.id == identifier, AnswerFeedbackModel.is_deleted == False))).scalar_one_or_none()
+        row = (await self.db.execute(select(AnswerFeedbackModel).where(AnswerFeedbackModel.id == identifier, AnswerFeedbackModel.is_deleted.is_(False)))).scalar_one_or_none()
         if row is None:
             raise CustomException(msg="反馈不存在", status_code=404)
         changed = await self.db.execute(
@@ -155,7 +155,7 @@ class QualityService:
         return self.evaluation_output(row)
 
     async def list_evaluations(self, page_no: int, page_size: int) -> dict[str, Any]:
-        statement = select(RetrievalEvaluationModel).where(RetrievalEvaluationModel.user_id == self.user_id, RetrievalEvaluationModel.is_deleted == False)
+        statement = select(RetrievalEvaluationModel).where(RetrievalEvaluationModel.user_id == self.user_id, RetrievalEvaluationModel.is_deleted.is_(False))
         total = (await self.db.execute(select(func.count()).select_from(statement.subquery()))).scalar_one()
         rows = (
             (await self.db.execute(statement.order_by(RetrievalEvaluationModel.created_time.desc(), RetrievalEvaluationModel.id.desc()).offset((page_no - 1) * page_size).limit(page_size)))

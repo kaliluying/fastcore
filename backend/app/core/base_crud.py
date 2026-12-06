@@ -54,7 +54,7 @@ def build_conditions(model: type[MappedBase], search: dict[str, Any]) -> list[Co
     conditions: list[ColumnElement] = []
 
     if hasattr(model, "is_deleted"):
-        conditions.append(getattr(model, "is_deleted") == False)  # noqa: E712
+        conditions.append(getattr(model, "is_deleted").is_(False))
 
     for key, value in search.items():
         if value is None or value == "":

@@ -93,10 +93,10 @@ class KnowledgeRetriever:
                         .where(
                             KnowledgeChunkModel.chroma_id.in_([result.chunk_id for result in results]),
                             KnowledgeChunkModel.knowledge_base_id.in_(knowledge_base_ids),
-                            KnowledgeChunkModel.is_deleted == False,
-                            KnowledgeDocumentModel.is_deleted == False,
-                            KnowledgeBaseModel.is_deleted == False,
-                            KnowledgeBaseModel.is_enabled == True,
+                            KnowledgeChunkModel.is_deleted.is_(False),
+                            KnowledgeDocumentModel.is_deleted.is_(False),
+                            KnowledgeBaseModel.is_deleted.is_(False),
+                            KnowledgeBaseModel.is_enabled.is_(True),
                         )
                     )
                 )

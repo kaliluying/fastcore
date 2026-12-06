@@ -66,7 +66,7 @@ class MemoryCRUD:
         try:
             stmt = select(AiMemoryModel).where(
                 AiMemoryModel.user_id == self.user_id,
-                AiMemoryModel.is_deleted == False,  # noqa: E712
+                AiMemoryModel.is_deleted.is_(False),
             )
             if search:
                 if "memory_type" in search and search["memory_type"]:
@@ -104,7 +104,7 @@ class MemoryCRUD:
         try:
             filters = [
                 AiMemoryModel.user_id == self.user_id,
-                AiMemoryModel.is_deleted == False,  # noqa: E712
+                AiMemoryModel.is_deleted.is_(False),
             ]
             search = search or {}
             if search.get("memory_type"):
@@ -174,7 +174,7 @@ class MemoryCRUD:
             select(AiMemoryModel).where(
                 AiMemoryModel.id.in_(memory_ids),
                 AiMemoryModel.user_id == self.user_id,
-                AiMemoryModel.is_deleted == False,  # noqa: E712
+                AiMemoryModel.is_deleted.is_(False),
             )
         )
         for obj in result.scalars().all():
@@ -186,8 +186,8 @@ class MemoryCRUD:
         """获取用于注入提示词的活跃记忆（由 rag.py 使用）。"""
         stmt = select(AiMemoryModel).where(
             AiMemoryModel.user_id == self.user_id,
-            AiMemoryModel.is_active == True,  # noqa: E712
-            AiMemoryModel.is_deleted == False,  # noqa: E712
+            AiMemoryModel.is_active.is_(True),
+            AiMemoryModel.is_deleted.is_(False),
         )
         if memory_type:
             stmt = stmt.where(AiMemoryModel.memory_type == memory_type)
@@ -203,7 +203,7 @@ class MemoryCRUD:
         stmt = select(AiMemoryModel).where(
             AiMemoryModel.user_id == self.user_id,
             AiMemoryModel.key == key,
-            AiMemoryModel.is_deleted == False,  # noqa: E712
+            AiMemoryModel.is_deleted.is_(False),
         )
         result = await self.db.execute(stmt)
         existing = result.scalars().first()
@@ -240,7 +240,7 @@ class MemoryCRUD:
             select(AiMemoryModel).where(
                 AiMemoryModel.id == memory_id,
                 AiMemoryModel.user_id == self.user_id,
-                AiMemoryModel.is_deleted == False,  # noqa: E712
+                AiMemoryModel.is_deleted.is_(False),
             )
         )
         return result.scalars().first()
