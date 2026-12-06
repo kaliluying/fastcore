@@ -38,6 +38,9 @@ interface TableStore {
   toggleRowSelection: (row: MenuTreeNode, selected?: boolean, ignoreSelectable?: boolean) => void;
 }
 
+/** 表格实例上未对外暴露的 store 字段。 */
+type TableInstanceWithStore = TableInstance & { store?: TableStore };
+
 /**
  * 菜单树表格业务逻辑
  * 负责：搜索过滤、级联勾选、父子联动、展开/收起、初始化选中、对外方法
@@ -56,7 +59,7 @@ export function useMenuTreeTable(rawProps: MenuTreeTableProps) {
 
   /** 读取表格实例内部的选中状态（Element Plus 未对外暴露该状态）。 */
   function getTableStore(): TableStore | undefined {
-    return (permTableRef.value as unknown as { store?: TableStore } | undefined)?.store;
+    return (permTableRef.value as TableInstanceWithStore | undefined)?.store;
   }
 
   // ---- 搜索过滤后的菜单树 ----

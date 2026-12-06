@@ -45,6 +45,29 @@ const noLiteralStorageKey = {
   },
 };
 
+/**
+ * 本地规则：禁止 as unknown as 双重断言。
+ * 单独成规则是为了能升为 error；ESLint 同一规则在同一个文件上只能有一个级别。
+ */
+const noUnknownAssertion = {
+  meta: {
+    type: "problem",
+    messages: {
+      unknownAssertion:
+        "禁止 as unknown as 双重断言：它绕过类型系统，通常是在掩盖真实契约不一致。请改用类型守卫、泛型约束，或修正上游类型声明。",
+    },
+  },
+  create(context) {
+    return {
+      TSAsExpression(node) {
+        if (node.typeAnnotation?.type === "TSUnknownKeyword") {
+          context.report({ node, messageId: "unknownAssertion" });
+        }
+      },
+    };
+  },
+};
+
 export default [
   // 忽略文件（flat config 中 ignores 需在最前面）
   {
@@ -110,11 +133,6 @@ export default [
           message:
             "禁止 any：它会关闭类型检查，把错误推迟到运行时。请改用具体类型；来源确实未知时用 unknown，并在使用处收窄。",
         },
-        {
-          selector: "TSAsExpression > TSUnknownKeyword",
-          message:
-            "禁止 as unknown as 双重断言：它绕过类型系统，通常是在掩盖真实契约不一致。请改用类型守卫、泛型约束，或修正上游类型声明。",
-        },
       ],
       // 类型导入写成值导入会被架构测试误判为模块边，也可能引入运行期循环依赖。
       "@typescript-eslint/consistent-type-imports": [
@@ -123,12 +141,22 @@ export default [
       ],
     },
   },
-  // 存储键字面量：单独成规则并升为 error，阻断散落键名。
+  // 存储键字面量 + as unknown as 双重断言：单独成规则并升为 error，阻断反模式写法。
   {
     files: ["src/**/*.{js,mjs,cjs,ts,tsx,vue}"],
     ignores: ["**/*.spec.ts", "**/*.d.ts", "src/**/__tests__/**"],
-    plugins: { local: { rules: { "no-literal-storage-key": noLiteralStorageKey } } },
-    rules: { "local/no-literal-storage-key": "error" },
+    plugins: {
+      local: {
+        rules: {
+          "no-literal-storage-key": noLiteralStorageKey,
+          "no-unknown-assertion": noUnknownAssertion,
+        },
+      },
+    },
+    rules: {
+      "local/no-literal-storage-key": "error",
+      "local/no-unknown-assertion": "error",
+    },
   },
   // v-html 会注入原始 HTML：只有经 DOMPurify 清洗或来自可信静态资源才能使用；
   // 确需使用时写 eslint-disable 并注明理由，不要直接渲染用户输入。

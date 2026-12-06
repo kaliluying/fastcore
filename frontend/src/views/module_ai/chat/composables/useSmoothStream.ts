@@ -40,7 +40,7 @@ export function useSmoothStream(
     return (
       typeof window === "undefined" ||
       typeof window.requestAnimationFrame !== "function" ||
-      Boolean((window as unknown as { __VITEST__?: boolean }).__VITEST__) ||
+      Boolean((window as Window & { __VITEST__?: boolean }).__VITEST__) ||
       process.env.NODE_ENV === "test"
     );
   };

@@ -262,17 +262,15 @@ async function loadHealthStatus(): Promise<void> {
 }
 
 const isKnowledgeStats = (value: unknown): value is KnowledgeStats => {
-  const stats = value as KnowledgeStats | null;
-  return (
-    !!stats &&
-    [
-      "knowledge_bases",
-      "documents",
-      "indexed_documents",
-      "processing_documents",
-      "failed_documents",
-    ].every((key) => Number.isFinite((stats as unknown as Record<string, unknown>)[key]))
-  );
+  if (!value || typeof value !== "object") return false;
+  const stats = value as Record<string, unknown>;
+  return [
+    "knowledge_bases",
+    "documents",
+    "indexed_documents",
+    "processing_documents",
+    "failed_documents",
+  ].every((key) => Number.isFinite(stats[key]));
 };
 
 /** 指标各自按权限降级：任一接口无权访问时只隐藏对应指标，不影响首页其余区域。 */

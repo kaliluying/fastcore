@@ -129,11 +129,7 @@
             </template>
             <!-- 角色 → 数组 join 渲染 -->
             <template #roles="{ row }">
-              {{
-                (row as unknown as UserInfo)?.roles
-                  ? (row as unknown as UserInfo).roles!.map((item) => item.name).join("、")
-                  : ""
-              }}
+              {{ (row as UserInfo | null)?.roles?.map((item) => item.name).join("、") ?? "" }}
             </template>
           </FaDescriptions>
         </template>
@@ -242,7 +238,7 @@ import { cleanEmptyArrayParams, stripPaginationParams } from "@/utils/query";
 import UserAPI, {
   type UserForm,
   type UserInfo,
-  type UserPageQuery,
+  type UserExportQuery,
   type UserImportResult,
 } from "@/api/module_system/user";
 import { renderTableOperationCell, type TableOperationAction, resolveStatusColumns } from "@utils";
@@ -728,7 +724,7 @@ const userExportContentConfig = computed(() => ({
         merged.status = s === "true";
       }
     }
-    const res = await UserAPI.exportUser(merged as unknown as UserPageQuery);
+    const res = await UserAPI.exportUser(merged as UserExportQuery);
     return res.data as Blob;
   },
 }));

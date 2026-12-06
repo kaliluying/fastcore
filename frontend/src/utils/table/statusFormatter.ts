@@ -87,7 +87,7 @@ export function makeStatusFormatter<T = Record<string, unknown>>(
   const { map, fallback } = options as { map: StatusMap; fallback?: StatusItem };
   const fb: StatusItem = fallback ?? { type: "info", text: "—" };
   return (row: T) => {
-    const item = map[row as unknown as string | number] ?? fb;
+    const item = map[String(row)] ?? fb;
     return h(StatusTag, {
       type: item.type,
       label: item.text,

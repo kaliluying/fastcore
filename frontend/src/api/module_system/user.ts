@@ -91,7 +91,7 @@ export const UserAPI = {
     });
   },
 
-  exportUser(query: UserPageQuery) {
+  exportUser(query: UserExportQuery) {
     return request<Blob>({
       url: `${API_PATH}/export`,
       method: "get",
@@ -137,6 +137,9 @@ export interface UserPageQuery extends PageQuery, UserByQueryParams {
   mobile?: string;
   email?: string;
 }
+
+/** 导出接口不分页，查询参数不含分页字段。 */
+export type UserExportQuery = Omit<UserPageQuery, "page_no" | "page_size">;
 
 export interface searchSelectDataType {
   name?: string;

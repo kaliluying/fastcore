@@ -156,6 +156,11 @@ export const isHttpError = (error: unknown): error is HttpError => {
   return error instanceof HttpError;
 };
 
+/** 判断响应体是否为流对象（responseType: "stream" 时由 axios 透传）。 */
+function isReadableStream(value: unknown): value is ReadableStream {
+  return typeof ReadableStream !== "undefined" && value instanceof ReadableStream;
+}
+
 /**
  * 判断 HTTP 请求失败时是否应显示全局错误消息。
  *
@@ -278,9 +283,9 @@ request.interceptors.response.use(
     if (error.config?.signal?.aborted) return Promise.reject(error);
     if (error.response?.config.responseType === "stream") {
       try {
-        error.response.data = await new Response(
-          error.response.data as unknown as ReadableStream
-        ).json();
+        const body = error.response.data;
+        if (!isReadableStream(body)) throw new Error("响应体不是流");
+        error.response.data = await new Response(body).json();
       } catch {
         return Promise.reject(new Error("服务器未返回有效的错误信息"));
       }

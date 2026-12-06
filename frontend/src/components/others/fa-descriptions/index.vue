@@ -150,12 +150,12 @@ const bindings = computed(() => {
 
 function getNestedValue(obj: Record<string, unknown> | null, path: string): unknown {
   if (!obj) return undefined;
-  return path.split(".").reduce((acc, key) => {
+  return path.split(".").reduce<unknown>((acc, key) => {
     if (acc && typeof acc === "object" && key in acc) {
       return (acc as Record<string, unknown>)[key];
     }
     return undefined;
-  }, obj as unknown);
+  }, obj);
 }
 
 function resolveTagType(value: unknown, tag: boolean | TagConfig): TagType {

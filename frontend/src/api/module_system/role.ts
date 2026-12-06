@@ -58,7 +58,7 @@ const RoleAPI = {
     });
   },
 
-  exportRole(query: TablePageQuery) {
+  exportRole(query: TableExportQuery) {
     return request<Blob>({
       url: `${API_PATH}/export`,
       method: "get",
@@ -73,6 +73,9 @@ export default RoleAPI;
 export interface TablePageQuery extends PageQuery, UserByQueryParams {
   name?: string;
 }
+
+/** 导出接口不分页，查询参数不含分页字段。 */
+export type TableExportQuery = Omit<TablePageQuery, "page_no" | "page_size">;
 
 export interface RoleTable extends BaseType {
   name: string;
