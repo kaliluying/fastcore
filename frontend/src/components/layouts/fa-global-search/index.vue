@@ -108,7 +108,7 @@
 </template>
 
 <script lang="ts" setup>
-import { AppRouteRecord } from "@/types/router";
+import type { AppRouteRecord } from "@/types/router";
 import { Search } from "@element-plus/icons-vue";
 import { mittBus, formatMenuTitle, handleMenuJump } from "@utils";
 import { useUserStore, useMenuStore } from "@stores";

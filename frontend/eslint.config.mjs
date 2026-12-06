@@ -136,7 +136,7 @@ export default [
       ],
       // 类型导入写成值导入会被架构测试误判为模块边，也可能引入运行期循环依赖。
       "@typescript-eslint/consistent-type-imports": [
-        "warn",
+        "error",
         { prefer: "type-imports", fixStyle: "separate-type-imports" },
       ],
     },

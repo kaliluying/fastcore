@@ -147,9 +147,10 @@ import { useHeaderBar } from "@/hooks/core/useHeaderBar";
 import { useTheme } from "@/hooks/core/useTheme";
 import { themeAnimation } from "@utils";
 import { languageOptions } from "@/locales";
-import { LanguageEnum, SystemThemeEnum } from "@/enums/appEnum";
+import type { LanguageEnum } from "@/enums/appEnum";
+import { SystemThemeEnum } from "@/enums/appEnum";
 import AppConfig from "@/config";
-import { LoginPanelAlign } from "@/components/views/fa-login/composables/useLoginPanelAlign";
+import type { LoginPanelAlign } from "@/components/views/fa-login/composables/useLoginPanelAlign";
 
 defineOptions({ name: "AuthTopBar" });
 

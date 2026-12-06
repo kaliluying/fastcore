@@ -5,7 +5,7 @@
  */
 import type { RouteRecordRaw } from "vue-router";
 import type { AppRouteRecord } from "@/types/router";
-import { ComponentLoader } from "./ComponentLoader";
+import type { ComponentLoader } from "./ComponentLoader";
 import { IframeRouteManager } from "../staticRoutes";
 
 interface ConvertedRoute extends Omit<RouteRecordRaw, "children"> {

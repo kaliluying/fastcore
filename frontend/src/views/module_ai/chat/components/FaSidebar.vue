@@ -131,7 +131,7 @@ import {
   ArrowDown,
 } from "@element-plus/icons-vue";
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
-import { ChatSession, SessionGroup } from "@/api/module_ai/chat";
+import type { ChatSession, SessionGroup } from "@/api/module_ai/chat";
 import AiChatAPI from "@/api/module_ai/chat";
 import { t } from "@/locales";
 

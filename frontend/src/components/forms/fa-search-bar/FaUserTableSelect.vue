@@ -17,7 +17,8 @@
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
 import type { ISelectConfig } from "@/components/others/fa-table-select/index.vue";
-import UserAPI, { UserPageQuery } from "@/api/module_system/user";
+import type { UserPageQuery } from "@/api/module_system/user";
+import UserAPI from "@/api/module_system/user";
 import { t } from "@/locales";
 
 defineOptions({ name: "FaUserTableSelect" });

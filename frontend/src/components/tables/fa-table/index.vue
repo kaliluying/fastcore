@@ -141,7 +141,7 @@ import {
 } from "vue";
 import type { TableInstance, TableProps, TableV2Instance } from "element-plus";
 import { storeToRefs } from "pinia";
-import { ColumnOption } from "@/types";
+import type { ColumnOption } from "@/types";
 import { useTableStore } from "@stores";
 import { useCommon } from "@/hooks/core/useCommon";
 import { useTableHeight } from "@/hooks/core/useTableHeight";

@@ -1,5 +1,5 @@
 import { request } from "@/utils/http";
-import { MenuTable, MenuForm } from "@/api/module_platform/menu";
+import type { MenuTable, MenuForm } from "@/api/module_platform/menu";
 
 const API_PATH = "/system/user";
 

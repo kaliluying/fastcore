@@ -189,6 +189,7 @@ import { useUserStore } from "@stores";
 import type { IObject } from "@/components/modal/types";
 import type { SearchFormItem } from "@/components/forms/fa-search-bar/index.vue";
 import type FaSearchBar from "@/components/forms/fa-search-bar/index.vue";
+import type { DescriptionsItem } from "@/components/others/fa-descriptions/index.vue";
 import type { FormItem } from "@/components/forms/fa-form/index.vue";
 import type FaForm from "@/components/forms/fa-form/index.vue";
 import { ElMessage } from "element-plus";
@@ -372,9 +373,7 @@ const { dialogVisible } = useCrudDialog();
 
 const detailFormData = ref<RoleTable>({} as RoleTable);
 
-const roleDetailItems = computed<
-  import("@/components/others/fa-descriptions/index.vue").DescriptionsItem[]
->(() => [
+const roleDetailItems = computed<DescriptionsItem[]>(() => [
   { label: t("system.role.roleName"), prop: "name" },
   { label: t("system.crud.order"), prop: "order" },
   { label: t("system.role.roleCode"), prop: "code" },

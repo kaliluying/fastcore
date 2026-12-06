@@ -61,8 +61,10 @@
 import { computed, ref, onMounted } from "vue";
 import FaMenuTreeTable from "@/components/others/fa-menu-tree-table/index.vue";
 import type { MenuTreeNode } from "@/components/others/fa-menu-tree-table/composables/useMenuTreeTable";
-import RoleAPI, { permissionDataType } from "@/api/module_system/role";
-import MenuAPI, { MenuTable } from "@/api/module_platform/menu";
+import type { permissionDataType } from "@/api/module_system/role";
+import RoleAPI from "@/api/module_system/role";
+import type { MenuTable } from "@/api/module_platform/menu";
+import MenuAPI from "@/api/module_platform/menu";
 import { DeviceEnum } from "@/enums/settings/device.enum";
 import { useAppStore, useUserStore } from "@stores";
 import { refreshMenuAndRoutes } from "@/router/beforeEach";

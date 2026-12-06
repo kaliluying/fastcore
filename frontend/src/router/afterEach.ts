@@ -3,7 +3,7 @@
  */
 import { nextTick } from "vue";
 import { useSettingsStore } from "@/store/modules/setting.store";
-import { Router } from "vue-router";
+import type { Router } from "vue-router";
 import { useCommon } from "@/hooks/core/useCommon";
 import { NProgress, loadingService } from "@/utils/ui";
 

@@ -16,7 +16,7 @@
 <script setup lang="ts">
 import { computed, onBeforeMount, onMounted } from "vue";
 import { useAppStore, useUserStore } from "./store";
-import { ComponentSize } from "./enums/settings/layout.enum";
+import type { ComponentSize } from "./enums/settings/layout.enum";
 import { LanguageEnum } from "./enums/appEnum";
 import { toggleTransition } from "./utils/ui";
 import { initializeTheme } from "./hooks/core/useTheme";

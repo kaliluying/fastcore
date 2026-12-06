@@ -2,6 +2,7 @@ import { nextTick, ref, watch, type Ref } from "vue";
 import { ElMessageBox } from "element-plus";
 import { t } from "@/locales";
 import type { CrudDialogState, DialogType } from "./useCrudDialog";
+import type FaForm from "@/components/forms/fa-form/index.vue";
 
 export function useFormCloseGuard(options: {
   visible: () => boolean;
@@ -76,9 +77,7 @@ export function useCrudForm<T extends object>(options: {
   /** 对话框状态（来自 useCrudDialog） */
   dialogVisible: CrudDialogState;
   /** FaForm 实例 ref */
-  dataFormRef: Ref<InstanceType<
-    (typeof import("./../../components/forms/fa-form/index.vue"))["default"]
-  > | null>;
+  dataFormRef: Ref<InstanceType<typeof FaForm> | null>;
   /** 表单渲染 key（用于 :key 重新渲染） */
   formRenderKey: Ref<number>;
   /** 详情 API（传入 id，返回 response） */
