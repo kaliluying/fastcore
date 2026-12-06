@@ -152,7 +152,12 @@ defineOptions({ name: "FaTableSelect" });
 
 // 显式声明插槽类型（支持动态列插槽）
 defineSlots<{
-  [slotName: string]: (props: Record<string, unknown>) => void;
+  [slotName: string]: (props: {
+    row?: Record<string, unknown>;
+    prop?: string;
+    value?: unknown;
+    [key: string]: unknown;
+  }) => void;
 }>();
 
 import { ref, reactive, computed } from "vue";
@@ -174,7 +179,9 @@ export interface ISelectConfig<T = unknown> {
     width?: number | string;
   };
   /** 列表的网络请求函数(需返回promise) */
-  indexAction: (_queryParams: T) => Promise<{ total: number; list: IObject[] }>;
+  indexAction: {
+    bivarianceHack(_queryParams: T): Promise<{ total: number; list: IObject[] }>;
+  }["bivarianceHack"];
   /** 主键名(跨页选择必填,默认为id) */
   pk?: string;
   /** 多选 */

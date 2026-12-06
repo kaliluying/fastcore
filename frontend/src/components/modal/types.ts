@@ -222,9 +222,9 @@ export interface IContentConfig<T = unknown> {
   /** 后端导出的网络请求函数(需返回promise) */
   exportAction?: (queryParams: T) => Promise<unknown>;
   /** 前端全量导出的网络请求函数(需返回promise) */
-  exportsAction?: (queryParams: T) => Promise<IObject[]>;
+  exportsAction?: (queryParams: T) => Promise<object[]>;
   /** 服务端导出 Excel 二进制（与 exportsAction 二选一用于「全量远程」导出） */
-  exportsBlobAction?: (queryParams: T) => Promise<Blob>;
+  exportsBlobAction?: { bivarianceHack(queryParams: T): Promise<Blob> }["bivarianceHack"];
   /** 导入模板 */
   importTemplate?: string | (() => Promise<unknown>);
   /** 后端导入的网络请求函数(需返回promise) */

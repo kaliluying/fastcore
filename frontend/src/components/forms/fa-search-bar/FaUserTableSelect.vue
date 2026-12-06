@@ -7,8 +7,10 @@
     @clear-click="handleClearSelection"
   >
     <template #status="scope">
-      <ElTag :type="scope.row[scope.prop] === '0' ? 'success' : 'danger'">
-        {{ scope.row[scope.prop] === "0" ? t("userSelect.enabled") : t("userSelect.disabled") }}
+      <ElTag :type="scope.row?.[scope.prop ?? ''] === '0' ? 'success' : 'danger'">
+        {{
+          scope.row?.[scope.prop ?? ""] === "0" ? t("userSelect.enabled") : t("userSelect.disabled")
+        }}
       </ElTag>
     </template>
   </FaTableSelect>
@@ -113,11 +115,12 @@ interface IUser {
   created_time?: string;
 }
 const selectedUser = ref<IUser>();
-function handleConfirm(data: IUser[]) {
-  selectedUser.value = data[0];
+function handleConfirm(data: object[]) {
+  const users = data.filter((item): item is IUser => typeof (item as IUser).id === "number");
+  selectedUser.value = users[0];
   const id = selectedUser.value?.id;
   emit("update:modelValue", id);
-  emit("confirmClick", data);
+  emit("confirmClick", users);
 }
 function handleClearSelection() {
   selectedUser.value = undefined;

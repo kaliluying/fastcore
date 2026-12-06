@@ -86,8 +86,8 @@ export interface ColumnOption<T = unknown> {
   visible?: boolean;
   /** 是否选中显示 */
   checked?: boolean;
-  /** 自定义渲染函数 */
-  formatter?: (row: T) => string | VNode;
+  /** 自定义渲染函数（方法签名保持双变，Vue 组件列配置才能按行类型收窄） */
+  formatter?: { bivarianceHack(row: T): string | VNode }["bivarianceHack"];
   /** 状态列快捷配置：value -> { type, text }，会自动生成 formatter */
   /** 与 formatter 互斥，同时配置时 formatter 优先 */
   status?: StatusColumnConfig;
