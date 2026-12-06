@@ -104,7 +104,6 @@ export interface MenuItemType {
   showLine?: boolean;
   /** 子菜单 */
   children?: MenuItemType[];
-  [key: string]: any;
 }
 
 interface Props {

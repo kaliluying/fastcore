@@ -21,7 +21,7 @@ import VueJsonPretty from "vue-json-pretty";
 import "vue-json-pretty/lib/styles.css";
 
 interface Props {
-  value?: string | Record<string, any> | any[] | number | boolean;
+  value?: string | Record<string, unknown> | unknown[] | number | boolean;
   height?: string;
 }
 
@@ -31,7 +31,7 @@ const props = withDefaults(defineProps<Props>(), {
 });
 
 const parsed = computed(() => {
-  const v: any = props.value;
+  const v = props.value;
   if (typeof v === "string") {
     try {
       return JSON.parse(v);
@@ -44,7 +44,7 @@ const parsed = computed(() => {
 
 const isJson = computed(() => typeof parsed.value === "object" && parsed.value !== null);
 const displayText = computed(() => {
-  const v: any = props.value;
+  const v = props.value;
   return typeof v === "string" ? v : JSON.stringify(v, null, 2);
 });
 </script>

@@ -606,20 +606,24 @@ const {
 
 const displayColumns = computed(() =>
   isCompact.value
-    ? columns.value.map((column: ColumnOption<RoleTable>) => ({ ...column, fixed: undefined }))
-    : columns.value
+    ? (columns?.value?.map((column: ColumnOption<RoleTable>) => ({
+        ...column,
+        fixed: undefined,
+      })) ?? [])
+    : (columns?.value ?? [])
 );
 
-const roleCrudCols = computed(() =>
-  columns.value.map((c: ColumnOption<RoleTable>) => {
-    const t = (c as { type?: string }).type;
-    return {
-      prop: c.prop,
-      label: c.label,
-      type: t === "selection" ? ("selection" as const) : ("default" as const),
-      show: true,
-    };
-  })
+const roleCrudCols = computed(
+  () =>
+    columns?.value?.map((c: ColumnOption<RoleTable>) => {
+      const t = (c as { type?: string }).type;
+      return {
+        prop: c.prop,
+        label: c.label,
+        type: t === "selection" ? ("selection" as const) : ("default" as const),
+        show: true,
+      };
+    }) ?? []
 );
 
 const exportQueryParams = computed(() => {

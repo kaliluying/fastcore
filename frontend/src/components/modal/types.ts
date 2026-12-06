@@ -18,7 +18,7 @@ export type CrudFormModalInstance = InstanceType<typeof CrudFormModal>;
 /**
  * 通用对象类型
  */
-export type IObject = Record<string, any>;
+export type IObject = Record<string, unknown>;
 
 /**
  * 组件类型定义
@@ -104,7 +104,7 @@ export interface ISearchConfig {
   /** 启用等宽网格布局；为 "right" 时操作按钮靠行末 */
   grid?: boolean | "left" | "right";
   /** 自定义组件映射 */
-  customComponents?: Record<string, any>;
+  customComponents?: Record<string, unknown>;
   /** 是否显示搜索按钮(默认：true) */
   showSearchButton?: boolean;
   /** 是否显示重置按钮(默认：true) */
@@ -158,14 +158,14 @@ export interface ISearchConfig {
     /** 按钮权限 */
     perm?: string | string[];
     /** 点击事件处理函数 */
-    handler?: (params: IObject, instance: any) => void;
+    handler?: (params: IObject, instance: unknown) => void;
   }>;
 }
 
 /**
  * 内容配置接口
  */
-export interface IContentConfig<T = any> {
+export interface IContentConfig<T = unknown> {
   /** 权限前缀(如sys:user，用于组成权限标识)，不提供则不进行权限校验 */
   permPrefix?: string;
   /** table组件属性（用 IObject 避免与 el-table TableProps.context 等内部类型不兼容） */
@@ -186,7 +186,7 @@ export interface IContentConfig<T = any> {
         >
       >;
   /** 列表的网络请求函数(需返回promise) */
-  indexAction: (queryParams: T) => Promise<any>;
+  indexAction: (queryParams: T) => Promise<unknown>;
   /**
    * 是否在挂载时立即请求列表（默认 true）。
    * 若需在父组件合并 CrudSearch 与额外条件后再请求，可设为 false，并在 onMounted 中自行调用 fetchPageData。
@@ -198,19 +198,19 @@ export interface IContentConfig<T = any> {
     page_size: string;
   };
   /** 数据格式解析的回调函数 */
-  parseData?: (res: any) => {
+  parseData?: (res: unknown) => {
     total: number;
     list: IObject[];
-    [key: string]: any;
+    [key: string]: unknown;
   };
   /** 修改属性的网络请求函数(需返回promise) */
   modifyAction?: (data: {
-    [key: string]: any;
+    [key: string]: unknown;
     field: string;
     value: boolean | string | number;
-  }) => Promise<any>;
+  }) => Promise<unknown>;
   /** 删除的网络请求函数(需返回promise) */
-  deleteAction?: (ids: string) => Promise<any>;
+  deleteAction?: (ids: string) => Promise<unknown>;
   /** 删除确认弹窗（不传则标题「警告」、内容「确认删除?」） */
   deleteConfirm?: {
     title?: string;
@@ -220,17 +220,17 @@ export interface IContentConfig<T = any> {
     type?: "warning" | "info" | "success" | "error";
   };
   /** 后端导出的网络请求函数(需返回promise) */
-  exportAction?: (queryParams: T) => Promise<any>;
+  exportAction?: (queryParams: T) => Promise<unknown>;
   /** 前端全量导出的网络请求函数(需返回promise) */
-  exportsAction?: (queryParams: T) => Promise<IObject[]>;
+  exportsAction?: (queryParams: T) => Promise<object[]>;
   /** 服务端导出 Excel 二进制（与 exportsAction 二选一用于「全量远程」导出） */
-  exportsBlobAction?: (queryParams: T) => Promise<Blob>;
+  exportsBlobAction?: { bivarianceHack(queryParams: T): Promise<Blob> }["bivarianceHack"];
   /** 导入模板 */
-  importTemplate?: string | (() => Promise<any>);
+  importTemplate?: string | (() => Promise<unknown>);
   /** 后端导入的网络请求函数(需返回promise) */
-  importAction?: (file: File) => Promise<any>;
+  importAction?: (file: File) => Promise<unknown>;
   /** 前端导入的网络请求函数(需返回promise) */
-  importsAction?: (data: IObject[]) => Promise<any>;
+  importsAction?: (data: IObject[]) => Promise<unknown>;
   /** 主键名(默认为id) */
   pk?: string;
   /** 表格工具栏(默认:add,delete,export,也可自定义) */
@@ -324,7 +324,7 @@ export interface IContentConfig<T = any> {
     fixed?: boolean | "left" | "right";
     /** 权限 */
     perm?: string;
-    [key: string]: any;
+    [key: string]: unknown;
   }>;
 }
 
@@ -341,7 +341,7 @@ export type FaTableHeaderLeftConfigButton = {
 /**
  * 模态框配置接口
  */
-export interface IModalConfig<T = any> {
+export interface IModalConfig<T = unknown> {
   /** 权限前缀(如sys:user，用于组成权限标识)，不提供则不进行权限校验 */
   permPrefix?: string;
   /** 标签冒号(默认：false) */
@@ -365,7 +365,7 @@ export interface IModalConfig<T = any> {
   /** 提交之前处理 */
   beforeSubmit?: (data: T) => void;
   /** 提交的网络请求函数(需返回promise) */
-  formAction?: (data: T) => Promise<any>;
+  formAction?: (data: T) => Promise<unknown>;
 }
 
 /**
@@ -388,11 +388,11 @@ export type IFormItems<T = IComponentType> = Array<{
   /** 属性 */
   attrs?: IObject;
   /** 选项 */
-  options?: Array<{ label: string; value: any; [key: string]: any }> | Ref<any[]>;
+  options?: Array<{ label: string; value: unknown; [key: string]: unknown }> | Ref<unknown[]>;
   /** 规则 */
   rules?: FormItemRule[];
   /** 初始值 */
-  initialValue?: any;
+  initialValue?: unknown;
   /** 插槽名称 */
   slotName?: string;
   /** 是否隐藏 */
@@ -400,7 +400,7 @@ export type IFormItems<T = IComponentType> = Array<{
   /** 列属性 */
   col?: Partial<ColProps>;
   /** 事件 */
-  events?: Record<string, (...args: any) => void>;
+  events?: Record<string, (...args: unknown[]) => void>;
   /** 初始化函数 */
   initFn?: (item: IObject) => void;
 }>;

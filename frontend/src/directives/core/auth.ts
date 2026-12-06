@@ -27,7 +27,7 @@ function hasPermission(auth: string): boolean {
 
   const userStore = useUserStore();
   return hasPermissionCode(auth, {
-    is_superuser: (userStore.basicInfo as Record<string, any>)?.is_superuser,
+    is_superuser: userStore.basicInfo?.is_superuser,
     permissions: userStore.prems,
   });
 }

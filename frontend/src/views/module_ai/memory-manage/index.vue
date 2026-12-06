@@ -159,6 +159,9 @@
 </template>
 
 <script setup lang="ts">
+/** 提取异步错误信息；ElMessageBox 取消会以字符串 "cancel" 拒绝，由调用方过滤。 */
+const resolveErrorMessage = (error: unknown, fallback: string): string =>
+  error instanceof Error && error.message ? error.message : fallback;
 import { ref, reactive, computed, watch } from "vue";
 import { useMediaQuery } from "@vueuse/core";
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
@@ -353,8 +356,9 @@ async function handleBatchDelete() {
     ElMessage.success(t("ai.memoryManage.batchDeleteSuccess"));
     selectedIds.value = [];
     loadData();
-  } catch (e: any) {
-    if (e !== "cancel") ElMessage.error(e?.message || t("ai.memoryManage.deleteFailed"));
+  } catch (error) {
+    if (error !== "cancel")
+      ElMessage.error(resolveErrorMessage(error, t("ai.memoryManage.deleteFailed")));
   } finally {
     batchDeleting.value = false;
   }
@@ -370,8 +374,9 @@ async function handleDeleteOne(row: AiMemoryItem) {
     await AiMemoryAPI.delete([row.id]);
     ElMessage.success(t("ai.common.deleteSuccess"));
     loadData();
-  } catch (e: any) {
-    if (e !== "cancel") ElMessage.error(e?.message || t("ai.memoryManage.deleteFailed"));
+  } catch (error) {
+    if (error !== "cancel")
+      ElMessage.error(resolveErrorMessage(error, t("ai.memoryManage.deleteFailed")));
   }
 }
 
@@ -463,8 +468,8 @@ async function handleDialogConfirm() {
     }
     dialogVisible.visible = false;
     loadData();
-  } catch (e: any) {
-    ElMessage.error(e?.message || t("ai.memoryManage.operationFailed"));
+  } catch (error) {
+    ElMessage.error(resolveErrorMessage(error, t("ai.memoryManage.operationFailed")));
   } finally {
     submitLoading.value = false;
   }
@@ -477,8 +482,8 @@ async function handleToggleActive(row: AiMemoryItem, val: boolean) {
       val ? t("ai.memoryManage.enabledSuccess") : t("ai.memoryManage.disabledSuccess")
     );
     row.is_active = val;
-  } catch (e: any) {
-    ElMessage.error(e?.message || t("ai.memoryManage.toggleFailed"));
+  } catch (error) {
+    ElMessage.error(resolveErrorMessage(error, t("ai.memoryManage.toggleFailed")));
   }
 }
 

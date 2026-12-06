@@ -109,7 +109,7 @@ export interface LineDataItem {
     /** 渐变结束透明度 */
     endOpacity?: number;
     /** 自定义 ECharts areaStyle 配置 */
-    custom?: any;
+    custom?: unknown;
   };
   /** 是否平滑曲线 */
   smooth?: boolean;

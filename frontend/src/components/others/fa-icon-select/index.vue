@@ -92,6 +92,7 @@
 <script setup lang="ts">
 defineOptions({ name: "FaIconSelect" });
 import * as ElementPlusIconsVue from "@element-plus/icons-vue";
+import type { TabsPaneContext } from "element-plus";
 import { t } from "@/locales";
 import {
   listLocalIconBasenames,
@@ -138,8 +139,8 @@ function loadIcons() {
   filteredSvgIcons.value = svgIcons.value;
 }
 
-function handleTabClick(tabPane: any) {
-  activeTab.value = tabPane.props.name;
+function handleTabClick(tabPane: TabsPaneContext) {
+  activeTab.value = String(tabPane.props.name ?? "");
   filterIcons();
 }
 

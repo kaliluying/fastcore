@@ -31,7 +31,9 @@
             <template v-if="item.key === 'created_id' && !$slots.created_id">
               <div class="w-full min-w-0">
                 <FaUserTableSelect
-                  :model-value="modelValue?.created_id == null ? undefined : modelValue.created_id"
+                  :model-value="
+                    typeof modelValue?.created_id === 'number' ? modelValue.created_id : undefined
+                  "
                   @update:model-value="(v: number | undefined) => patchAuditField('created_id', v)"
                   @confirm-click="emitImmediateSearch"
                   @clear-click="emitImmediateSearch"
@@ -42,7 +44,9 @@
             <template v-else-if="item.key === 'updated_id' && !$slots.updated_id">
               <div class="w-full min-w-0">
                 <FaUserTableSelect
-                  :model-value="modelValue?.updated_id == null ? undefined : modelValue.updated_id"
+                  :model-value="
+                    typeof modelValue?.updated_id === 'number' ? modelValue.updated_id : undefined
+                  "
                   @update:model-value="(v: number | undefined) => patchAuditField('updated_id', v)"
                   @confirm-click="emitImmediateSearch"
                   @clear-click="emitImmediateSearch"
@@ -58,30 +62,22 @@
                   v-bind="getProps(item)"
                 >
                   <!-- 下拉选择 -->
-                  <template v-if="item.type === 'select' && getProps(item)?.options">
-                    <ElOption
-                      v-for="option in getProps(item).options"
-                      v-bind="option"
-                      :key="option.value"
-                    />
+                  <template v-if="item.type === 'select' && item.options">
+                    <ElOption v-for="option in item.options" v-bind="option" :key="option.value" />
                   </template>
 
                   <!-- 复选框组 -->
-                  <template v-if="item.type === 'checkboxgroup' && getProps(item)?.options">
+                  <template v-if="item.type === 'checkboxgroup' && item.options">
                     <ElCheckbox
-                      v-for="option in getProps(item).options"
+                      v-for="option in item.options"
                       v-bind="option"
                       :key="option.value"
                     />
                   </template>
 
                   <!-- 单选框组 -->
-                  <template v-if="item.type === 'radiogroup' && getProps(item)?.options">
-                    <ElRadio
-                      v-for="option in getProps(item).options"
-                      v-bind="option"
-                      :key="option.value"
-                    />
+                  <template v-if="item.type === 'radiogroup' && item.options">
+                    <ElRadio v-for="option in item.options" v-bind="option" :key="option.value" />
                   </template>
 
                   <!-- 动态插槽支持 -->
@@ -146,7 +142,7 @@
 import { ArrowUpBold, ArrowDownBold, Refresh, Search } from "@element-plus/icons-vue";
 import { useWindowSize } from "@vueuse/core";
 import { useI18n } from "vue-i18n";
-import { toRaw, type Component } from "vue";
+import { toRaw, type Component, type VNodeChild } from "vue";
 import FaDatePicker from "@/components/forms/fa-search-bar/FaDatePicker.vue";
 import FaUserTableSelect from "./FaUserTableSelect.vue";
 import {
@@ -220,11 +216,11 @@ export interface SearchFormItem {
   /** 表单项占据的列宽，基于24格栅格系统 */
   span?: number;
   /** 选项数据，用于 select、checkbox-group、radio-group 等 */
-  options?: Record<string, any>;
+  options?: Array<{ label?: string; value: string | number; [key: string]: unknown }>;
   /** 传递给表单项组件的属性 */
-  props?: Record<string, any>;
+  props?: Record<string, unknown>;
   /** 表单项的插槽配置 */
-  slots?: Record<string, (() => any) | undefined>;
+  slots?: Record<string, (() => VNodeChild) | undefined>;
   /** 表单项的占位符文本 */
   placeholder?: string;
   /** 更多属性配置请参考 ElementPlus 官方文档 */
@@ -298,13 +294,13 @@ const props = withDefaults(defineProps<Props>(), {
 
 interface Emits {
   reset: [];
-  search: [Record<string, any>];
+  search: [Record<string, unknown>];
 }
 
 const emit = defineEmits<Emits>();
 
-const modelValue = defineModel<Record<string, any>>({ default: () => ({}) });
-const initialModelValue = ref<Record<string, any>>({});
+const modelValue = defineModel<Record<string, unknown>>({ default: () => ({}) });
+const initialModelValue = ref<Record<string, unknown>>({});
 
 // 审计字段配置
 const auditItems = computed(() => getAuditSearchFormItems(props.auditItemOptions));
@@ -316,7 +312,7 @@ const mergedItems = computed(() => {
 });
 
 // 保存组件初始化时的表单快照，用于 reset 时恢复默认筛选条件。
-const cloneModelValue = (value: Record<string, any> | undefined) => {
+const cloneModelValue = (value: Record<string, unknown> | undefined) => {
   if (!value) return {};
 
   const deepClone = (source: unknown): unknown => {
@@ -335,7 +331,7 @@ const cloneModelValue = (value: Record<string, any> | undefined) => {
     return source;
   };
 
-  return deepClone(toRaw(value)) as Record<string, any>;
+  return deepClone(toRaw(value)) as Record<string, unknown>;
 };
 
 initialModelValue.value = cloneModelValue(modelValue.value);
@@ -360,14 +356,14 @@ const sanitizeOutputOptions = computed<SanitizeOutputOptions>(() => ({
 const getProps = (item: SearchFormItem) => {
   if (item.props) return item.props;
   const props = { ...item };
-  rootProps.forEach((key) => delete (props as Record<string, any>)[key]);
+  rootProps.forEach((key) => delete (props as Record<string, unknown>)[key]);
   return props;
 };
 
 // 获取插槽
 const getSlots = (item: SearchFormItem) => {
   if (!item.slots) return {};
-  const validSlots: Record<string, () => any> = {};
+  const validSlots: Record<string, () => VNodeChild> = {};
   Object.entries(item.slots).forEach(([key, slotFn]) => {
     if (slotFn) {
       validSlots[key] = slotFn;
@@ -467,7 +463,7 @@ const sanitizeOutputValue = (value: unknown): unknown => {
 };
 
 const getSanitizedOutput = () => {
-  return (sanitizeOutputValue(cloneModelValue(modelValue.value)) || {}) as Record<string, any>;
+  return (sanitizeOutputValue(cloneModelValue(modelValue.value)) || {}) as Record<string, unknown>;
 };
 
 // 组件
@@ -575,7 +571,8 @@ const handleSearch = () => {
 
 defineExpose({
   ref: formInstance,
-  validate: (...args: any[]) => formInstance.value?.validate(...args),
+  validate: (...args: Parameters<FormInstance["validate"]>) =>
+    formInstance.value?.validate(...args),
   reset: handleReset,
   // 允许外部在手动组装请求前直接读取清洗后的参数。
   getOutput: getSanitizedOutput,

@@ -12,7 +12,7 @@
             <ElTableV2
               ref="elTableV2Ref"
               :columns="v2Columns"
-              :data="(data as Record<string, any>[]) || []"
+              :data="(data as Record<string, unknown>[]) || []"
               :width="autoWidth"
               :height="autoHeight"
               :row-height="estimatedRowHeight"
@@ -135,11 +135,22 @@ import {
   useAttrs,
   useSlots,
   isVNode,
+  createVNode,
+  createTextVNode,
+  Fragment,
   h,
   defineComponent,
   type PropType,
+  type VNode,
+  type VNodeChild,
 } from "vue";
-import type { TableInstance, TableProps, TableV2Instance } from "element-plus";
+import {
+  TableV2FixedDir,
+  type Column as TableV2Column,
+  type TableInstance,
+  type TableProps,
+  type TableV2Instance,
+} from "element-plus";
 import { storeToRefs } from "pinia";
 import type { ColumnOption } from "@/types";
 import { useTableStore } from "@stores";
@@ -198,7 +209,7 @@ interface PaginationOptions {
 }
 
 /** FaTable 组件的 Props 接口 */
-interface Props extends TableProps<Record<string, any>> {
+interface Props extends TableProps<Record<string, unknown>> {
   /** 加载状态 */
   loading?: boolean;
   error?: { message: string } | null;
@@ -514,7 +525,29 @@ const getGlobalIndex = (index: number) => {
   return (current - 1) * size + index + 1;
 };
 
-const v2Columns = computed<any[]>(() => {
+interface V2CellData {
+  rowIndex: number;
+  rowData?: Record<string, unknown>;
+  [key: string]: unknown;
+}
+
+interface V2Column {
+  key: string;
+  dataKey?: string;
+  title?: string;
+  width: number;
+  fixed?: TableV2Column["fixed"];
+  cellRenderer?: (cellData: V2CellData) => VNode;
+}
+
+/** ElTableV2 的 cellRenderer 约定返回 VNode；字符串/数字/插槽数组在这里归一化。 */
+const toCellVNode = (value: unknown): VNode => {
+  if (isVNode(value)) return value;
+  if (Array.isArray(value)) return createVNode(Fragment, null, value as VNodeChild[]);
+  return createTextVNode(value == null ? "" : String(value));
+};
+
+const v2Columns = computed<V2Column[]>(() => {
   return props.columns
     .filter((col) => col.visible !== false)
     .map((col, index) => {
@@ -527,8 +560,8 @@ const v2Columns = computed<any[]>(() => {
           key: "index",
           title: col.label || t("tableExtra.indexColumn"),
           width: widthVal || 70,
-          cellRenderer: (cellData: any): any => {
-            return getGlobalIndex(cellData.rowIndex);
+          cellRenderer: (cellData: V2CellData) => {
+            return toCellVNode(getGlobalIndex(cellData.rowIndex));
           },
         };
       }
@@ -540,25 +573,27 @@ const v2Columns = computed<any[]>(() => {
         width: widthVal,
         fixed:
           col.fixed === "left" || col.fixed === true
-            ? "left"
+            ? TableV2FixedDir.LEFT
             : col.fixed === "right"
-              ? "right"
+              ? TableV2FixedDir.RIGHT
               : undefined,
-        cellRenderer: (cellData: any) => {
-          const row = cellData.rowData as Record<string, any>;
+        cellRenderer: (cellData: V2CellData) => {
+          const row = cellData.rowData as Record<string, unknown>;
           const slotName = (col.slotName || col.prop) as string;
           if (col.useSlot && col.prop && slots[slotName]) {
-            return slots[slotName]!({
-              ...cellData,
-              row,
-              prop: col.prop,
-              value: row?.[col.prop],
-            });
+            return toCellVNode(
+              slots[slotName]!({
+                ...cellData,
+                row,
+                prop: col.prop,
+                value: row?.[col.prop],
+              })
+            );
           }
           if (col.formatter) {
-            return col.formatter(row);
+            return toCellVNode(col.formatter(row));
           }
-          return row?.[col.prop as string];
+          return toCellVNode(col.prop ? row?.[col.prop] : undefined);
         },
       };
     });

@@ -48,7 +48,11 @@ function isIgnorableScriptError(message: Event | string, source?: string): boole
   return false;
 }
 
-export function vueErrorHandler(err: unknown, instance: any, info: string) {
+export function vueErrorHandler(
+  err: unknown,
+  instance: ComponentPublicInstance | null,
+  info: string
+) {
   console.error("[VueError]", err, info, instance);
 }
 

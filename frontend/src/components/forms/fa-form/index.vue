@@ -36,30 +36,22 @@
                   v-bind="getProps(item)"
                 >
                   <!-- 下拉选择 -->
-                  <template v-if="item.type === 'select' && getProps(item)?.options">
-                    <ElOption
-                      v-for="option in getProps(item).options"
-                      v-bind="option"
-                      :key="option.value"
-                    />
+                  <template v-if="item.type === 'select' && item.options">
+                    <ElOption v-for="option in item.options" v-bind="option" :key="option.value" />
                   </template>
 
                   <!-- 复选框组 -->
-                  <template v-if="item.type === 'checkboxgroup' && getProps(item)?.options">
+                  <template v-if="item.type === 'checkboxgroup' && item.options">
                     <ElCheckbox
-                      v-for="option in getProps(item).options"
+                      v-for="option in item.options"
                       v-bind="option"
                       :key="option.value"
                     />
                   </template>
 
                   <!-- 单选框组 -->
-                  <template v-if="item.type === 'radiogroup' && getProps(item)?.options">
-                    <ElRadio
-                      v-for="option in getProps(item).options"
-                      v-bind="option"
-                      :key="option.value"
-                    />
+                  <template v-if="item.type === 'radiogroup' && item.options">
+                    <ElRadio v-for="option in item.options" v-bind="option" :key="option.value" />
                   </template>
 
                   <!-- 动态插槽支持 -->
@@ -134,26 +126,14 @@
                 @update:model-value="setFieldValue(item.key, $event)"
                 v-bind="getProps(item)"
               >
-                <template v-if="item.type === 'select' && getProps(item)?.options">
-                  <ElOption
-                    v-for="option in getProps(item).options"
-                    v-bind="option"
-                    :key="option.value"
-                  />
+                <template v-if="item.type === 'select' && item.options">
+                  <ElOption v-for="option in item.options" v-bind="option" :key="option.value" />
                 </template>
-                <template v-if="item.type === 'checkboxgroup' && getProps(item)?.options">
-                  <ElCheckbox
-                    v-for="option in getProps(item).options"
-                    v-bind="option"
-                    :key="option.value"
-                  />
+                <template v-if="item.type === 'checkboxgroup' && item.options">
+                  <ElCheckbox v-for="option in item.options" v-bind="option" :key="option.value" />
                 </template>
-                <template v-if="item.type === 'radiogroup' && getProps(item)?.options">
-                  <ElRadio
-                    v-for="option in getProps(item).options"
-                    v-bind="option"
-                    :key="option.value"
-                  />
+                <template v-if="item.type === 'radiogroup' && item.options">
+                  <ElRadio v-for="option in item.options" v-bind="option" :key="option.value" />
                 </template>
                 <template v-for="(slotFn, slotName) in getSlots(item)" :key="slotName" #[slotName]>
                   <component :is="slotFn" />
@@ -201,7 +181,7 @@
  */
 import { useWindowSize } from "@vueuse/core";
 import { useI18n } from "vue-i18n";
-import { toRaw, type Component } from "vue";
+import { toRaw, type Component, type VNodeChild } from "vue";
 import FaDatePicker from "@/components/forms/fa-search-bar/FaDatePicker.vue";
 import {
   ElCascader,
@@ -268,11 +248,11 @@ export interface FormItem {
   /** 表单项占据的列宽，基于24格栅格系统 */
   span?: number;
   /** 选项数据，用于 select、checkbox-group、radio-group 等 */
-  options?: Record<string, any>;
+  options?: Array<{ label?: string; value: string | number; [key: string]: unknown }>;
   /** 传递给表单项组件的属性 */
-  props?: Record<string, any>;
+  props?: Record<string, unknown>;
   /** 表单项的插槽配置 */
-  slots?: Record<string, (() => any) | undefined>;
+  slots?: Record<string, (() => VNodeChild) | undefined>;
   /** 表单项的占位符文本 */
   placeholder?: string;
   /** 更多属性配置请参考 ElementPlus 官方文档 */
@@ -341,16 +321,16 @@ const props = withDefaults(defineProps<Props>(), {
 
 interface Emits {
   reset: [];
-  submit: [Record<string, any>];
+  submit: [Record<string, unknown>];
 }
 
 const emit = defineEmits<Emits>();
 
-const modelValue = defineModel<Record<string, any>>({ default: () => ({}) });
-const initialModelValue = ref<Record<string, any>>({});
+const modelValue = defineModel<Record<string, unknown>>({ default: () => ({}) });
+const initialModelValue = ref<Record<string, unknown>>({});
 
 // 保存组件初始化时的表单快照，用于 reset 时恢复默认值。
-const cloneModelValue = (value: Record<string, any> | undefined) => {
+const cloneModelValue = (value: Record<string, unknown> | undefined) => {
   if (!value) return {};
 
   const deepClone = (source: unknown): unknown => {
@@ -369,7 +349,7 @@ const cloneModelValue = (value: Record<string, any> | undefined) => {
     return source;
   };
 
-  return deepClone(toRaw(value)) as Record<string, any>;
+  return deepClone(toRaw(value)) as Record<string, unknown>;
 };
 
 initialModelValue.value = cloneModelValue(modelValue.value);
@@ -389,6 +369,22 @@ const sanitizeOutputOptions = computed<SanitizeOutputOptions>(() => ({
 const PATH_NUMBER_RE = /^\d+$/;
 
 // 兼容 a.b、a.0.b 这类路径写法，数字段会被当作数组索引处理。
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null;
+
+/** 按路径段读取嵌套容器；越界或类型不符时返回 undefined。 */
+const readField = (container: unknown, key: string | number): unknown => {
+  if (Array.isArray(container)) return typeof key === "number" ? container[key] : undefined;
+  if (isRecord(container)) return container[key];
+  return undefined;
+};
+
+/** 按路径段写入嵌套容器；只在数组或对象容器上生效。 */
+const writeField = (container: unknown, key: string | number, value: unknown): void => {
+  if (Array.isArray(container) && typeof key === "number") container[key] = value;
+  else if (isRecord(container)) container[key] = value;
+};
+
 const parsePath = (path: string) => {
   return path
     .split(".")
@@ -397,10 +393,10 @@ const parsePath = (path: string) => {
 };
 
 const getFieldValue = (path: string) => {
-  return parsePath(path).reduce<any>((currentValue, segment) => {
-    if (currentValue == null) return undefined;
-    return currentValue[segment];
-  }, modelValue.value);
+  return parsePath(path).reduce<unknown>(
+    (currentValue, segment) => readField(currentValue, segment),
+    modelValue.value
+  );
 };
 
 // 清空字段时只删除路径的最后一段，避免误删同级数据。
@@ -409,12 +405,12 @@ const deleteFieldValue = (path: string) => {
   if (!segments.length) return;
 
   const lastSegment = segments.pop();
-  const parent = segments.reduce<any>((currentValue, segment) => {
-    if (currentValue == null) return undefined;
-    return currentValue[segment];
-  }, modelValue.value);
+  const parent = segments.reduce<unknown>(
+    (currentValue, segment) => readField(currentValue, segment),
+    modelValue.value
+  );
 
-  if (parent != null && lastSegment !== undefined) {
+  if (isRecord(parent) && lastSegment !== undefined && typeof lastSegment === "string") {
     delete parent[lastSegment];
   }
 };
@@ -431,28 +427,25 @@ const setFieldValue = (path: string, value: unknown) => {
     return;
   }
 
-  let currentValue: any = modelValue.value;
+  let currentValue: unknown = modelValue.value;
 
   segments.forEach((segment, index) => {
     const isLast = index === segments.length - 1;
 
     if (isLast) {
-      currentValue[segment] = normalizedValue;
+      writeField(currentValue, segment, normalizedValue);
       return;
     }
 
     const nextSegment = segments[index + 1];
     const nextContainer = typeof nextSegment === "number" ? [] : {};
 
-    if (
-      currentValue[segment] === null ||
-      currentValue[segment] === undefined ||
-      typeof currentValue[segment] !== "object"
-    ) {
-      currentValue[segment] = nextContainer;
+    const existing = readField(currentValue, segment);
+    if (existing === null || existing === undefined || typeof existing !== "object") {
+      writeField(currentValue, segment, nextContainer);
     }
 
-    currentValue = currentValue[segment];
+    currentValue = readField(currentValue, segment);
   });
 };
 
@@ -521,11 +514,11 @@ const sanitizeOutputValue = (value: unknown): unknown => {
 };
 
 const getSanitizedOutput = () => {
-  return (sanitizeOutputValue(cloneModelValue(modelValue.value)) || {}) as Record<string, any>;
+  return (sanitizeOutputValue(cloneModelValue(modelValue.value)) || {}) as Record<string, unknown>;
 };
 
 const getProps = (item: FormItem) => {
-  let props: Record<string, any>;
+  let props: Record<string, unknown>;
   if (item.props) {
     props = { ...item.props };
   } else {
@@ -545,7 +538,7 @@ const getProps = (item: FormItem) => {
 // 获取插槽
 const getSlots = (item: FormItem) => {
   if (!item.slots) return {};
-  const validSlots: Record<string, () => any> = {};
+  const validSlots: Record<string, () => VNodeChild> = {};
   Object.entries(item.slots).forEach(([key, slotFn]) => {
     if (slotFn) {
       validSlots[key] = slotFn;
@@ -618,13 +611,17 @@ const handleSubmit = () => {
 
 defineExpose({
   ref: formInstance,
-  validate: (...args: any[]) => formInstance.value?.validate(...args),
+  validate: (...args: Parameters<FormInstance["validate"]>) =>
+    formInstance.value?.validate(...args),
   /** 代理 ElForm.resetFields */
-  resetFields: (...args: any[]) => formInstance.value?.resetFields(...args),
+  resetFields: (...args: Parameters<FormInstance["resetFields"]>) =>
+    formInstance.value?.resetFields(...args),
   /** 代理 ElForm.clearValidate */
-  clearValidate: (...args: any[]) => formInstance.value?.clearValidate(...args),
+  clearValidate: (...args: Parameters<FormInstance["clearValidate"]>) =>
+    formInstance.value?.clearValidate(...args),
   /** 代理 ElForm.validateField */
-  validateField: (...args: any[]) => formInstance.value?.validateField(...args),
+  validateField: (...args: Parameters<FormInstance["validateField"]>) =>
+    formInstance.value?.validateField(...args),
   reset: handleReset,
   // 允许外部在不触发提交事件时主动获取清洗后的输出。
   getOutput: getSanitizedOutput,

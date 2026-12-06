@@ -7,8 +7,10 @@
     @clear-click="handleClearSelection"
   >
     <template #status="scope">
-      <ElTag :type="scope.row[scope.prop] === '0' ? 'success' : 'danger'">
-        {{ scope.row[scope.prop] === "0" ? t("userSelect.enabled") : t("userSelect.disabled") }}
+      <ElTag :type="scope.row?.[scope.prop ?? ''] === '0' ? 'success' : 'danger'">
+        {{
+          scope.row?.[scope.prop ?? ""] === "0" ? t("userSelect.enabled") : t("userSelect.disabled")
+        }}
       </ElTag>
     </template>
   </FaTableSelect>
@@ -36,7 +38,7 @@ interface Emits {
 
 const emit = defineEmits<Emits>();
 
-const selectConfig = computed<ISelectConfig>(() => ({
+const selectConfig = computed<ISelectConfig<UserPageQuery>>(() => ({
   pk: "id",
   /** 与 FaSearchBar 栅格内 ElInput 一致，占满表单项内容区 */
   width: "100%",
@@ -65,9 +67,9 @@ const selectConfig = computed<ISelectConfig>(() => ({
   ],
   async indexAction(params: UserPageQuery) {
     // 映射查询参数到后端接口
-    const query: any = { ...params };
+    const query: UserPageQuery & { status?: string | boolean } = { ...params };
     // 清理空字符串/空值，避免后端 422
-    Object.keys(query).forEach((k) => {
+    (Object.keys(query) as Array<keyof typeof query>).forEach((k) => {
       const v = query[k];
       if (v === "" || v === null || v === undefined) {
         delete query[k];
@@ -113,11 +115,12 @@ interface IUser {
   created_time?: string;
 }
 const selectedUser = ref<IUser>();
-function handleConfirm(data: IUser[]) {
-  selectedUser.value = data[0];
+function handleConfirm(data: object[]) {
+  const users = data.filter((item): item is IUser => typeof (item as IUser).id === "number");
+  selectedUser.value = users[0];
   const id = selectedUser.value?.id;
   emit("update:modelValue", id);
-  emit("confirmClick", data);
+  emit("confirmClick", users);
 }
 function handleClearSelection() {
   selectedUser.value = undefined;

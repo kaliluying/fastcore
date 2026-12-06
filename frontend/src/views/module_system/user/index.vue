@@ -675,24 +675,26 @@ const {
 
 const displayColumns = computed(() =>
   isCompact.value
-    ? columns.value.map((column: ColumnOption<UserInfo>) => ({ ...column, fixed: undefined }))
-    : columns.value
+    ? (columns?.value?.map((column: ColumnOption<UserInfo>) => ({ ...column, fixed: undefined })) ??
+      [])
+    : (columns?.value ?? [])
 );
 
-const userCrudCols = computed(() =>
-  columns.value.map((c: ColumnOption<UserInfo>) => {
-    const t = (c as { type?: string }).type;
-    return {
-      prop: c.prop,
-      label: c.label,
-      type: t === "selection" ? ("selection" as const) : ("default" as const),
-      show: true,
-    };
-  })
+const userCrudCols = computed(
+  () =>
+    columns?.value?.map((c: ColumnOption<UserInfo>) => {
+      const t = (c as { type?: string }).type;
+      return {
+        prop: c.prop,
+        label: c.label,
+        type: t === "selection" ? ("selection" as const) : ("default" as const),
+        show: true,
+      };
+    }) ?? []
 );
 
 const exportQueryParams = computed(() => {
-  const sp = stripPaginationParams(searchParams);
+  const sp = stripPaginationParams(searchParams as Record<string, unknown>);
   const q = cleanEmptyArrayParams(sp) as Record<string, unknown>;
   if (typeof q.status === "string") {
     const s = q.status;
@@ -892,9 +894,9 @@ async function handleOpenDialog(type: "create" | "update" | "detail", id?: numbe
     if (id && userRes) {
       dialogVisible.title = t("system.user.updateTitle");
       Object.assign(formData.value, userRes.data.data);
-      formData.value.role_ids = (userRes.data.data.roles || []).map(
-        (item: any) => item.id as number
-      );
+      formData.value.role_ids = (userRes.data.data.roles || [])
+        .map((item) => item.id)
+        .filter((id): id is number => id !== undefined);
     } else {
       dialogVisible.title = t("system.user.createTitle");
       Object.assign(formData.value, initialFormData);

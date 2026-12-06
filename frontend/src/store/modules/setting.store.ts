@@ -290,7 +290,7 @@ export const useSettingsStore = defineStore(
     ): void {
       const setting = settingsMap[key];
       if (setting) {
-        (setting as Ref<any>).value = value;
+        (setting as Ref<boolean | string>).value = value;
       }
     }
 

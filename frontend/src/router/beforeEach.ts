@@ -237,7 +237,7 @@ function resolveStaticChildFullPath(parentFullPath: string, segment: string): st
   return `${parentFullPath.replace(/\/$/, "")}/${seg}`;
 }
 
-let cachedStaticRoutesRef: any[] | null = null;
+let cachedStaticRoutesRef: typeof staticRoutes | null = null;
 let cachedStaticRouteRegexes: RegExp[] = [];
 
 function getStaticRouteRegexes(): RegExp[] {
@@ -247,7 +247,7 @@ function getStaticRouteRegexes(): RegExp[] {
   cachedStaticRoutesRef = staticRoutes;
   const regexes: RegExp[] = [];
 
-  const extractPatterns = (routes: any[], parentFullPath = "") => {
+  const extractPatterns = (routes: typeof staticRoutes, parentFullPath = "") => {
     for (const route of routes) {
       if (route.path === "/:pathMatch(.*)*") continue;
       const routePath = route.path ?? "";

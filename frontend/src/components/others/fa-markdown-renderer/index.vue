@@ -129,21 +129,14 @@ const handleContentClick = async (event: MouseEvent) => {
   }
 };
 
-const defaultRender =
+type LinkOpenRule = NonNullable<MarkdownItInstance["renderer"]["rules"]["link_open"]>;
+const defaultRender: LinkOpenRule =
   md.renderer.rules.link_open ||
-  function (tokens: any[], idx: number, options: any, env: any, self: any) {
-    return self.renderToken(tokens, idx, options, env, self);
-  };
+  ((tokens, idx, options, env, self) => self.renderToken(tokens, idx, options));
 
-md.renderer.rules.link_open = function (
-  tokens: any[],
-  idx: number,
-  options: any,
-  env: any,
-  self: any
-) {
-  tokens[idx].attrPush(["target", "_blank"]);
-  tokens[idx].attrPush(["rel", "noopener noreferrer"]);
+md.renderer.rules.link_open = (tokens, idx, options, env, self) => {
+  tokens[idx]?.attrPush(["target", "_blank"]);
+  tokens[idx]?.attrPush(["rel", "noopener noreferrer"]);
   return defaultRender(tokens, idx, options, env, self);
 };
 

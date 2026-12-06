@@ -18,6 +18,7 @@
 
 <script setup lang="ts">
 import { computed } from "vue";
+import type { DatePickerProps } from "element-plus";
 import { DATE_FORMAT, DATE_TIME_FORMAT } from "@/utils/common";
 import { t } from "@/locales";
 
@@ -35,7 +36,7 @@ type DatePickerType =
 defineOptions({ name: "FaDatePicker" });
 
 interface Props {
-  modelValue?: any;
+  modelValue?: DatePickerProps["modelValue"];
   type?: DatePickerType;
   format?: string;
   rangeSeparator?: string;
@@ -58,7 +59,7 @@ const resolvedEndPlaceholder = computed(
 );
 
 interface Emits {
-  (e: "update:model-value", value: any): void;
+  (e: "update:model-value", value: DatePickerProps["modelValue"]): void;
 }
 
 const emit = defineEmits<Emits>();

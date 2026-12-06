@@ -53,7 +53,7 @@ defineOptions({ name: "FaHorizontalSubmenu" });
 
 interface Props {
   item: AppRouteRecord;
-  theme?: Record<string, any>;
+  theme?: { iconColor?: string };
   isMobile?: boolean;
   level?: number;
 }

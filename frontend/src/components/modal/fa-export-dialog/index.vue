@@ -99,9 +99,9 @@ interface Props {
   /** 查询参数 */
   queryParams?: IObject;
   /** 页面数据 */
-  pageData?: IObject[];
+  pageData?: object[];
   /** 选中数据 */
-  selectionData?: IObject[];
+  selectionData?: object[];
 }
 
 // 定义接收的属性
@@ -203,7 +203,7 @@ async function handleExports() {
       ? exportsFormData.filename
       : props.contentConfig.permPrefix || "export";
     const sheetname = exportsFormData.sheetname ? exportsFormData.sheetname : "sheet";
-    let remoteRows: IObject[] | undefined;
+    let remoteRows: object[] | undefined;
 
     if (exportsFormData.origin === ExportsOriginEnum.REMOTE) {
       const lastFormData = props.queryParams ?? {};

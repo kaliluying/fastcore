@@ -407,11 +407,13 @@ async function review() {
     });
     selectedFeedback.value = undefined;
     await loadFeedback();
-  } catch (error: any) {
+  } catch (error) {
+    const status =
+      typeof error === "object" && error !== null && "response" in error
+        ? (error as { response?: { status?: number } }).response?.status
+        : undefined;
     reviewError.value =
-      error?.response?.status === 409
-        ? t("ai.qualityPanel.conflictError")
-        : t("ai.qualityPanel.saveFeedbackError");
+      status === 409 ? t("ai.qualityPanel.conflictError") : t("ai.qualityPanel.saveFeedbackError");
   } finally {
     reviewing.value = false;
   }

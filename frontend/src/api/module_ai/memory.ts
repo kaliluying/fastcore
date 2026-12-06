@@ -74,7 +74,7 @@ export const AiMemoryAPI = {
       url: `${API_PATH}/delete`,
       method: "delete",
       params: { memory_ids: ids },
-      paramsSerializer: (params: Record<string, any>) => {
+      paramsSerializer: (params: Record<string, unknown>) => {
         const search = new URLSearchParams();
         for (const key of Object.keys(params)) {
           const val = params[key];

@@ -386,14 +386,17 @@ const {
   },
 });
 
-const opCrudCols = computed(() =>
-  opColumns.value.map((c: ColumnOption<OperationLogTable>) => ({
-    prop: c.prop,
-    label: c.label,
-    type:
-      (c as { type?: string }).type === "selection" ? ("selection" as const) : ("default" as const),
-    show: true,
-  }))
+const opCrudCols = computed(
+  () =>
+    opColumns?.value?.map((c: ColumnOption<OperationLogTable>) => ({
+      prop: c.prop,
+      label: c.label,
+      type:
+        (c as { type?: string }).type === "selection"
+          ? ("selection" as const)
+          : ("default" as const),
+      show: true,
+    })) ?? []
 );
 
 const opExportQueryParams = computed(() => {
@@ -789,19 +792,19 @@ function getStatusCodeType(code?: number): StatusType {
 
 const opDisplayColumns = computed(() =>
   isCompact.value
-    ? opColumns.value.map((column: ColumnOption<OperationLogTable>) => ({
+    ? (opColumns?.value?.map((column: ColumnOption<OperationLogTable>) => ({
         ...column,
         fixed: undefined,
-      }))
-    : opColumns.value
+      })) ?? [])
+    : (opColumns?.value ?? [])
 );
 const loginDisplayColumns = computed(() =>
   isCompact.value
-    ? loginColumns.value.map((column: ColumnOption<LoginLogTable>) => ({
+    ? (loginColumns?.value?.map((column: ColumnOption<LoginLogTable>) => ({
         ...column,
         fixed: undefined,
-      }))
-    : loginColumns.value
+      })) ?? [])
+    : (loginColumns?.value ?? [])
 );
 const activeLoading = computed(() =>
   activeTab.value === "operation" ? opLoading.value : loginLoading.value

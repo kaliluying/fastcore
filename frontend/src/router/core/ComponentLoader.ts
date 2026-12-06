@@ -7,13 +7,13 @@ import { useRoute } from "vue-router";
 import { IframeRouteManager, ROUTE_COMPONENT_LAYOUT } from "../staticRoutes";
 
 export class ComponentLoader {
-  private modules: Record<string, () => Promise<any>>;
+  private modules: Record<string, () => Promise<unknown>>;
 
   constructor() {
     this.modules = import.meta.glob("../../views/**/*.vue");
   }
 
-  load(componentPath: string): () => Promise<any> {
+  load(componentPath: string): () => Promise<unknown> {
     if (!componentPath) {
       return this.createEmptyComponent();
     }
@@ -36,11 +36,11 @@ export class ComponentLoader {
     return module;
   }
 
-  loadLayout(): () => Promise<any> {
+  loadLayout(): () => Promise<unknown> {
     return () => import("@/components/layouts/index.vue");
   }
 
-  loadIframe(): () => Promise<any> {
+  loadIframe(): () => Promise<unknown> {
     return () =>
       Promise.resolve(
         defineComponent({
@@ -77,7 +77,7 @@ export class ComponentLoader {
       );
   }
 
-  private createEmptyComponent(): () => Promise<any> {
+  private createEmptyComponent(): () => Promise<unknown> {
     return () =>
       Promise.resolve({
         render() {
@@ -86,7 +86,7 @@ export class ComponentLoader {
       });
   }
 
-  private createErrorComponent(componentPath: string): () => Promise<any> {
+  private createErrorComponent(componentPath: string): () => Promise<unknown> {
     return () =>
       Promise.resolve({
         render() {

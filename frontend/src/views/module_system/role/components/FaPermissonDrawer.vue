@@ -118,7 +118,7 @@ const init = async () => {
     rawMenuTree.value = menuResponse.data.data || [];
 
     const roleData = roleResponse.data.data;
-    const savedMenuIds = roleData?.menus?.map((menu: any) => menu.id) || [];
+    const savedMenuIds = roleData?.menus?.map((menu) => menu.id) || [];
 
     permissionState.value = {
       role_ids: [props.roleId],
