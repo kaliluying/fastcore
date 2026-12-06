@@ -18,6 +18,33 @@ const autoImportConfig = JSON.parse(
   fs.readFileSync(path.resolve(__dirname, ".auto-import.json"), "utf-8")
 );
 
+/**
+ * 本地规则：localStorage/sessionStorage 的键名必须是常量，不能是字符串字面量。
+ * 单独成规则是为了能升为 error；ESLint 同一规则在同一个文件上只能有一个级别。
+ */
+const noLiteralStorageKey = {
+  meta: {
+    type: "problem",
+    messages: {
+      literal:
+        "存储键必须复用键名常量（src/utils/storage 的 StorageConfig 或 src/constants/storage-keys.ts）：散落的字符串字面量改名后不会同步，且可能与持久化配置冲突。",
+    },
+  },
+  create(context) {
+    const check = (node) => {
+      const callee = node.callee;
+      if (callee.type !== "MemberExpression") return;
+      if (callee.property?.type !== "Identifier") return;
+      if (!/^(get|set|remove)Item$/.test(callee.property.name)) return;
+      const key = node.arguments[0];
+      if (key?.type === "Literal" && typeof key.value === "string") {
+        context.report({ node: key, messageId: "literal" });
+      }
+    };
+    return { CallExpression: check };
+  },
+};
+
 export default [
   // 忽略文件（flat config 中 ignores 需在最前面）
   {
@@ -88,12 +115,6 @@ export default [
           message:
             "禁止 as unknown as 双重断言：它绕过类型系统，通常是在掩盖真实契约不一致。请改用类型守卫、泛型约束，或修正上游类型声明。",
         },
-        {
-          selector:
-            "CallExpression[callee.property.name=/^(get|set|remove)Item$/][arguments.0.type='Literal']",
-          message:
-            "存储键必须复用键名常量（src/utils/storage 的 StorageConfig 或 src/constants/storage-keys.ts）：散落的字符串字面量改名后不会同步，且可能与持久化配置冲突。",
-        },
       ],
       // 类型导入写成值导入会被架构测试误判为模块边，也可能引入运行期循环依赖。
       "@typescript-eslint/consistent-type-imports": [
@@ -101,6 +122,13 @@ export default [
         { prefer: "type-imports", fixStyle: "separate-type-imports" },
       ],
     },
+  },
+  // 存储键字面量：单独成规则并升为 error，阻断散落键名。
+  {
+    files: ["src/**/*.{js,mjs,cjs,ts,tsx,vue}"],
+    ignores: ["**/*.spec.ts", "**/*.d.ts", "src/**/__tests__/**"],
+    plugins: { local: { rules: { "no-literal-storage-key": noLiteralStorageKey } } },
+    rules: { "local/no-literal-storage-key": "error" },
   },
   // v-html 会注入原始 HTML：只有经 DOMPurify 清洗或来自可信静态资源才能使用；
   // 确需使用时写 eslint-disable 并注明理由，不要直接渲染用户输入。

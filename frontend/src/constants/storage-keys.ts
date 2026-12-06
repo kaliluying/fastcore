@@ -14,6 +14,9 @@ export const REMEMBER_ME_KEY = "remember_me";
 // 📊 数据缓存相关
 export const DICT_CACHE_KEY = "dict_cache";
 
+// 🧭 路由运行时相关（sessionStorage）
+export const IFRAME_ROUTES_KEY = "iframeRoutes";
+
 // 🎨 系统设置相关
 export const SHOW_TAGS_VIEW_KEY = "showTagsView";
 export const SHOW_APP_LOGO_KEY = "showAppLogo";
@@ -45,6 +48,11 @@ export const CACHE_KEYS = {
   DICT_CACHE: DICT_CACHE_KEY,
 } as const;
 
+/** 路由运行时键集合（sessionStorage） */
+export const ROUTER_KEYS = {
+  IFRAME_ROUTES: IFRAME_ROUTES_KEY,
+} as const;
+
 /** 设置相关键集合 */
 export const SETTINGS_KEYS = {
   SHOW_TAGS_VIEW: SHOW_TAGS_VIEW_KEY,
@@ -68,5 +76,6 @@ export const SETTINGS_KEYS = {
 export const ALL_STORAGE_KEYS = {
   ...AUTH_KEYS,
   ...CACHE_KEYS,
+  ...ROUTER_KEYS,
   ...SETTINGS_KEYS,
 } as const;
