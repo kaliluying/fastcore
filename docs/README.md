@@ -60,7 +60,7 @@ FastCore 是单组织企业后端项目骨架，配套管理端并内置 AI 能�
 | [深度测试审计 2026-10-18](DEEP_TEST_AUDIT_20261018.md) | 当时审计 |
 | [后端组装研究](backend-infra-and-app-assembly-review.md) | 历史研究笔记 |
 
-本地工作区可能还有 `backend/integration/README.md`（真实依赖验收）或 `CLAUDE.md`。未提交材料不保证出现在新克隆中；使用前核对文件与依赖是否存在。
+本地工作区可能还有 `backend/integration/README.md`（真实依赖验收）；未提交材料不保证出现在新克隆中，使用前核对文件与依赖是否存在。
 
 ## 维护约定
 
