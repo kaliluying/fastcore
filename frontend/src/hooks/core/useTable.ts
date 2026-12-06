@@ -211,7 +211,7 @@ export function useTable<TApiFn extends (params: any) => Promise<any>>(
       }
       return out;
     };
-    return JSON.stringify(normalize(toRaw(params) as unknown));
+    return JSON.stringify(normalize(toRaw(params)));
   }
 
   // 搜索参数

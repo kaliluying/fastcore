@@ -111,13 +111,13 @@
               </template>
               <template #request_payload="{ row }">
                 <FaJsonPretty
-                  :value="(row as unknown as OperationLogTable)?.request_payload"
+                  :value="(row as OperationLogTable | null)?.request_payload"
                   height="80px"
                 />
               </template>
               <template #response_json="{ row }">
                 <FaJsonPretty
-                  :value="(row as unknown as OperationLogTable)?.response_json"
+                  :value="(row as OperationLogTable | null)?.response_json"
                   height="140px"
                 />
               </template>
@@ -237,7 +237,7 @@ import { cleanEmptyArrayParams, stripPaginationParams } from "@/utils/query";
 import { DATE_TIME_FORMAT } from "@/utils/common";
 import type { ColumnOption } from "@/types/component";
 import OperationLogAPI, {
-  type OperationLogPageQuery,
+  type OperationLogExportQuery,
   type OperationLogTable,
   type LoginLogTable,
   LoginLogAPI,
@@ -397,7 +397,7 @@ const opCrudCols = computed(() =>
 
 const opExportQueryParams = computed(() => {
   const sp = stripPaginationParams(opSearchParams as Record<string, unknown>);
-  return cleanEmptyArrayParams({ ...sp }) as unknown as OperationLogPageQuery;
+  return cleanEmptyArrayParams({ ...sp }) as OperationLogExportQuery;
 });
 
 const opExportContentConfig = computed(() => ({
@@ -406,9 +406,9 @@ const opExportContentConfig = computed(() => ({
   exportsBlobAction: async (params: IObject) => {
     const res = await OperationLogAPI.export(
       cleanEmptyArrayParams({
-        ...(opExportQueryParams.value as unknown as Record<string, unknown>),
+        ...opExportQueryParams.value,
         ...params,
-      }) as OperationLogPageQuery
+      }) as OperationLogExportQuery
     );
     return res.data as Blob;
   },
@@ -577,7 +577,7 @@ function buildLoginReplaceParams(p: LoginSearchForm): Record<string, unknown> {
   return {
     username: p.username || undefined,
     status:
-      p.status !== undefined && p.status !== null && p.status !== ("" as unknown as number)
+      p.status !== undefined && p.status !== null && String(p.status) !== ""
         ? Number(p.status)
         : undefined,
     created_time:

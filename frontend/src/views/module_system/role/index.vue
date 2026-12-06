@@ -182,7 +182,7 @@ import type { ColumnOption } from "@/types/component";
 import RoleAPI, {
   type RoleForm,
   type RoleTable,
-  type TablePageQuery,
+  type TableExportQuery,
 } from "@/api/module_system/role";
 import { useAuth } from "@/hooks/core/useAuth";
 import { useUserStore } from "@stores";
@@ -210,9 +210,9 @@ type RoleSearchForm = {
   created_time?: string[];
 };
 
-function normalizeRoleQuery(params: Record<string, unknown>): TablePageQuery {
+function normalizeRoleQuery(params: Record<string, unknown>): TableExportQuery {
   const p = cleanEmptyArrayParams({ ...params });
-  return p as unknown as TablePageQuery;
+  return p as TableExportQuery;
 }
 
 function buildRoleReplaceParams(p: RoleSearchForm): Record<string, unknown> {
@@ -625,16 +625,16 @@ const roleCrudCols = computed(() =>
 
 const exportQueryParams = computed(() => {
   const sp = stripPaginationParams(searchParams as Record<string, unknown>);
-  return normalizeRoleQuery(sp) as unknown as Record<string, unknown>;
+  return normalizeRoleQuery(sp);
 });
 
 const roleExportContentConfig = computed(() => ({
   permPrefix: "module_system:role",
   cols: roleCrudCols.value,
   exportsBlobAction: async (params: IObject) => {
-    const base = { ...(exportQueryParams.value as Record<string, unknown>) };
+    const base = { ...exportQueryParams.value };
     const merged = normalizeRoleQuery({ ...base, ...params } as Record<string, unknown>);
-    const res = await RoleAPI.exportRole(merged as TablePageQuery);
+    const res = await RoleAPI.exportRole(merged);
     return res.data as Blob;
   },
 }));

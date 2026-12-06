@@ -21,9 +21,9 @@
  * @author FastCore Team
  */
 
-import { computed, type App, type Ref } from "vue";
+import { computed, type App } from "vue";
 import { createI18n } from "vue-i18n";
-import type { I18n, I18nOptions } from "vue-i18n";
+import type { I18nOptions } from "vue-i18n";
 import { LanguageEnum } from "@/enums/appEnum";
 import { USER_STORE_PERSIST_KEY } from "@/store/modules/userPersistence";
 
@@ -90,27 +90,27 @@ if (typeof document !== "undefined") {
 /**
  * i18n 配置选项
  */
-const i18nOptions: I18nOptions = {
+const i18nOptions = {
   locale: initialLanguage,
   legacy: false,
   globalInjection: true,
   fallbackLocale: LanguageEnum.ZH,
   messages,
-};
+} satisfies I18nOptions;
 
 /**
  * i18n 实例
  */
-const i18n: I18n = createI18n(i18nOptions);
+const i18n = createI18n(i18nOptions);
 
 /** 当前响应式语言枚举 */
 export const currentLocale = computed<LanguageEnum>({
   get: () => {
-    const loc = (i18n.global.locale as unknown as Ref<string>).value;
+    const loc = i18n.global.locale.value;
     return loc === LanguageEnum.EN ? LanguageEnum.EN : LanguageEnum.ZH;
   },
   set: (val: LanguageEnum) => {
-    (i18n.global.locale as unknown as Ref<string>).value = val;
+    i18n.global.locale.value = val;
   },
 });
 

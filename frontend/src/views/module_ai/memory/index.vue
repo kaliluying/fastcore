@@ -268,7 +268,7 @@ async function handleBatchDelete() {
   try {
     await confirmBatchDelete(ids.length);
     batchDeleting.value = true;
-    await AiChatAPI.deleteSession(ids as unknown as string[]);
+    await AiChatAPI.deleteSession(ids.map(String));
     faTableRef.value?.elTableRef?.clearSelection();
     await refreshRemove();
   } catch {

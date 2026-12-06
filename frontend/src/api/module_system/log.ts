@@ -28,7 +28,7 @@ const OperationLogAPI = {
     });
   },
 
-  export(query?: OperationLogPageQuery) {
+  export(query?: OperationLogExportQuery) {
     return request<Blob>({
       url: `${OP_API}/export`,
       method: "post",
@@ -45,6 +45,9 @@ export interface OperationLogPageQuery extends PageQuery, UserByQueryParams {
   creator_name?: string;
   status?: number;
 }
+
+/** 导出接口不分页，查询参数不含分页字段。 */
+export type OperationLogExportQuery = Omit<OperationLogPageQuery, "page_no" | "page_size">;
 
 export interface OperationLogTable {
   id: number;
