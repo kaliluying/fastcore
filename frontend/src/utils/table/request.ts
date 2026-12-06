@@ -94,15 +94,18 @@ export const updatePaginationFromResponse = <T>(
   if (typeof total === "number") (pagination as Record<string, unknown>).total = total;
 };
 
-export const createSmartDebounce = <T extends (...args: any[]) => Promise<any>>(
+export const createSmartDebounce = <T extends (...args: never[]) => Promise<unknown>>(
   fn: T,
   delay: number
-): T & { cancel: () => void; flush: () => Promise<any> } => {
+): T & { cancel: () => void; flush: () => Promise<Awaited<ReturnType<T>>> } => {
   let timeoutId: ReturnType<typeof setTimeout> | null = null;
   let lastArgs: Parameters<T> | null = null;
-  let waiters: Array<{ resolve: (value: any) => void; reject: (reason: any) => void }> = [];
+  let waiters: Array<{
+    resolve: (value: Awaited<ReturnType<T>>) => void;
+    reject: (reason: unknown) => void;
+  }> = [];
 
-  const debouncedFn = (...args: Parameters<T>): Promise<any> => {
+  const debouncedFn = (...args: Parameters<T>): Promise<Awaited<ReturnType<T>>> => {
     return new Promise((resolve, reject) => {
       if (timeoutId) clearTimeout(timeoutId);
       lastArgs = args;
@@ -114,7 +117,7 @@ export const createSmartDebounce = <T extends (...args: any[]) => Promise<any>>(
         timeoutId = null;
         lastArgs = null;
         try {
-          const result = await fn(...(currentArgs as Parameters<T>));
+          const result = (await fn(...(currentArgs as Parameters<T>))) as Awaited<ReturnType<T>>;
           currentWaiters.forEach((w) => w.resolve(result));
         } catch (error) {
           currentWaiters.forEach((w) => w.reject(error));
@@ -142,7 +145,7 @@ export const createSmartDebounce = <T extends (...args: any[]) => Promise<any>>(
       lastArgs = null;
 
       try {
-        const result = await fn(...(currentArgs as Parameters<T>));
+        const result = (await fn(...(currentArgs as Parameters<T>))) as Awaited<ReturnType<T>>;
         currentWaiters.forEach((w) => w.resolve(result));
         return result;
       } catch (error) {
@@ -152,17 +155,21 @@ export const createSmartDebounce = <T extends (...args: any[]) => Promise<any>>(
     }
   };
 
-  return debouncedFn as T & { cancel: () => void; flush: () => Promise<any> };
+  return debouncedFn as T & { cancel: () => void; flush: () => Promise<Awaited<ReturnType<T>>> };
 };
 
 export const createErrorHandler = (
   onError?: (error: TableError) => void,
   enableLog: boolean = false
 ) => {
-  return (error: any, defaultMessage: string = "操作失败"): TableError => {
+  return (error: unknown, defaultMessage: string = "操作失败"): TableError => {
+    const issue =
+      typeof error === "object" && error !== null
+        ? (error as { code?: unknown; message?: unknown })
+        : {};
     const tableError: TableError = {
-      code: error?.code || "UNKNOWN_ERROR",
-      message: error?.message || defaultMessage,
+      code: typeof issue.code === "string" ? issue.code : "UNKNOWN_ERROR",
+      message: typeof issue.message === "string" ? issue.message : defaultMessage,
       details: error,
     };
 

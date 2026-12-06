@@ -180,13 +180,13 @@ export interface ChatSession {
   team_name: string | null;
   workflow_id: string | null;
   user_id: string | null;
-  session_data: Record<string, any> | null;
-  agent_data: Record<string, any> | null;
-  team_data: Record<string, any> | null;
-  workflow_data: Record<string, any> | null;
-  metadata: Record<string, any> | null;
-  runs: Array<Record<string, any>> | null;
-  summary: Record<string, any> | null;
+  session_data: Record<string, unknown> | null;
+  agent_data: Record<string, unknown> | null;
+  team_data: Record<string, unknown> | null;
+  workflow_data: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+  runs: Array<Record<string, unknown>> | null;
+  summary: Record<string, unknown> | null;
   created_at: number | null;
   updated_at: number | null;
 
@@ -209,9 +209,9 @@ export interface AiChatResponse {
   session_id: string;
   function_calls: Array<{
     name: string;
-    arguments: Record<string, any>;
+    arguments: Record<string, unknown>;
   }> | null;
-  action: Record<string, any> | null;
+  action: Record<string, unknown> | null;
   log_context_id?: string | null;
 }
 
@@ -222,13 +222,13 @@ export interface ChatSessionDetail {
   team_name: string | null;
   workflow_id: string | null;
   user_id: string | null;
-  session_data: Record<string, any> | null;
-  agent_data: Record<string, any> | null;
-  team_data: Record<string, any> | null;
-  workflow_data: Record<string, any> | null;
-  metadata: Record<string, any> | null;
-  runs: Array<Record<string, any>> | null;
-  summary: Record<string, any> | null;
+  session_data: Record<string, unknown> | null;
+  agent_data: Record<string, unknown> | null;
+  team_data: Record<string, unknown> | null;
+  workflow_data: Record<string, unknown> | null;
+  metadata: Record<string, unknown> | null;
+  runs: Array<Record<string, unknown>> | null;
+  summary: Record<string, unknown> | null;
   created_at: number | null;
   updated_at: number | null;
 

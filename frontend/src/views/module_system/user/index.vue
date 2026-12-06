@@ -692,7 +692,7 @@ const userCrudCols = computed(() =>
 );
 
 const exportQueryParams = computed(() => {
-  const sp = stripPaginationParams(searchParams);
+  const sp = stripPaginationParams(searchParams as Record<string, unknown>);
   const q = cleanEmptyArrayParams(sp) as Record<string, unknown>;
   if (typeof q.status === "string") {
     const s = q.status;

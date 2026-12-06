@@ -40,13 +40,15 @@ import {
 } from "@/utils/table/request";
 
 /** 跨组件实例：同一 dedupeKey 仅一条进行中的网络请求 */
+type AnyApiFn = (params: never) => Promise<unknown>;
+
 const globalListNetworkInflight = new WeakMap<
-  (params: any) => Promise<any>,
+  AnyApiFn,
   Map<string, { sessionKey: string; promise: Promise<unknown> }>
 >();
 
 // --- 类型推导（由 apiFn / 响应类型反推记录类型） ---
-type InferApiParams<T> = T extends (params: infer P) => any ? P : never;
+type InferApiParams<T> = T extends (params: infer P) => unknown ? P : never;
 type UnwrapAxiosResponse<T> = T extends AxiosResponse<infer D> ? D : T;
 type InferRecordType<T> =
   T extends ApiResponse<PageResult<infer U>>
@@ -58,7 +60,7 @@ type InferRecordType<T> =
         : T extends (infer U)[]
           ? U
           : never;
-type ApiRow<TApiFn extends (params: any) => Promise<any>> = InferRecordType<
+type ApiRow<TApiFn extends AnyApiFn> = InferRecordType<
   UnwrapAxiosResponse<Awaited<ReturnType<TApiFn>>>
 >;
 
@@ -70,9 +72,9 @@ type PaginationState = {
 
 /** 表格 Hook 配置（泛型由 apiFn 推导） */
 export interface UseTableConfig<
-  TApiFn extends (params: any) => Promise<any> = (params: any) => Promise<any>,
+  TApiFn extends AnyApiFn = AnyApiFn,
   TRecord = ApiRow<TApiFn>,
-  TParams = InferApiParams<TApiFn>,
+  TParams extends object = InferApiParams<TApiFn> & object,
   TResponse = Awaited<ReturnType<TApiFn>>,
 > {
   /** 核心配置 */
@@ -131,11 +133,9 @@ export interface UseTableConfig<
   };
 }
 
-export function useTable<TApiFn extends (params: any) => Promise<any>>(
-  config: UseTableConfig<TApiFn>
-) {
+export function useTable<TApiFn extends AnyApiFn>(config: UseTableConfig<TApiFn>) {
   type TRecord = ApiRow<TApiFn>;
-  type TParams = InferApiParams<TApiFn>;
+  type TParams = InferApiParams<TApiFn> & object;
   const {
     core: {
       apiFn,
@@ -333,7 +333,7 @@ export function useTable<TApiFn extends (params: any) => Promise<any>>(
     let networkPromise = shared?.sessionKey === sessionKey ? shared.promise : undefined;
     if (!networkPromise) {
       logger.log("HTTP 请求", dedupeKey);
-      networkPromise = (async () => apiFn(requestParams))();
+      networkPromise = (async () => Reflect.apply(apiFn, undefined, [requestParams]))();
       apiRequests.set(dedupeKey, { sessionKey, promise: networkPromise });
       const cleanup = () => {
         if (apiRequests.get(dedupeKey)?.promise === networkPromise) apiRequests.delete(dedupeKey);
