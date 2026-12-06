@@ -166,8 +166,8 @@ export async function redirectToLogin(
       if (router.currentRoute.value.path !== "/login") {
         await router.push(target);
       }
-    } catch (error: any) {
-      ElMessage.error(error?.message ?? String(error));
+    } catch (error) {
+      ElMessage.error(error instanceof Error ? error.message : String(error));
     } finally {
       loginRedirects.delete(sessionKey);
     }

@@ -11,7 +11,7 @@ import { IframeRouteManager } from "../staticRoutes";
 interface ConvertedRoute extends Omit<RouteRecordRaw, "children"> {
   id?: number;
   children?: ConvertedRoute[];
-  component?: RouteRecordRaw["component"] | (() => Promise<any>);
+  component?: RouteRecordRaw["component"];
 }
 
 export class RouteTransformer {

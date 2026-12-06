@@ -381,7 +381,7 @@ class QuickStartManager {
   /**
    * 从路由或菜单信息创建快速链接
    *
-   * @param {any} route - 路由或菜单对象
+   * @param route - 路由或菜单对象
    * @param {string} [customTitle] - 自定义标题（可选）
    * @returns {QuickLink} 创建的快速链接对象
    *
@@ -391,15 +391,25 @@ class QuickStartManager {
    * quickStartManager.addQuickLink(link);
    * ```
    */
-  createQuickLinkFromRoute(route: any, customTitle?: string): QuickLink {
+  createQuickLinkFromRoute(
+    route: {
+      title?: string;
+      name?: unknown;
+      icon?: string;
+      fullPath?: string;
+      path?: string;
+    },
+    customTitle?: string
+  ): QuickLink {
     // 确定最终使用的标题 - 优先使用 customTitle
-    const finalTitle = customTitle || route.title || route.name || "未命名页面";
+    const routeName = typeof route.name === "string" ? route.name : undefined;
+    const finalTitle = customTitle || route.title || routeName || "未命名页面";
 
     return {
       title: finalTitle,
-      icon: route.icon,
-      href: route.fullPath || route.path,
-      id: `route-${route.path.replace(/\//g, "-")}-${Date.now()}`,
+      icon: route.icon ?? "",
+      href: route.fullPath || route.path || "",
+      id: `route-${(route.path ?? "").replace(/\//g, "-")}-${Date.now()}`,
     };
   }
 

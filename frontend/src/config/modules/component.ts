@@ -39,13 +39,15 @@ export const globalComponentsConfig: GlobalComponentConfig[] = [
 /**
  * 全局组件配置接口
  */
+import type { Component } from "vue";
+
 export interface GlobalComponentConfig {
   /** 组件名称 */
   name: string;
   /** 组件标识 */
   key: string;
   /** 组件 */
-  component: any;
+  component: Component;
   /** 是否启用 */
   enabled?: boolean;
   /** 组件描述 */

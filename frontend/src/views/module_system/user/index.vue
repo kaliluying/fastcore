@@ -894,9 +894,9 @@ async function handleOpenDialog(type: "create" | "update" | "detail", id?: numbe
     if (id && userRes) {
       dialogVisible.title = t("system.user.updateTitle");
       Object.assign(formData.value, userRes.data.data);
-      formData.value.role_ids = (userRes.data.data.roles || []).map(
-        (item: any) => item.id as number
-      );
+      formData.value.role_ids = (userRes.data.data.roles || [])
+        .map((item) => item.id)
+        .filter((id): id is number => id !== undefined);
     } else {
       dialogVisible.title = t("system.user.createTitle");
       Object.assign(formData.value, initialFormData);
