@@ -127,7 +127,7 @@ export default [
     ignores: ["**/*.spec.ts", "**/*.d.ts", "src/**/__tests__/**"],
     rules: {
       "no-restricted-syntax": [
-        "warn",
+        "error",
         {
           selector: "TSAnyKeyword",
           message:

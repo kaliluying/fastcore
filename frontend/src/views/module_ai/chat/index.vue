@@ -431,7 +431,6 @@ const toCitations = (value: unknown): ChatCitation[] =>
         (item): item is ChatCitation =>
           typeof item === "object" &&
           item !== null &&
-          typeof (item as Partial<ChatCitation>).id === "string" &&
           typeof (item as Partial<ChatCitation>).title === "string"
       )
     : [];
