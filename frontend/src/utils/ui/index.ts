@@ -2,7 +2,6 @@
 
 import NProgress from "nprogress";
 import { ElLoading } from "element-plus";
-import { setElementThemeColor as applyElementThemeColor } from "./colors";
 import { useSettingsStore } from "@/store/modules/setting.store";
 import { fourDotsSpinnerSvg } from "@/assets/svg/loading";
 import { useTheme } from "@/hooks/core/useTheme";
@@ -23,11 +22,6 @@ NProgress.configure({
 export { NProgress };
 
 export * from "./colors";
-
-/** 保留页面调用方式；底层颜色工具不依赖 Store。 */
-export function setElementThemeColor(color: string): void {
-  applyElementThemeColor(color, useSettingsStore().isDark);
-}
 
 // -----------------------------
 // 加载状态
