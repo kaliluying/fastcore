@@ -25,6 +25,7 @@ class AiPluginSettings(BaseSettings):
     EMBEDDING_PROVIDER: str = "local"
     LOCAL_EMBEDDING_MODEL: str = "BAAI/bge-small-zh-v1.5"
     LOCAL_EMBEDDING_CACHE_DIR: str = str(BASE_DIR / "data" / "fastembed")
+    LOCAL_EMBEDDING_BATCH_SIZE: int = 8
     CHROMA_PERSIST_DIR: str = str(BASE_DIR / "data" / "chroma")
     CHROMA_COLLECTION_NAME: str = "knowledge_base"
     RETRIEVAL_MODE: Literal["vector", "bm25", "hybrid"] = "hybrid"

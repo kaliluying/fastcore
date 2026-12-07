@@ -19,10 +19,13 @@ class EmbeddingClient(Protocol):
 class LocalFastEmbedEmbeddingClient:
     """基于 fastembed 的本地嵌入客户端。"""
 
-    def __init__(self, model_name: str | None = None) -> None:
+    def __init__(self, model_name: str | None = None, batch_size: int | None = None) -> None:
         self.model_name = model_name or settings.LOCAL_EMBEDDING_MODEL
         if not self.model_name.strip():
             raise ValueError("LOCAL_EMBEDDING_MODEL is not configured")
+        self.batch_size = settings.LOCAL_EMBEDDING_BATCH_SIZE if batch_size is None else batch_size
+        if self.batch_size <= 0:
+            raise ValueError("LOCAL_EMBEDDING_BATCH_SIZE must be a positive integer")
         self.model = TextEmbedding(model_name=self.model_name, cache_dir=settings.LOCAL_EMBEDDING_CACHE_DIR)
 
     async def embed_texts(self, texts: list[str]) -> list[list[float]]:
@@ -31,7 +34,7 @@ class LocalFastEmbedEmbeddingClient:
         return await anyio.to_thread.run_sync(self._embed_texts_sync, texts)
 
     def _embed_texts_sync(self, texts: list[str]) -> list[list[float]]:
-        vectors = list(self.model.embed(texts))
+        vectors = list(self.model.embed(texts, batch_size=self.batch_size))
         embeddings = [vector.tolist() if hasattr(vector, "tolist") else list(vector) for vector in vectors]
         _validate_embeddings(embeddings, len(texts))
         return embeddings
@@ -104,6 +107,7 @@ def get_cached_embedding_client(provider: str | None = None) -> EmbeddingClient:
         selected,
         settings.LOCAL_EMBEDDING_MODEL,
         settings.LOCAL_EMBEDDING_CACHE_DIR,
+        str(settings.LOCAL_EMBEDDING_BATCH_SIZE),
         settings.OPENAI_API_KEY,
         settings.OPENAI_BASE_URL,
         settings.OPENAI_EMBEDDING_MODEL,
