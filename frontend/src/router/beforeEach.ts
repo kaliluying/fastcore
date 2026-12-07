@@ -25,14 +25,9 @@ import { nextTick } from "vue";
 import { useSettingsStore, useUserStore, useMenuStore, useWorktabStore } from "@stores";
 import { ROUTE_PATH_LOGIN_ALT, staticRoutes } from "./staticRoutes";
 import { useCommon } from "@/hooks/core/useCommon";
-import {
-  NProgress,
-  setWorktab,
-  setPageTitle,
-  loadingService,
-  ApiStatus,
-  isHttpError,
-} from "@utils";
+import { NProgress, loadingService } from "@/utils/ui";
+import { setWorktab, setPageTitle } from "@/utils/navigation";
+import { ApiStatus, isHttpError } from "@/utils/http";
 import { RouteRegistry } from "./core";
 import { MenuProcessor } from "./MenuProcessor";
 import { Auth } from "@/utils/auth";

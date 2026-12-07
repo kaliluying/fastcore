@@ -1,11 +1,18 @@
 import base64
 import random
 import string
+from functools import lru_cache
 from io import BytesIO
 
 from PIL import Image, ImageDraw, ImageFont
 
 from app.config.setting import settings
+
+
+@lru_cache(maxsize=8)
+def _load_captcha_font(font_path: str, font_size: int) -> ImageFont.FreeTypeFont:
+    """缓存验证码字体对象，避免每次请求重复读盘与解析 TTF。"""
+    return ImageFont.truetype(font=font_path, size=font_size)
 
 
 class CaptchaUtil:
@@ -29,7 +36,7 @@ class CaptchaUtil:
         draw = ImageDraw.Draw(image)
 
         # 使用指定字体
-        font = ImageFont.truetype(font=settings.CAPTCHA_FONT_PATH, size=settings.CAPTCHA_FONT_SIZE)
+        font = _load_captcha_font(settings.CAPTCHA_FONT_PATH, settings.CAPTCHA_FONT_SIZE)
 
         # 计算文本总宽度和高度
         total_width = sum(draw.textbbox((0, 0), char, font=font)[2] for char in captcha_value)
@@ -71,7 +78,7 @@ class CaptchaUtil:
 
         # 将图像数据保存到内存中并转换为base64
         buffer = BytesIO()
-        image.save(buffer, format="PNG", optimize=True)
+        image.save(buffer, format="PNG", compress_level=1)
         base64_string = base64.b64encode(buffer.getvalue()).decode()
 
         return base64_string, captcha_value
@@ -118,7 +125,7 @@ class CaptchaUtil:
         image = Image.new("RGB", (width, height), color=(248, 249, 250))
         draw = ImageDraw.Draw(image)
 
-        font = ImageFont.truetype(font=settings.CAPTCHA_FONT_PATH, size=settings.CAPTCHA_FONT_SIZE)
+        font = _load_captcha_font(settings.CAPTCHA_FONT_PATH, settings.CAPTCHA_FONT_SIZE)
 
         text = f"{num1} {operator} {num2} = ?"
         tb = draw.textbbox((0, 0), text, font=font)
@@ -128,7 +135,7 @@ class CaptchaUtil:
         draw.text((x, y), text, fill=(55, 65, 81), font=font)
 
         buffer = BytesIO()
-        image.save(buffer, format="PNG", optimize=True)
+        image.save(buffer, format="PNG", compress_level=1)
         base64_string = base64.b64encode(buffer.getvalue()).decode()
 
         return base64_string, captcha_value

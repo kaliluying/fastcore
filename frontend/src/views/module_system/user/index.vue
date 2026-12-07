@@ -111,7 +111,7 @@
             <!-- 头像 → 自定义渲染 -->
             <template #avatar="{ row }">
               <ElAvatar v-if="row?.avatar" :src="row?.avatar as string" size="small" />
-              <ElAvatar v-else icon="UserFilled" size="small" />
+              <ElAvatar v-else :icon="UserFilled" size="small" />
             </template>
             <!-- 性别 → 三种状态 Tag -->
             <template #gender="{ row }">

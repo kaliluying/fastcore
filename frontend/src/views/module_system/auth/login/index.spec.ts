@@ -40,7 +40,8 @@ vi.mock("@stores", () => ({
 vi.mock("@/api/module_system/auth", () => ({
   default: { getCaptcha, exchangeOAuthTicket },
 }));
-vi.mock("@utils", () => ({ Auth: { setTokens }, HttpError: class extends Error {} }));
+vi.mock("@/utils/auth", () => ({ Auth: { setTokens } }));
+vi.mock("@/utils/http", () => ({ HttpError: class extends Error {} }));
 
 const routeState = { query: {} as Record<string, unknown> };
 vi.mock("element-plus", () => ({ ElNotification: notification }));

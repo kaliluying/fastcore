@@ -1,14 +1,9 @@
 // Semantic palette shared by the shell and Element Plus.
-// SCSS modules import this file for Element Plus's compile-time color setup;
-// runtime styles consume the matching CSS custom properties below.
+// SCSS modules import _fa-palette.scss for Element Plus's compile-time color setup;
+// runtime styles consume the matching CSS custom properties below (emitted once via styles/index.scss).
 // Early static mock: repository-root dashboard-beautify-preview.html (historical only).
 
-$fa-primary: #3b73e8;
-$fa-success: #0f9d77;
-$fa-warning: #d98a16;
-$fa-danger: #e0514b;
-$fa-error: #e0514b;
-$fa-info: #647387;
+@forward "./fa-palette";
 
 :root {
   --fa-color-canvas: #f4f6fb;

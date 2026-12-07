@@ -3,6 +3,8 @@ import vue from "@vitejs/plugin-vue";
 import autoprefixer from "autoprefixer";
 import fs from "node:fs";
 import path from "node:path";
+import { promisify } from "node:util";
+import zlib from "node:zlib";
 import { fileURLToPath } from "url";
 import vueDevTools from "vite-plugin-vue-devtools";
 import viteCompression from "vite-plugin-compression";
@@ -12,6 +14,7 @@ import ElementPlus from "unplugin-element-plus/vite";
 import { ElementPlusResolver } from "unplugin-vue-components/resolvers";
 import tailwindcss from "@tailwindcss/vite";
 import vitePluginStart from "./build/vitePluginStart.ts";
+import vitePluginIconifySubset from "./build/vitePluginIconifySubset.ts";
 import { sourceAliases } from "./build/sourceAliases.mjs";
 import pkg from "./package.json" with { type: "json" };
 
@@ -113,50 +116,50 @@ export default ({ mode }: { mode: string }) => {
               pure_funcs: ["console.log", "console.info"],
             },
             format: {
-              comments: true,
+              comments: false,
             },
           }
         : {},
       rollupOptions: {
         output: {
           manualChunks(id) {
+            if (id.includes("virtual:iconify-subset")) return "iconify-subset";
+            if (id.includes("assets/map/world.json")) return "world-map";
             if (!id.includes("node_modules")) return;
+            if (id.includes("@element-plus/icons-vue/dist/global")) return "ep-icons-all";
             if (id.includes("echarts") || id.includes("zrender")) return "echarts";
-            if (id.includes("element-plus")) return "element-plus";
             if (id.includes("exceljs")) return "exceljs";
             if (id.includes("highlight.js") || id.includes("highlightjs")) return "highlight";
             if (id.includes("markdown-it")) return "markdown";
-            if (id.includes("@iconify-json")) return "iconify-icons";
-
-            if (id.includes("dayjs")) return "dayjs";
             if (
-              id.includes("vue/") ||
+              id.includes("/vue/") ||
+              id.includes("/@vue/") ||
               id.includes("vue-router") ||
               id.includes("pinia") ||
               id.includes("vue-i18n") ||
+              id.includes("@intlify") ||
               id.includes("@vueuse")
             )
               return "vue-vendor";
-
-            const module = id
-              .toString()
-              .replace(/^.*[/\\]node_modules[/\\]\.pnpm[/\\][^/\\]+[/\\]node_modules[/\\]/, "")
-              .split("node_modules/")
-              .pop()
-              ?.split("/")[0];
+            if (id.includes("axios") || id.includes("node_modules/qs/")) return "http-vendor";
             if (
-              !module ||
-              [
-                "birpc",
-                "hookable",
-                "tslib",
-                "copy-anything",
-                "lodash-unified",
-                "perfect-debounce",
-              ].includes(module)
+              id.includes("element-plus/es/utils") ||
+              id.includes("element-plus/es/hooks") ||
+              id.includes("element-plus/es/tokens") ||
+              id.includes("element-plus/es/constants") ||
+              id.includes("element-plus/es/directives") ||
+              id.includes("element-plus/es/locale") ||
+              /element-plus\/es\/components\/(base|config-provider|icon|button|input|form|checkbox|loading|message|notification|scrollbar|popper|overlay|focus-trap|slot|roving-focus-group|collection|teleport)\//.test(
+                id
+              ) ||
+              id.includes("@floating-ui") ||
+              id.includes("@popperjs") ||
+              id.includes("@ctrl/tinycolor") ||
+              id.includes("async-validator") ||
+              id.includes("@sxzz") ||
+              id.includes("/dayjs/")
             )
-              return;
-            return module;
+              return "ep-core";
           },
           entryFileNames: "js/[name].[hash].js",
           chunkFileNames: "js/[name].[hash].js",
@@ -200,11 +203,12 @@ export default ({ mode }: { mode: string }) => {
         },
       },
       vitePluginStart(),
+      vitePluginIconifySubset(),
       tailwindcss(),
       AutoImport({
         imports: ["vue", "vue-router", "pinia", "@vueuse/core", "vue-i18n"],
         dts: "src/types/import/auto-imports.d.ts",
-        resolvers: [ElementPlusResolver()],
+        resolvers: [ElementPlusResolver({ importStyle: "sass" })],
         eslintrc: {
           enabled: true,
           filepath: "./.auto-import.json",
@@ -215,19 +219,54 @@ export default ({ mode }: { mode: string }) => {
       Components({
         dirs: ["src/components"],
         dts: "src/types/import/components.d.ts",
-        resolvers: [ElementPlusResolver()],
+        resolvers: [ElementPlusResolver({ importStyle: "sass" })],
       }),
       ElementPlus({
         useSource: true,
       }),
       viteCompression({
-        verbose: false, // 是否在控制台输出压缩结果
-        disable: false, // 是否禁用
-        algorithm: "gzip", // 压缩算法
-        ext: ".gz", // 压缩后的文件名后缀
-        threshold: 10240, // 只有大小大于该值的资源会被处理 10240B = 10KB
-        deleteOriginFile: false, // 压缩后是否删除原文件
+        verbose: false,
+        disable: false,
+        algorithm: "gzip",
+        ext: ".gz",
+        threshold: 1024,
+        compressionOptions: { level: 9 },
+        deleteOriginFile: false,
       }),
+      {
+        name: "fastcore-brotli-compression",
+        apply: "build",
+        enforce: "post",
+        async closeBundle() {
+          const outDir = path.resolve(__dirname, "dist");
+          if (!fs.existsSync(outDir)) return;
+          const brotli = promisify(zlib.brotliCompress);
+          const brotliOpts = {
+            params: {
+              [zlib.constants.BROTLI_PARAM_QUALITY]: 9,
+              [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
+            },
+          };
+          const targets: string[] = [];
+          const collect = (dir: string) => {
+            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+              const full = path.join(dir, entry.name);
+              if (entry.isDirectory()) collect(full);
+              else if (/\.(js|mjs|json|css|html|svg)$/i.test(entry.name)) targets.push(full);
+            }
+          };
+          collect(outDir);
+          await Promise.all(
+            targets.map(async (filePath) => {
+              const stat = await fs.promises.stat(filePath);
+              if (stat.size < 1024) return;
+              const raw = await fs.promises.readFile(filePath);
+              const compressed = await brotli(raw, brotliOpts);
+              await fs.promises.writeFile(`${filePath}.br`, compressed);
+            })
+          );
+        },
+      },
       /** 仅开发启用：避免生产包体积膨胀与运行期 DevTools 开销 */
       ...(isProduction ? [] : [vueDevTools()]),
     ],

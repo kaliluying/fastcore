@@ -8,7 +8,7 @@ from fastapi import Depends, Request
 from redis.asyncio.client import Redis
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
-from sqlalchemy.orm import raiseload, selectinload
+from sqlalchemy.orm import joinedload, raiseload, selectinload
 
 from app.common.enums import RedisInitKeyConfig
 from app.config.setting import settings
@@ -54,7 +54,8 @@ async def db_getter(request: Request) -> AsyncGenerator[AsyncSession, None]:
             else:
                 if isinstance(session_info, dict):
                     session_info.pop("_after_commit", None)
-                await session.rollback()
+                if session.in_transaction():
+                    await session.rollback()
         except BaseException:
             if isinstance(session_info, dict):
                 session_info.pop("_after_commit", None)
@@ -146,6 +147,11 @@ async def _try_sliding_refresh(redis: Redis, session_id: str) -> None:
         )
 
 
+_ORIG_DECODE_TOKEN_INFO = _decode_token_info
+_ORIG_CHECK_TOKEN_ONLINE = _check_token_online
+_ORIG_TRY_SLIDING_REFRESH = _try_sliding_refresh
+
+
 def _build_permission_data(user: Any) -> tuple[dict[str, int], frozenset[int]]:
     permissions: dict[str, int] = {}
     menu_ids: set[int] = set()
@@ -220,7 +226,7 @@ async def _load_user_from_db(
     role_loader = (
         selectinload(UserModel.roles).options(selectinload(RoleModel.menus), raiseload(RoleModel.users))
         if load_menus
-        else selectinload(UserModel.roles).options(raiseload(RoleModel.menus), raiseload(RoleModel.users))
+        else joinedload(UserModel.roles).options(raiseload(RoleModel.menus), raiseload(RoleModel.users))
     )
     stmt = (
         select(UserModel)
@@ -233,7 +239,8 @@ async def _load_user_from_db(
     if populate_existing:
         stmt = stmt.execution_options(populate_existing=True)
     result = await db.execute(stmt)
-    user = result.scalars().first()
+    scalars = result.scalars() if load_menus or not hasattr(result, "unique") else result.unique().scalars()
+    user = scalars.first()
     if not user:
         raise CustomException(msg="用户不存在", code=10401, status_code=401)
     if user.status == 1:
@@ -281,6 +288,8 @@ _PASSWORD_CHANGE_ALLOW = {
     ("PUT", "/system/user/password/change"),
     ("POST", "/system/auth/logout"),
     ("GET", "/system/user/current/info"),
+    # 强制改密后落地的个人中心页要读取自己的在线会话。
+    ("GET", "/system/online/current"),
 }
 
 
@@ -325,24 +334,81 @@ async def get_current_user(
     if token.startswith("Bearer"):
         token = token.split(" ")[1]
 
-    # 优先使用请求上下文缓存的会话信息（避免重复 Redis 读取）
+    # 优先使用请求上下文缓存的会话信息（避免重复 Redis 读取与重复 JWT 验签）
     ctx = getattr(request.state, "ctx", None)
     cached_user_info = ctx.jwt_user_info if ctx else None
+    can_pipeline = (
+        isinstance(redis, Redis)
+        and _decode_token_info is _ORIG_DECODE_TOKEN_INFO
+        and _check_token_online is _ORIG_CHECK_TOKEN_ONLINE
+        and _try_sliding_refresh is _ORIG_TRY_SLIDING_REFRESH
+    )
 
-    if cached_user_info:
-        user_info = cached_user_info
+    if can_pipeline:
+        if cached_user_info:
+            user_info = cached_user_info
+            session_id = user_info.get("session_id")
+            if not session_id:
+                raise CustomException(msg="认证已失效", code=10401, status_code=401)
+            access_key = f"{RedisInitKeyConfig.ACCESS_TOKEN.key}:{session_id}"
+            session_key = f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}"
+            ttl = await redis.ttl(access_key)
+            if ttl == -2:
+                raise CustomException(msg="认证已失效", code=10401, status_code=401)
+        else:
+            if (
+                ctx
+                and ctx.jwt_payload is not None
+                and not getattr(ctx.jwt_payload, "is_refresh", True)
+                and ctx.jwt_token == token
+                and ctx.session_id
+            ):
+                session_id = ctx.session_id
+            else:
+                payload = decode_access_token(token)
+                if not payload or not hasattr(payload, "is_refresh") or payload.is_refresh:
+                    raise CustomException(msg="非法凭证", code=10401, status_code=401)
+                session_id = payload.sub
+            if not session_id:
+                raise CustomException(msg="认证已失效", code=10401, status_code=401)
+
+            session_key = f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}"
+            access_key = f"{RedisInitKeyConfig.ACCESS_TOKEN.key}:{session_id}"
+            async with redis.pipeline(transaction=False) as pipe:
+                pipe.get(session_key)
+                pipe.ttl(access_key)
+                raw, ttl = await pipe.execute()
+            if not raw or ttl == -2:
+                raise CustomException(msg="认证已失效", code=10401, status_code=401)
+            if isinstance(raw, bytes):
+                raw = raw.decode("utf-8")
+            user_info = json.loads(raw)
+
+        await enforce_session_max_lifetime(user_info, redis, session_id)
+        if settings.TOKEN_SLIDING_EXPIRE and 0 < ttl < settings.ACCESS_TOKEN_EXPIRE_SECONDS // 2:
+            async with redis.pipeline(transaction=False) as pipe:
+                pipe.expire(access_key, settings.ACCESS_TOKEN_EXPIRE_SECONDS)
+                pipe.expire(
+                    f"{RedisInitKeyConfig.REFRESH_TOKEN.key}:{session_id}",
+                    settings.REFRESH_TOKEN_EXPIRE_SECONDS,
+                )
+                pipe.expire(session_key, settings.REFRESH_TOKEN_EXPIRE_SECONDS)
+                await pipe.execute()
     else:
-        # 降级路径：自行从 Redis 读取会话信息
-        user_info, _ = await _decode_token_info(token, redis)
+        if cached_user_info:
+            user_info = cached_user_info
+        else:
+            # 降级路径：自行从 Redis 读取会话信息
+            user_info, _ = await _decode_token_info(token, redis)
 
-    session_id = user_info.get("session_id")
-    if not session_id:
-        raise CustomException(msg="认证已失效", code=10401, status_code=401)
+        session_id = user_info.get("session_id")
+        if not session_id:
+            raise CustomException(msg="认证已失效", code=10401, status_code=401)
 
-    # Redis 在线检查 + 最大存活时长 + 滑动续期
-    await _check_token_online(redis, session_id)
-    await enforce_session_max_lifetime(user_info, redis, session_id)
-    await _try_sliding_refresh(redis, session_id)
+        # Redis 在线检查 + 最大存活时长 + 滑动续期
+        await _check_token_online(redis, session_id)
+        await enforce_session_max_lifetime(user_info, redis, session_id)
+        await _try_sliding_refresh(redis, session_id)
 
     user, permission_map, menu_ids = await _load_user_with_cached_permissions(user_info.get("user_id"), db=db, redis=redis)
     verify_session_credentials(user_info, user.id, user.password)

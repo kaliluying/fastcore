@@ -1,8 +1,8 @@
 // 优化 Element Plus 组件库默认样式
-// 颜色 hex 全部从 _fa-tokens.scss 引入，保证整个项目只有一处定义业务色。
+// 颜色 hex 全部从 _fa-palette.scss 引入，保证整个项目只有一处定义业务色。
 // 运行时 setElementThemeColor() 仍会覆盖 --el-color-primary（用户可切换主题色）。
 
-@use "../core/fa-tokens" as *;
+@use "../core/fa-palette" as *;
 
 :root {
   // Quiet Operations — map El Plus structure tokens to semantic tokens

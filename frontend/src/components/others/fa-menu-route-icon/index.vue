@@ -23,10 +23,13 @@
 </template>
 
 <script setup lang="ts">
-import { computed } from "vue";
+import { computed, ref, watchEffect } from "vue";
 import {
   elementMenuIconToEpIconify,
+  hasLocalRemixMapping,
   isElementPlusStoredIcon,
+  isIconifyStoredIcon,
+  loadElementPlusIcons,
   resolveElementPlusIconComponent,
   resolveIconForFaSvgIcon,
 } from "@utils";
@@ -43,9 +46,23 @@ interface Props {
 
 const props = withDefaults(defineProps<Props>(), {});
 
+const epIconsVersion = ref(0);
 const trimmedIcon = computed(() => props.icon?.trim() ?? "");
 
-const elementComponent = computed(() => resolveElementPlusIconComponent(trimmedIcon.value));
+watchEffect(() => {
+  const icon = trimmedIcon.value;
+  if (!icon || isIconifyStoredIcon(icon)) return;
+  if (isElementPlusStoredIcon(icon) || !hasLocalRemixMapping(icon)) {
+    void loadElementPlusIcons().then(() => {
+      epIconsVersion.value++;
+    });
+  }
+});
+
+const elementComponent = computed(() => {
+  void epIconsVersion.value;
+  return resolveElementPlusIconComponent(trimmedIcon.value);
+});
 
 /** 仅带 `el-icon-` 却解析不出 EP 组件时走 ep 兜底，裸名无效则仍按自定义 SVG 处理 */
 const isInvalidElementPrefix = computed(

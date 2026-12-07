@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 from collections.abc import Iterable
+from typing import Any
 
 from redis.asyncio.client import Redis
 
@@ -17,6 +18,8 @@ from app.core.redis_crud import RedisCURD
 
 _PREFIX = "auth:permission:"
 _TTL_SECONDS = 300
+_MENUS_CACHE_KEY = "auth:menus:active"
+_MENUS_TTL_SECONDS = 300
 
 
 async def get_permission_cache(redis: Redis, user_id: int) -> tuple[dict[str, int], frozenset[int]] | None:
@@ -72,11 +75,46 @@ async def set_permission_cache(
     return False
 
 
+async def get_active_menus_cache(redis: Redis | None) -> list[dict[str, Any]] | None:
+    """读取全量启用菜单缓存；未命中或异常时返回 ``None`` 降级查库。"""
+    if redis is None:
+        return None
+    try:
+        raw = await RedisCURD(redis).get(_MENUS_CACHE_KEY)
+        if not raw:
+            return None
+        if isinstance(raw, bytes):
+            raw = raw.decode("utf-8")
+        payload = json.loads(raw)
+        if not isinstance(payload, list):
+            return None
+        return [item for item in payload if isinstance(item, dict)]
+    except Exception as exc:
+        logger.warning(f"读取活跃菜单缓存失败，回退数据库: {exc}")
+        return None
+
+
+async def set_active_menus_cache(redis: Redis | None, menus: list[dict[str, Any]]) -> bool:
+    """写入全量启用菜单缓存。"""
+    if redis is None:
+        return False
+    try:
+        return await RedisCURD(redis).set(
+            key=_MENUS_CACHE_KEY,
+            value=json.dumps(menus, ensure_ascii=False, default=str),
+            expire=_MENUS_TTL_SECONDS,
+        )
+    except Exception as exc:
+        logger.warning(f"写入活跃菜单缓存失败: {exc}")
+        return False
+
+
 async def clear_permission_cache(redis: Redis | None, user_id: int | None = None) -> None:
-    """清理权限缓存；角色/菜单变更传 ``None`` 清全部，单用户变更可传 ``user_id``。"""
+    """清理权限缓存；角色/菜单变更传 ``None`` 清全部（含活跃菜单缓存），单用户变更可传 ``user_id``。"""
     if redis is None:
         raise RuntimeError("权限缓存不可用，无法确认授权已撤销")
     if user_id is not None:
         await RedisCURD(redis).delete(f"{_PREFIX}{user_id}")
         return
     await RedisCURD(redis).clear(f"{_PREFIX}*", required=True)
+    await RedisCURD(redis).delete(_MENUS_CACHE_KEY)

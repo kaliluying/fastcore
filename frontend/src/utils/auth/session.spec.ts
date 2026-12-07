@@ -7,7 +7,11 @@ vi.mock("element-plus", () => ({
   ElMessage: { error: vi.fn(), success: vi.fn() },
 }));
 vi.mock("@/locales", () => ({ $t: (key: string) => key }));
-vi.mock("@/utils/navigation", () => ({ setPageTitle: vi.fn() }));
+vi.mock("@/utils/navigation", () => ({ setPageTitle: vi.fn(), setWorktab: vi.fn() }));
+vi.mock("@/utils/ui", () => ({
+  NProgress: { start: vi.fn(), done: vi.fn(), remove: vi.fn() },
+  loadingService: { showLoading: vi.fn(), hideLoading: vi.fn() },
+}));
 vi.mock("@/utils/storage", () => ({
   StorageConfig: { LAST_USER_ID_KEY: "last-user" },
 }));

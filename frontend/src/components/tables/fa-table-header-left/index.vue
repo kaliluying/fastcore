@@ -76,10 +76,10 @@
             </ElButton>
             <template #dropdown>
               <ElDropdownMenu>
-                <ElDropdownItem icon="Check" @click="$emit('more', 0)">
+                <ElDropdownItem :icon="Check" @click="$emit('more', 0)">
                   {{ t("tableExtra.toolbarBatchEnable") }}
                 </ElDropdownItem>
-                <ElDropdownItem icon="CircleClose" @click="$emit('more', 1)">
+                <ElDropdownItem :icon="CircleClose" @click="$emit('more', 1)">
                   {{ t("tableExtra.toolbarBatchDisable") }}
                 </ElDropdownItem>
               </ElDropdownMenu>
@@ -92,7 +92,15 @@
 </template>
 
 <script setup lang="ts">
-import { ArrowDown, Delete, Download, Plus, Upload } from "@element-plus/icons-vue";
+import {
+  ArrowDown,
+  Check,
+  CircleClose,
+  Delete,
+  Download,
+  Plus,
+  Upload,
+} from "@element-plus/icons-vue";
 import { computed } from "vue";
 import { t } from "@/locales";
 import type { FaTableHeaderLeftConfigButton } from "@/components/modal/types";

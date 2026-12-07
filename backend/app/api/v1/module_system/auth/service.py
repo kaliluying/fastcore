@@ -1,9 +1,11 @@
 ﻿
+import asyncio
 import hashlib
 import json
 import secrets
 import uuid
 from datetime import UTC, datetime, timedelta
+from functools import lru_cache
 from typing import NewType
 
 import ua_parser
@@ -190,6 +192,15 @@ def _locked_message() -> str:
     return "登录失败次数过多，请稍后再试"
 
 
+@lru_cache(maxsize=512)
+def _parse_user_agent(user_agent: str) -> tuple[str, str]:
+    """缓存常用 User-Agent 的解析结果，避免重复正则匹配。"""
+    ua_result = ua_parser.parse(user_agent)
+    os_family = ua_result.os.family if ua_result.os else "Unknown"
+    browser_family = ua_result.user_agent.family if ua_result.user_agent else "Unknown"
+    return os_family, browser_family
+
+
 class LoginService:
     """登录认证服务。"""
 
@@ -205,11 +216,9 @@ class LoginService:
         db: AsyncSession,
     ) -> LoginSchema:
         """用户认证。"""
-        ua_result = ua_parser.parse(request.headers.get("user-agent"))
+        _login_os, _login_browser = _parse_user_agent(request.headers.get("user-agent") or "")
         request_ip = _resolve_request_ip(request)
         login_location = await IpLocalUtil.resolve_location_for_log(request_ip)
-        _login_os = ua_result.os.family if ua_result.os else "Unknown"
-        _login_browser = ua_result.user_agent.family if ua_result.user_agent else "Unknown"
         _login_username = login_form.username
 
         failure_count = await _get_login_failure_count(redis, _login_username, request_ip)
@@ -234,7 +243,11 @@ class LoginService:
         auth = AuthSchema(db=db, check_data_scope=False)
         user = await UserCRUD(auth).get(username=login_form.username)
 
-        if not user or not PwdUtil.verify_password(plain_password=login_form.password, password_hash=user.password):
+        if not user or not await asyncio.to_thread(
+            PwdUtil.verify_password,
+            plain_password=login_form.password,
+            password_hash=user.password,
+        ):
             failure_count = await _record_login_failure(redis, _login_username, request_ip)
             await _write_login_log(
                 db=db,
@@ -316,9 +329,7 @@ class LoginService:
         """创建访问令牌和刷新令牌。"""
         session_id = str(uuid.uuid4())
         request_ip = _resolve_request_ip(request)
-        ua_result = ua_parser.parse(request.headers.get("user-agent") or "")
-        login_os = ua_result.os.family if ua_result.os else "Unknown"
-        login_browser = ua_result.user_agent.family if ua_result.user_agent else "Unknown"
+        login_os, login_browser = _parse_user_agent(request.headers.get("user-agent") or "")
 
         login_location = await IpLocalUtil.resolve_location_for_log(request_ip)
 
@@ -527,7 +538,7 @@ class CaptchaService:
         全局开关关闭时仍允许调用，以便登录页在连续失败后展示验证码。
         """
 
-        captcha_base64, captcha_value = CaptchaUtil.captcha_arithmetic()
+        captcha_base64, captcha_value = await asyncio.to_thread(CaptchaUtil.captcha_arithmetic)
         captcha_key = get_random_character()
 
         redis_key = f"{RedisInitKeyConfig.CAPTCHA_CODES.key}:{captcha_key}"

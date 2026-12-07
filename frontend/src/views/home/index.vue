@@ -103,6 +103,7 @@ defineOptions({ name: "Home", inheritAttrs: false });
 type HealthState = "loading" | "healthy" | "degraded" | "unavailable";
 
 const HEALTH_REFRESH_INTERVAL = 30_000;
+const ACTIVATE_REFRESH_MIN_INTERVAL = 15_000;
 const menuStore = useMenuStore();
 const userStore = useUserStore();
 const canViewLoginTrend = computed(
@@ -192,6 +193,7 @@ const healthState = ref<HealthState>("loading");
 const healthData = ref<HealthReadiness | null>(null);
 const healthLoading = ref(false);
 const hasLoaded = ref(false);
+let lastLoadedAt = 0;
 const healthDescription = computed(() => {
   if (healthState.value === "unavailable") return t("system.home.healthUnavailable");
   if (!healthData.value) return "";
@@ -258,6 +260,7 @@ async function loadHealthStatus(): Promise<void> {
   } finally {
     healthLoading.value = false;
     hasLoaded.value = true;
+    lastLoadedAt = Date.now();
   }
 }
 
@@ -284,7 +287,9 @@ async function loadWorkspaceStats(): Promise<void> {
 let healthRefreshTimer: number | undefined;
 const startHealthTimer = () => {
   if (healthRefreshTimer === undefined) {
-    healthRefreshTimer = window.setInterval(() => void loadHealthStatus(), HEALTH_REFRESH_INTERVAL);
+    healthRefreshTimer = window.setInterval(() => {
+      if (!document.hidden) void loadHealthStatus();
+    }, HEALTH_REFRESH_INTERVAL);
   }
 };
 
@@ -296,6 +301,7 @@ const stopHealthTimer = () => {
 };
 
 onMounted(() => {
+  lastLoadedAt = Date.now();
   void loadHealthStatus();
   void loadWorkspaceStats();
   startHealthTimer();
@@ -303,8 +309,11 @@ onMounted(() => {
 
 onActivated(() => {
   if (hasLoaded.value) {
-    void loadHealthStatus();
-    void loadWorkspaceStats();
+    if (Date.now() - lastLoadedAt > ACTIVATE_REFRESH_MIN_INTERVAL) {
+      lastLoadedAt = Date.now();
+      void loadHealthStatus();
+      void loadWorkspaceStats();
+    }
     startHealthTimer();
   }
 });

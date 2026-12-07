@@ -9,8 +9,8 @@
 
 // 引入 Element Plus 暗黑主题 CSS 变量
 @use "element-plus/theme-chalk/src/dark/css-vars.scss" as *;
-// 引入主题色 token 单一来源（与 element-plus-theme.scss 共用）
-@use "../core/fa-tokens" as *;
+// 引入主题色 Sass 变量（仅变量，不重复生成 CSS Token）
+@use "../core/fa-palette" as *;
 
 // Dark surface tokens matching the dashboard preview.
 html.dark {

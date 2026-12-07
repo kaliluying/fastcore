@@ -77,7 +77,7 @@
                   @click="selectIcon(icon)"
                 >
                   <ElIcon>
-                    <component :is="icon" />
+                    <component :is="elementIconMap[icon]" />
                   </ElIcon>
                 </li>
               </ul>
@@ -91,12 +91,16 @@
 
 <script setup lang="ts">
 defineOptions({ name: "FaIconSelect" });
-import * as ElementPlusIconsVue from "@element-plus/icons-vue";
+import type { Component } from "vue";
+import { ArrowDown, CircleClose } from "@element-plus/icons-vue";
 import type { TabsPaneContext } from "element-plus";
 import { t } from "@/locales";
 import {
-  listLocalIconBasenames,
+  hasLocalRemixMapping,
+  isElementPlusStoredIcon,
   isIconifyStoredIcon,
+  listLocalIconBasenames,
+  loadElementPlusIcons,
   resolveElementPlusIconComponent,
   resolveIconForFaSvgIcon,
 } from "@utils";
@@ -123,16 +127,30 @@ const popoverVisible = ref(false);
 const activeTab = ref("svg");
 
 const svgIcons = ref<string[]>([]);
-const elementIcons = ref<string[]>(Object.keys(ElementPlusIconsVue));
+const elementIconMap = shallowRef<Record<string, Component>>({});
+const elementIcons = ref<string[]>([]);
+const epLoadedTick = ref(0);
 const selectedIcon = defineModel<string | undefined>("modelValue", {
   default: "",
 });
 
 const filterText = ref("");
 const filteredSvgIcons = ref<string[]>([]);
-const filteredElementIcons = ref<string[]>(elementIcons.value);
+const filteredElementIcons = ref<string[]>([]);
 
-const elementIconComp = computed(() => resolveElementPlusIconComponent(selectedIcon.value));
+const elementIconComp = computed(() => {
+  void epLoadedTick.value;
+  return resolveElementPlusIconComponent(selectedIcon.value);
+});
+
+async function ensureElementIconsLoaded(): Promise<void> {
+  if (elementIcons.value.length > 0) return;
+  const map = await loadElementPlusIcons();
+  elementIconMap.value = map;
+  elementIcons.value = Object.keys(map);
+  epLoadedTick.value++;
+  filterIcons();
+}
 
 function loadIcons() {
   svgIcons.value = listLocalIconBasenames();
@@ -141,6 +159,9 @@ function loadIcons() {
 
 function handleTabClick(tabPane: TabsPaneContext) {
   activeTab.value = String(tabPane.props.name ?? "");
+  if (activeTab.value === "element") {
+    void ensureElementIconsLoaded();
+  }
   filterIcons();
 }
 
@@ -179,15 +200,16 @@ function clearSelectedIcon() {
   selectedIcon.value = "";
 }
 
-onMounted(() => {
+onMounted(async () => {
   loadIcons();
   if (selectedIcon.value) {
     const raw = selectedIcon.value.trim();
-    const epKey = raw.replace(/^el-icon-/i, "");
-    if (elementIcons.value.includes(epKey)) {
-      activeTab.value = "element";
-    } else if (isIconifyStoredIcon(raw)) {
-      activeTab.value = "svg";
+    if (isElementPlusStoredIcon(raw) || (!isIconifyStoredIcon(raw) && !hasLocalRemixMapping(raw))) {
+      await ensureElementIconsLoaded();
+      const epKey = raw.replace(/^el-icon-/i, "");
+      if (elementIcons.value.includes(epKey)) {
+        activeTab.value = "element";
+      }
     } else {
       activeTab.value = "svg";
     }

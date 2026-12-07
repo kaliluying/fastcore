@@ -9,7 +9,8 @@ import { useBreakpoints } from "@vueuse/core";
 import { useSettingsStore } from "@stores";
 import { MenuTypeEnum } from "@/enums/appEnum";
 import AppConfig from "@/config";
-import { StorageConfig, toggleTransition } from "@utils";
+import { StorageConfig } from "@/utils/storage";
+import { toggleTransition } from "@/utils/ui";
 
 export function useAppBootstrap() {
   /** 设置面板移除后仍需在启动时应用的 DOM / 布局偏好 */

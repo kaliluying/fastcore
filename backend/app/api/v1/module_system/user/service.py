@@ -5,6 +5,7 @@ from typing import Any
 from fastapi import UploadFile
 from openpyxl import load_workbook
 from pydantic import ValidationError
+from sqlalchemy import inspect as sa_inspect
 from sqlalchemy.exc import SQLAlchemyError
 
 from app.api.v1.module_platform.menu.crud import MenuCRUD
@@ -15,7 +16,11 @@ from app.core.base_schema import AuthSchema, BatchSetAvailable
 from app.core.dependencies import schedule_after_commit
 from app.core.exceptions import CustomException
 from app.core.logger import logger
-from app.core.permission_cache import clear_permission_cache
+from app.core.permission_cache import (
+    clear_permission_cache,
+    get_active_menus_cache,
+    set_active_menus_cache,
+)
 from app.utils.common_util import traversal_to_tree
 from app.utils.excel_util import ExcelUtil
 from app.utils.hash_bcrpy_util import PwdUtil
@@ -31,6 +36,47 @@ from .schema import (
     UserQueryParam,
     UserUpdateSchema,
 )
+
+_AUDIT_REL_NAMES = frozenset({"created_by", "updated_by", "deleted_by"})
+
+
+class _SafeUserProxy:
+    """在校验当前用户输出时屏蔽未预加载的审计关系和角色菜单，避免触发额外 SQL 或 raiseload。"""
+
+    def __init__(self, target: Any, overrides: dict[str, Any]) -> None:
+        self._target = target
+        self._overrides = overrides
+
+    def __getattr__(self, name: str) -> Any:
+        if name in self._overrides:
+            return self._overrides[name]
+        return getattr(self._target, name)
+
+
+def _validate_current_user_out(user: Any) -> UserOutSchema:
+    if not hasattr(user, "_sa_instance_state"):
+        return UserOutSchema.model_validate(user)
+
+    user_unloaded = sa_inspect(user).unloaded
+    overrides: dict[str, Any] = dict.fromkeys(user_unloaded & _AUDIT_REL_NAMES)
+    if "roles" not in user_unloaded:
+        wrapped_roles: list[Any] = []
+        roles_changed = False
+        for role in getattr(user, "roles", None) or []:
+            if hasattr(role, "_sa_instance_state"):
+                role_unloaded = sa_inspect(role).unloaded
+                role_overrides: dict[str, Any] = dict.fromkeys(role_unloaded & _AUDIT_REL_NAMES)
+                if "menus" in role_unloaded:
+                    role_overrides["menus"] = []
+                if role_overrides:
+                    wrapped_roles.append(_SafeUserProxy(role, role_overrides))
+                    roles_changed = True
+                    continue
+            wrapped_roles.append(role)
+        if roles_changed:
+            overrides["roles"] = wrapped_roles
+
+    return UserOutSchema.model_validate(_SafeUserProxy(user, overrides) if overrides else user)
 
 
 class UserService:
@@ -174,14 +220,24 @@ class UserService:
     async def current_info(self) -> UserOutSchema:
         if not self.auth.user or not self.auth.user.id:
             raise CustomException(msg="该数据不存在")
-        user = await UserCRUD(self.auth).get(id=self.auth.user.id)
-        user_dict = UserOutSchema.model_validate(user)
+
+        user = self.auth.user
+        if not hasattr(user, "_sa_instance_state") or "roles" in sa_inspect(user).unloaded:
+            user = await UserCRUD(self.auth).get(id=self.auth.user.id)
+        user_dict = _validate_current_user_out(user)
+
         if self.auth.user and self.auth.user.is_superuser:
-            menu_all = await MenuCRUD(self.auth).tree_list(
-                search={"type": ("in", [1, 2, 3, 4]), "status": 0},
-                order_by=[{"order": "asc"}],
-            )
-            menus = [MenuOutSchema.model_validate(menu) for menu in menu_all]
+            cached_menus = await get_active_menus_cache(self.auth.redis)
+            if cached_menus is not None:
+                menus = [MenuOutSchema.model_validate(item) for item in cached_menus]
+            else:
+                menu_all = await MenuCRUD(self.auth).tree_list(
+                    search={"type": ("in", [1, 2, 3, 4]), "status": 0},
+                    order_by=[{"order": "asc"}],
+                )
+                menus = [MenuOutSchema.model_validate(menu) for menu in menu_all]
+                if self.auth.redis is not None:
+                    await set_active_menus_cache(self.auth.redis, [menu.model_dump() for menu in menus])
         else:
             if self.auth.menu_ids is not None:
                 menu_ids = set(self.auth.menu_ids)
@@ -194,17 +250,28 @@ class UserService:
                     if menu.status == 0 and not getattr(menu, "is_deleted", False)
                 }
 
-            menus = (
-                [
+            if not menu_ids:
+                menus = []
+            elif self.auth.redis is not None:
+                cached_menus = await get_active_menus_cache(self.auth.redis)
+                if cached_menus is not None:
+                    menus = [MenuOutSchema.model_validate(item) for item in cached_menus if item.get("id") in menu_ids]
+                else:
+                    all_active = await MenuCRUD(AuthSchema(db=self.auth.db, check_data_scope=False)).tree_list(
+                        search={"type": ("in", [1, 2, 3, 4]), "status": 0},
+                        order_by=[{"order": "asc"}],
+                    )
+                    all_models = [MenuOutSchema.model_validate(menu) for menu in all_active]
+                    await set_active_menus_cache(self.auth.redis, [menu.model_dump() for menu in all_models])
+                    menus = [menu for menu in all_models if menu.id in menu_ids]
+            else:
+                menus = [
                     MenuOutSchema.model_validate(menu)
                     for menu in await MenuCRUD(self.auth).tree_list(
                         search={"id": ("in", list(menu_ids))},
                         order_by=[{"order": "asc"}],
                     )
                 ]
-                if menu_ids
-                else []
-            )
         from app.core.modules import get_modules, menu_is_active
 
         menus = [menu for menu in menus if menu_is_active(permission=menu.permission, route_name=menu.route_name)]

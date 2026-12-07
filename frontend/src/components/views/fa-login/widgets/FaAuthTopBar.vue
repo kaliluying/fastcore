@@ -145,7 +145,7 @@ import { useI18n } from "vue-i18n";
 import { useSettingsStore, useUserStore } from "@stores";
 import { useHeaderBar } from "@/hooks/core/useHeaderBar";
 import { useTheme } from "@/hooks/core/useTheme";
-import { themeAnimation } from "@utils";
+import { themeAnimation } from "@/utils/ui";
 import { languageOptions } from "@/locales";
 import type { LanguageEnum } from "@/enums/appEnum";
 import { SystemThemeEnum } from "@/enums/appEnum";

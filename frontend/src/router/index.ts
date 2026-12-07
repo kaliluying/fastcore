@@ -1,6 +1,7 @@
 import type { App } from "vue";
 import { HOME_ROUTE_NAME, ROOT_LAYOUT_ROUTE_NAME } from "./staticRoutes";
 import { router } from "./instance";
+import { setupBeforeEachGuard } from "./beforeEach";
 import { setupAfterEachGuard } from "./afterEach";
 import "@utils/ui";
 
@@ -16,7 +17,6 @@ import "@utils/ui";
 export { router };
 
 export async function initRouter(app: App<Element>): Promise<void> {
-  const { setupBeforeEachGuard } = await import("./beforeEach");
   setupBeforeEachGuard(router);
   setupAfterEachGuard(router);
   app.use(router);

@@ -9,8 +9,10 @@ _correlation_id: ContextVar[str] = ContextVar("correlation_id", default="")
 def set_correlation_id(cid: str) -> Token:
     return _correlation_id.set(cid)
 
+
 def get_correlation_id() -> str:
     return _correlation_id.get()
+
 
 def reset_correlation_id(token: Token) -> None:
     _correlation_id.reset(token)
@@ -27,3 +29,4 @@ class RequestContext:
     user_username: str | None = None
     session_info: dict[str, Any] | None = None
     login_location: str | None = None
+    jwt_token: str | None = None

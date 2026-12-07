@@ -51,7 +51,8 @@
           class="trend-chart"
           :aria-label="t('system.home.trendChartAria')"
         >
-          <FaLineChart
+          <AsyncLineChart
+            ref="lineChartRef"
             :data="chartSeries"
             :x-axis-data="chartLabels"
             :colors="chartColors"
@@ -103,17 +104,27 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onActivated, onDeactivated, onMounted, onUnmounted, ref } from "vue";
+import {
+  computed,
+  defineAsyncComponent,
+  onActivated,
+  onDeactivated,
+  onMounted,
+  onUnmounted,
+  ref,
+} from "vue";
 import { usePreferredReducedMotion, useResizeObserver } from "@vueuse/core";
 import { useSettingsStore } from "@stores";
 import { ApiStatus, getCssVar, HttpError } from "@utils";
 import DashboardAPI, { type LoginTrendItem } from "@/api/module_common/dashboard";
-import FaLineChart from "@/components/charts/fa-line-chart/index.vue";
-import { echarts } from "@/plugins/echarts";
 import type { LineDataItem } from "@/types/component/chart";
 import { t } from "@/locales";
 
 defineOptions({ name: "LoginTrend" });
+
+const AsyncLineChart = defineAsyncComponent(
+  () => import("@/components/charts/fa-line-chart/index.vue")
+);
 
 const REFRESH_INTERVAL = 60_000;
 const settingsStore = useSettingsStore();
@@ -125,9 +136,9 @@ const isAuthBlocked = ref(false);
 const preferredMotion = usePreferredReducedMotion();
 const reducedMotion = computed(() => preferredMotion.value === "reduce");
 const trendChart = ref<HTMLElement>();
+const lineChartRef = ref<{ resize?: () => void } | null>(null);
 useResizeObserver(trendChart, () => {
-  const chartElement = trendChart.value?.firstElementChild;
-  if (chartElement instanceof HTMLElement) echarts.getInstanceByDom(chartElement)?.resize();
+  lineChartRef.value?.resize?.();
 });
 
 const totalLogins = computed(() =>
@@ -216,7 +227,9 @@ function startTimer() {
   if (isAuthBlocked.value) {
     return;
   }
-  refreshTimer = window.setInterval(() => void loadTrend(), REFRESH_INTERVAL);
+  refreshTimer = window.setInterval(() => {
+    if (!document.hidden) void loadTrend();
+  }, REFRESH_INTERVAL);
 }
 
 function stopTimer() {

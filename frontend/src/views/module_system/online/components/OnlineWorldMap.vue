@@ -18,7 +18,6 @@ import { useSettingsStore } from "@stores";
 import { echarts, type EChartsOption } from "@/plugins/echarts";
 import FaSvgIcon from "@/components/base/fa-svg-icon/index.vue";
 import OnlineAPI, { type OnlineUserItem } from "@/api/module_system/online";
-import worldGeo from "@/assets/map/world.json";
 import { currentLocale, t } from "@/locales";
 
 defineOptions({ name: "OnlineWorldMap" });
@@ -337,7 +336,7 @@ function graticuleData(): Array<{ coords: [number, number][] }> {
 }
 
 function render(): void {
-  if (!chartRef.value) return;
+  if (!chartRef.value || !registered) return;
   if (!chart) {
     chart = echarts.init(chartRef.value);
     chart.on("click", (params: { data?: unknown }) => {
@@ -476,15 +475,21 @@ function render(): void {
   chart.setOption(option, true);
 }
 
-function registerWorld(): void {
+let worldRegisterPromise: Promise<void> | null = null;
+
+async function registerWorld(): Promise<void> {
   if (registered) return;
-  echarts.registerMap("world", worldGeo as never);
-  registered = true;
+  if (!worldRegisterPromise) {
+    worldRegisterPromise = import("@/assets/map/world.json").then(({ default: worldGeo }) => {
+      echarts.registerMap("world", worldGeo as never);
+      registered = true;
+    });
+  }
+  await worldRegisterPromise;
 }
 
 onMounted(() => {
-  registerWorld();
-  void loadMapUsers();
+  void Promise.all([registerWorld(), loadMapUsers()]).then(() => render());
   resizeObserver = new ResizeObserver(() => chart?.resize());
   if (chartRef.value) resizeObserver.observe(chartRef.value);
 });

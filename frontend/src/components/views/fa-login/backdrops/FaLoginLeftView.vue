@@ -90,7 +90,7 @@
 import { computed } from "vue";
 import AppConfig from "@/config";
 import loginIcon from "@fa_imgs/background.svg";
-import { themeAnimation } from "@utils";
+import { themeAnimation } from "@/utils/ui";
 
 defineOptions({ name: "FaLoginLeftView" });
 

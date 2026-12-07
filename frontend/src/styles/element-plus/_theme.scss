@@ -33,7 +33,7 @@
  * - SCSS 注入的 primary 退化为 默认品牌蓝；运行时仍可覆盖它。
  */
 
-@use "../core/fa-tokens.scss" as *;
+@use "../core/fa-palette.scss" as *;
 
 // 关键：@use with 直接修改 common/var 模块本身（影响所有 @use common/var 的消费者）
 @use "element-plus/theme-chalk/src/common/var.scss" with (

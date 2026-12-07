@@ -64,3 +64,8 @@ declare const __APP_INFO__: {
   };
   buildTimestamp: number;
 };
+
+declare module "virtual:iconify-subset" {
+  import type { IconifyJSON } from "@iconify/vue";
+  export const iconifyCollections: readonly IconifyJSON[];
+}

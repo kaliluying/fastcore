@@ -57,6 +57,5 @@ export async function checkForUpdate(): Promise<void> {
 export function startVersionCheck(): void {
   if (!import.meta.env.PROD || checkTimer !== undefined) return;
 
-  void checkForUpdate();
   checkTimer = window.setInterval(() => void checkForUpdate(), CHECK_INTERVAL);
 }

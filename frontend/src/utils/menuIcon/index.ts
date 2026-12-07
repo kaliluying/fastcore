@@ -1,5 +1,27 @@
 import type { Component } from "vue";
-import * as ElementPlusIconsVue from "@element-plus/icons-vue";
+
+let epIconsCache: Record<string, Component> | null = null;
+let epIconsPromise: Promise<Record<string, Component>> | null = null;
+
+/**
+ * 懒加载 `@element-plus/icons-vue` 图标全集，避免首屏打包全量 300+ SVG 图标组件。
+ */
+export async function loadElementPlusIcons(): Promise<Record<string, Component>> {
+  if (epIconsCache) return epIconsCache;
+  if (!epIconsPromise) {
+    epIconsPromise = import("@element-plus/icons-vue/global").then((mod) => {
+      const map: Record<string, Component> = {};
+      for (const [key, comp] of Object.entries(mod.icons)) {
+        if (comp && (typeof comp === "object" || typeof comp === "function")) {
+          map[key] = comp as Component;
+        }
+      }
+      epIconsCache = map;
+      return map;
+    });
+  }
+  return epIconsPromise;
+}
 
 /**
  * 菜单 / IconSelect 共用的图标存值约定（与 `components/IconSelect` 一致）：
@@ -34,23 +56,23 @@ export function resolveElementPlusIconComponent(icon?: string | null): Component
 
   if (!body) return null;
 
-  const mod = ElementPlusIconsVue as Record<string, Component | undefined>;
+  if (!epIconsCache) return null;
 
   // 1. 精确匹配（如 PieChart）
-  let comp = mod[body];
+  let comp = epIconsCache[body];
   if (comp) return comp;
 
   // 2. kebab/snake → Pascal（如 pie-chart → PieChart）
   if (/[-_]/.test(body)) {
     const pascal = kebabSnakeBodyToPascalKey(body);
-    comp = mod[pascal];
+    comp = epIconsCache[pascal];
     if (comp) return comp;
   }
 
   // 3. 首字母大写（旧版存值全小写如 delete → Delete）
   const capitalized = body.charAt(0).toUpperCase() + body.slice(1);
   if (capitalized !== body) {
-    comp = mod[capitalized];
+    comp = epIconsCache[capitalized];
     if (comp) return comp;
   }
 
@@ -226,6 +248,20 @@ function remixForFileKey(key: string): string {
   const lower = key.toLowerCase();
   const rest = lower.startsWith("file-") ? lower.slice(5) : lower;
   return FILE_SUFFIX[rest] ?? "ri:file-text-line";
+}
+
+/** 判断图标名是否可直接命中本地 Remix Icon 映射（无需加载 EP 全量图标集） */
+export function hasLocalRemixMapping(icon?: string | null): boolean {
+  const raw = icon?.trim() ?? "";
+  if (!raw) return false;
+  if (REMIX_BY_NAME[raw]) return true;
+  const lower = raw.toLowerCase();
+  return (
+    Boolean(REMIX_BY_NAME[lower]) ||
+    lower.startsWith("file-") ||
+    lower.startsWith("file_") ||
+    lower.startsWith("menu-")
+  );
 }
 
 /**

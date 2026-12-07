@@ -334,6 +334,7 @@ const checkIsEmpty = () => {
 const {
   chartRef,
   initChart,
+  handleResize,
   getAxisLineStyle,
   getAxisLabelStyle,
   getAxisTickStyle,
@@ -373,4 +374,6 @@ onMounted(() => {
 onBeforeUnmount(() => {
   clearAnimationTimers();
 });
+
+defineExpose({ resize: handleResize });
 </script>

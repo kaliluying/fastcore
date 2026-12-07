@@ -31,7 +31,7 @@ vi.mock("@/hooks/core/useHeaderBar", () => ({
   useHeaderBar: () => ({ shouldShowThemeToggle: true, shouldShowLanguage: true }),
 }));
 vi.mock("@/hooks/core/useTheme", () => ({ useTheme: () => ({ switchThemeStyles: switchTheme }) }));
-vi.mock("@utils", () => ({ themeAnimation: animation }));
+vi.mock("@/utils/ui", () => ({ themeAnimation: animation }));
 vi.mock("@/locales", () => ({
   languageOptions: [
     { value: "zh", label: "中文" },

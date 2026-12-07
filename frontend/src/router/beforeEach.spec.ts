@@ -14,11 +14,15 @@ vi.mock("@stores", () => ({
   useMenuStore: () => state.menu,
   useWorktabStore: () => ({ validateWorktabs: vi.fn() }),
 }));
-vi.mock("@utils", () => ({
+vi.mock("@/utils/ui", () => ({
   NProgress: { start: vi.fn() },
+  loadingService: { showLoading: vi.fn(), hideLoading: vi.fn() },
+}));
+vi.mock("@/utils/navigation", () => ({
   setWorktab: vi.fn(),
   setPageTitle: vi.fn(),
-  loadingService: { showLoading: vi.fn(), hideLoading: vi.fn() },
+}));
+vi.mock("@/utils/http", () => ({
   ApiStatus: { unauthorized: 401 },
   isHttpError: () => false,
 }));

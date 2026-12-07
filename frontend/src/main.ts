@@ -9,7 +9,8 @@ import "@styles/index.scss";
 // ---------------------------------------------------------------------------
 import App from "./App.vue";
 import { createApp } from "vue";
-import { printConsoleBanner, startVersionCheck } from "@utils";
+import { printConsoleBanner } from "@/utils/sys";
+import { startVersionCheck } from "@/utils/version-check";
 import { initPlugins } from "@/plugins";
 
 /**

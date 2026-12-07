@@ -92,10 +92,10 @@
             </ElFormItem>
           </template>
           <ElFormItem>
-            <ElButton type="primary" icon="search" @click="handleQuery">{{
+            <ElButton type="primary" :icon="Search" @click="handleQuery">{{
               t("tableSelect.search")
             }}</ElButton>
-            <ElButton icon="refresh" @click="handleReset">{{ t("tableSelect.reset") }}</ElButton>
+            <ElButton :icon="Refresh" @click="handleReset">{{ t("tableSelect.reset") }}</ElButton>
           </ElFormItem>
         </ElForm>
         <!-- 列表 -->
@@ -161,6 +161,7 @@ defineSlots<{
 }>();
 
 import { ref, reactive, computed } from "vue";
+import { ArrowDown, Refresh, Search } from "@element-plus/icons-vue";
 import { useResizeObserver } from "@vueuse/core";
 import type { FormInstance, PopoverProps, TableInstance } from "element-plus";
 import { ElMessage } from "element-plus";
