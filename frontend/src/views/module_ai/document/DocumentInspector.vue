@@ -90,10 +90,16 @@
       <ElPagination
         v-if="total"
         v-model:current-page="pageNo"
+        v-model:page-size="pageSize"
         class="document-pagination"
-        :page-size="10"
+        background
+        :page-sizes="[10, 20, 50]"
+        :pager-count="isNarrowViewport ? 5 : 7"
+        :layout="
+          isNarrowViewport ? 'total, prev, pager, next' : 'total, sizes, prev, pager, next, jumper'
+        "
         :total="total"
-        layout="total, prev, next"
+        @size-change="handleSizeChange"
         @current-change="loadChunks"
       />
     </template>
@@ -102,6 +108,7 @@
 
 <script setup lang="ts">
 import { computed, ref, watch } from "vue";
+import { useMediaQuery } from "@vueuse/core";
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from "element-plus";
 import { useAuth } from "@/hooks/core/useAuth";
 import KnowledgeAPI, {
@@ -120,10 +127,12 @@ const canMaintain = computed(() => hasAuth("module_ai:document:create"));
 const busy = computed(
   () => props.document?.index_status === "indexing" || props.document?.index_status === "pending"
 );
+const isNarrowViewport = useMediaQuery("(max-width: 800px)");
 const chunks = ref<KnowledgeChunk[]>([]);
 const chunksContainer = ref<HTMLElement | null>(null);
 const total = ref(0);
 const pageNo = ref(1);
+const pageSize = ref(10);
 const loading = ref(false);
 const contentLoading = ref(false);
 const downloading = ref(false);
@@ -140,6 +149,7 @@ const reset = () => {
   chunks.value = [];
   total.value = 0;
   pageNo.value = 1;
+  pageSize.value = 10;
   editing.value = false;
   error.value = false;
   content.value = "";
@@ -151,7 +161,10 @@ const loadChunks = async () => {
   loading.value = true;
   error.value = false;
   try {
-    const response = await KnowledgeAPI.listChunks(id, { page_no: pageNo.value, page_size: 10 });
+    const response = await KnowledgeAPI.listChunks(id, {
+      page_no: pageNo.value,
+      page_size: pageSize.value,
+    });
     if (request !== sequence) return;
     chunks.value = response.data.data.items;
     total.value = response.data.data.total;
@@ -161,6 +174,10 @@ const loadChunks = async () => {
   } finally {
     if (request === sequence) loading.value = false;
   }
+};
+const handleSizeChange = () => {
+  pageNo.value = 1;
+  void loadChunks();
 };
 const showChunks = () => {
   contentLoading.value = false;
@@ -280,12 +297,13 @@ watch(
   display: flex;
   flex-direction: column;
   gap: 12px;
-  max-height: 55vh;
+  max-height: 58vh;
   padding: 2px 6px 4px 2px;
   overflow-y: auto;
 }
 
 .document-chunk {
+  flex-shrink: 0;
   overflow: hidden;
   background: var(--fa-color-surface-raised);
   border: 1px solid var(--fa-color-border-strong);
@@ -328,6 +346,11 @@ watch(
 }
 
 .document-pagination {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 4px;
+  align-items: center;
+  justify-content: flex-end;
   padding-top: 12px;
   margin-top: 14px;
   border-top: 1px solid var(--fa-color-border);
@@ -345,6 +368,10 @@ watch(
 @media (width <= 800px) {
   .inspector-actions :deep(.el-button) {
     min-height: 44px;
+  }
+
+  .document-pagination {
+    justify-content: flex-start;
   }
 }
 </style>

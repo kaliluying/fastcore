@@ -33,11 +33,17 @@ const input = defineComponent({
   emits: ["update:modelValue"],
   template: `<textarea :value="modelValue" @input="$emit('update:modelValue', $event.target.value)"/>`,
 });
+const pagination = defineComponent({
+  name: "ElPagination",
+  props: ["currentPage", "pageSize", "pageSizes", "pagerCount", "total", "layout", "background"],
+  emits: ["update:currentPage", "update:pageSize", "current-change", "size-change"],
+  template: `<div class="el-pagination-stub" :data-layout="layout" :data-page-size="pageSize" :data-total="total" />`,
+});
 const stubs = {
   ElDialog: panel,
   ElButton: button,
   ElUpload: panel,
-  ElPagination: true,
+  ElPagination: pagination,
   ElInput: input,
   FaAsyncState: panel,
 };
@@ -111,6 +117,22 @@ describe("document inspection", () => {
     expect(firstCard!.find(".document-chunk__content").text()).toBe("第一块正文");
     expect(secondCard!.find(".document-chunk__header").text()).toContain("分块 1 · 5 字符");
     expect(secondCard!.find(".document-chunk__content").text()).toBe("第二块正文");
+    wrapper.unmount();
+  });
+  it("supports page size switching and full pagination controls", async () => {
+    const wrapper = await open();
+    const pager = wrapper.findComponent({ name: "ElPagination" });
+    expect(pager.props("layout")).toContain("sizes");
+    expect(pager.props("layout")).toContain("pager");
+    expect(pager.props("layout")).toContain("jumper");
+    expect(pager.props("pageSizes")).toEqual([10, 20, 50]);
+
+    pager.vm.$emit("update:currentPage", 2);
+    pager.vm.$emit("update:pageSize", 20);
+    pager.vm.$emit("size-change", 20);
+    await flushPromises();
+
+    expect(api.chunks).toHaveBeenLastCalledWith(3, { page_no: 1, page_size: 20 });
     wrapper.unmount();
   });
   it("loads source and confirms TXT conversion before saving", async () => {
