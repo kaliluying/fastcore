@@ -119,18 +119,21 @@ def _extract_messages(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     for run in runs or []:
         if not isinstance(run, dict):
             continue
-        for msg in run.get("messages", []) or []:
+        run_id = run_identifier(run)
+        created_at = run.get("created_at")
+        for index, msg in enumerate(run.get("messages", []) or []):
             if not isinstance(msg, dict):
                 continue
             role = msg.get("role")
             if role in ("user", "assistant"):
                 messages.append(
                     {
-                        "id": msg.get("id"),
-                        "run_id": run_identifier(run),
+                        # 旧记录的 runs 只有消息内容，用 run 级信息补出稳定 id 与时间。
+                        "id": msg.get("id") or f"{run_id}-{index}",
+                        "run_id": run_id,
                         "role": role,
                         "content": msg.get("content", ""),
-                        "created_at": msg.get("created_at"),
+                        "created_at": msg.get("created_at") or created_at,
                         "citations": msg.get("citations", []),
                     }
                 )
