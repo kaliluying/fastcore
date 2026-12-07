@@ -139,3 +139,15 @@ def create_jieba_analyzer(use_paddle: bool = False) -> JiebaAnalyzer:
         JiebaAnalyzer实例
     """
     return JiebaAnalyzer(use_paddle=use_paddle)
+
+
+def preload_jieba() -> None:
+    """应用启动时预触发 jieba 词典加载，消除首次检索的 1-2 秒等待。"""
+    try:
+        import jieba
+
+        from app.core.logger import logger
+        jieba.lcut("预热")  # 触发词典加载
+        logger.info("✅ jieba 词典预加载完成")
+    except ImportError:
+        pass

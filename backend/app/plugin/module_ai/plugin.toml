@@ -30,6 +30,7 @@ model_modules = ["agent.model", "chat.model", "chat.usage_model", "knowledge.mod
 startup_hooks = [
   "chat.model_config_service:initialize_runtime_chat_model_config",
   "knowledge.embedding:preload_embedding_client",
+  "knowledge.jieba_analyzer:preload_jieba",
   "chat.memory_worker:initialize_memory_worker",
   "knowledge.recovery:initialize_knowledge_recovery",
   "agent.runtime:initialize_agent_worker",
