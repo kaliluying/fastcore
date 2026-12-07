@@ -72,22 +72,25 @@
         :title="t('ai.documentInspector.emptyChunksTitle')"
         :description="t('ai.documentInspector.emptyChunksDesc')"
       />
-      <div v-else-if="!error" class="document-chunks">
+      <div v-else-if="!error" ref="chunksContainer" class="document-chunks">
         <section v-for="chunk in chunks" :key="chunk.id" class="document-chunk">
-          <h3>
-            {{
-              t("ai.documentInspector.chunkHeading", {
-                index: chunk.chunk_index,
-                chars: chunk.token_count,
-              })
-            }}
-          </h3>
-          <pre>{{ chunk.content }}</pre>
+          <header class="document-chunk__header">
+            <h3 class="document-chunk__title fa-num">
+              {{
+                t("ai.documentInspector.chunkHeading", {
+                  index: chunk.chunk_index,
+                  chars: chunk.token_count,
+                })
+              }}
+            </h3>
+          </header>
+          <pre class="document-chunk__content">{{ chunk.content }}</pre>
         </section>
       </div>
       <ElPagination
         v-if="total"
         v-model:current-page="pageNo"
+        class="document-pagination"
         :page-size="10"
         :total="total"
         layout="total, prev, next"
@@ -118,6 +121,7 @@ const busy = computed(
   () => props.document?.index_status === "indexing" || props.document?.index_status === "pending"
 );
 const chunks = ref<KnowledgeChunk[]>([]);
+const chunksContainer = ref<HTMLElement | null>(null);
 const total = ref(0);
 const pageNo = ref(1);
 const loading = ref(false);
@@ -151,6 +155,7 @@ const loadChunks = async () => {
     if (request !== sequence) return;
     chunks.value = response.data.data.items;
     total.value = response.data.data.total;
+    if (chunksContainer.value) chunksContainer.value.scrollTop = 0;
   } catch {
     if (request === sequence) error.value = true;
   } finally {
@@ -272,26 +277,66 @@ watch(
 }
 
 .document-chunks {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
   max-height: 55vh;
+  padding: 2px 6px 4px 2px;
   overflow-y: auto;
 }
 
 .document-chunk {
-  padding: 12px 0 12px 16px;
-  border-left: 2px solid var(--fa-color-border-strong);
+  overflow: hidden;
+  background: var(--fa-color-surface-raised);
+  border: 1px solid var(--fa-color-border-strong);
+  border-left: 3px solid color-mix(in srgb, var(--theme-color) 70%, var(--fa-color-border-strong));
+  border-radius: var(--fa-radius-control);
+  box-shadow: var(--fa-soft-shadow);
+  transition: border-color var(--fa-motion-control);
 }
 
-.document-chunk h3 {
-  margin: 0 0 8px;
+.document-chunk:hover {
+  border-color: color-mix(in srgb, var(--theme-color) 45%, var(--fa-color-border-strong));
+  border-left-color: var(--theme-color);
+}
+
+.document-chunk__header {
+  display: flex;
+  align-items: center;
+  padding: 8px 14px;
+  background: color-mix(in srgb, var(--theme-color) 8%, var(--fa-color-canvas));
+  border-bottom: 1px solid var(--fa-color-border);
+}
+
+.document-chunk__title {
+  margin: 0;
   font-size: 13px;
+  font-weight: 600;
+  line-height: 1.4;
+  color: var(--fa-color-text);
 }
 
-.document-chunk pre {
+.document-chunk__content {
+  padding: 12px 14px;
   margin: 0;
   font: inherit;
+  font-size: 13px;
   line-height: 1.7;
+  color: var(--fa-color-text);
   overflow-wrap: anywhere;
   white-space: pre-wrap;
+}
+
+.document-pagination {
+  padding-top: 12px;
+  margin-top: 14px;
+  border-top: 1px solid var(--fa-color-border);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .document-chunk {
+    transition: none;
+  }
 }
 
 .save-actions {

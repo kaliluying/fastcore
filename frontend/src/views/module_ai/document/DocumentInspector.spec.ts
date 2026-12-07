@@ -89,6 +89,30 @@ describe("document inspection", () => {
     expect(api.chunks).toHaveBeenCalledWith(3, { page_no: 1, page_size: 10 });
     wrapper.unmount();
   });
+  it("frames each chunk as an individual card with header and content", async () => {
+    api.chunks.mockResolvedValueOnce({
+      data: {
+        data: {
+          items: [
+            { id: 4, chunk_index: 0, content: "第一块正文", token_count: 5 },
+            { id: 5, chunk_index: 1, content: "第二块正文", token_count: 5 },
+          ],
+          total: 2,
+        },
+      },
+    });
+    const wrapper = await open();
+    const cards = wrapper.findAll(".document-chunk");
+    expect(cards).toHaveLength(2);
+    const [firstCard, secondCard] = cards;
+    expect(firstCard).toBeDefined();
+    expect(secondCard).toBeDefined();
+    expect(firstCard!.find(".document-chunk__header").text()).toContain("分块 0 · 5 字符");
+    expect(firstCard!.find(".document-chunk__content").text()).toBe("第一块正文");
+    expect(secondCard!.find(".document-chunk__header").text()).toContain("分块 1 · 5 字符");
+    expect(secondCard!.find(".document-chunk__content").text()).toBe("第二块正文");
+    wrapper.unmount();
+  });
   it("loads source and confirms TXT conversion before saving", async () => {
     const wrapper = await open();
     await click(wrapper, "纠错全文");
