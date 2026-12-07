@@ -71,6 +71,18 @@ async def sync_runtime_embedding_config() -> EmbeddingModelRuntimeConfig:
     return get_active_embedding_config()
 
 
+async def preload_embedding_client() -> None:
+    """应用启动时加载向量客户端，避免首次检索等待本地模型加载。"""
+    config = await sync_runtime_embedding_config()
+    if config.provider != "local" or not config.local_model:
+        return
+    try:
+        await anyio.to_thread.run_sync(get_cached_embedding_client)
+        logger.info("✅ 本地向量模型预加载完成: {}", config.local_model)
+    except Exception as error:
+        logger.warning("本地向量模型预加载失败，首次检索会变慢: {}", error)
+
+
 class EmbeddingClient(Protocol):
     async def embed_texts(self, texts: list[str]) -> list[list[float]]:
         """为每条输入文本返回一个嵌入向量。"""
