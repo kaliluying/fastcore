@@ -16,6 +16,7 @@ from app.plugin.module_ai.knowledge.public import extract_chat_attachment
 from .schema import (
     AiChatRequestSchema,
     AiChatResponseSchema,
+    AiEmbeddingModelConfigUpdateSchema,
     AiModelConfigOutSchema,
     AiModelConfigUpdateSchema,
     AiModelListRequestSchema,
@@ -215,6 +216,28 @@ async def check_model_capabilities_controller(
 ) -> JSONResponse:
     from .capabilities import check_model_capabilities
     return SuccessResponse(data=await check_model_capabilities(auth, data))
+
+
+@ChatRouter.put(
+    "/model-config/embedding",
+    summary="Update AI embedding model configuration",
+    response_model=ResponseSchema[AiModelConfigOutSchema],
+)
+async def update_embedding_model_config_controller(
+    data: AiEmbeddingModelConfigUpdateSchema,
+    auth: Annotated[AuthSchema, Depends(AuthPermission(["module_ai:model_config:update"]))],
+) -> JSONResponse:
+    result = await ChatService(auth).update_embedding_model_config(data)
+    return SuccessResponse(data=result, msg="update AI embedding model configuration success")
+
+
+@ChatRouter.post("/model-config/embedding/check", summary="验证向量模型可用性与向量维度", response_model=ResponseSchema[dict])
+async def check_embedding_model_controller(
+    data: AiEmbeddingModelConfigUpdateSchema,
+    auth: Annotated[AuthSchema, Depends(AuthPermission(["module_ai:model_config:update"]))],
+) -> JSONResponse:
+    from .capabilities import check_embedding_model
+    return SuccessResponse(data=await check_embedding_model(auth, data))
 
 
 @ChatRouter.get("/usage", summary="本人今日 AI 用量", response_model=ResponseSchema[dict])

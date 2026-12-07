@@ -34,12 +34,16 @@ from .model_config_service import (
 )
 from .model_config_service import list_provider_models as list_runtime_provider_models
 from .model_config_service import (
+    update_embedding_model_config as update_runtime_embedding_model_config,
+)
+from .model_config_service import (
     update_model_config as update_runtime_model_config,
 )
 from .public import authorize_runtime_log_access
 from .rag import create_rag_chain
 from .runtime_logs import RUNTIME_LOG_TOOL, RuntimeLogQuerySchema, query_runtime_logs, redact_log_text
 from .schema import (
+    AiEmbeddingModelConfigUpdateSchema,
     AiModelConfigOutSchema,
     AiModelConfigUpdateSchema,
     AiModelListRequestSchema,
@@ -504,6 +508,9 @@ class ChatService:
 
     async def update_model_config(self, data: AiModelConfigUpdateSchema) -> AiModelConfigOutSchema:
         return await update_runtime_model_config(self.auth, data)
+
+    async def update_embedding_model_config(self, data: AiEmbeddingModelConfigUpdateSchema) -> AiModelConfigOutSchema:
+        return await update_runtime_embedding_model_config(self.auth, data)
 
     @staticmethod
     def _extract_action(response_text: str) -> dict[str, Any] | None:

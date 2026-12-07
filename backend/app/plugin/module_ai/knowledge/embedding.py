@@ -1,3 +1,5 @@
+from collections.abc import Awaitable, Callable
+from dataclasses import dataclass
 from functools import lru_cache
 from threading import Lock
 from typing import Protocol
@@ -6,9 +8,67 @@ import anyio
 from fastembed import TextEmbedding
 from openai import AsyncOpenAI
 
+from app.core.logger import logger
 from app.plugin.module_ai.config import settings
 
 _client_lock = Lock()
+
+
+@dataclass(frozen=True, slots=True)
+class EmbeddingModelRuntimeConfig:
+    provider: str
+    local_model: str
+    base_url: str
+    model: str
+    api_key: str
+
+
+_active_embedding_config: EmbeddingModelRuntimeConfig | None = None
+_embedding_config_loader: Callable[[], Awaitable[EmbeddingModelRuntimeConfig | None]] | None = None
+
+
+def get_environment_embedding_config() -> EmbeddingModelRuntimeConfig:
+    raw_provider = (settings.EMBEDDING_PROVIDER or "local").strip().lower()
+    provider = "openai" if raw_provider == "remote" else raw_provider
+    return EmbeddingModelRuntimeConfig(
+        provider=provider,
+        local_model=settings.LOCAL_EMBEDDING_MODEL.strip(),
+        base_url=(settings.EMBEDDING_BASE_URL.strip() or settings.OPENAI_BASE_URL.strip()).rstrip("/"),
+        model=settings.OPENAI_EMBEDDING_MODEL.strip(),
+        api_key=settings.EMBEDDING_API_KEY.strip() or settings.OPENAI_API_KEY.strip(),
+    )
+
+
+def get_active_embedding_config() -> EmbeddingModelRuntimeConfig:
+    return _active_embedding_config or get_environment_embedding_config()
+
+
+def set_active_embedding_config(config: EmbeddingModelRuntimeConfig | None) -> EmbeddingModelRuntimeConfig:
+    global _active_embedding_config
+    with _client_lock:
+        if config != _active_embedding_config:
+            _active_embedding_config = config
+            _cached_embedding_client.cache_clear()
+    return get_active_embedding_config()
+
+
+def register_embedding_config_loader(
+    loader: Callable[[], Awaitable[EmbeddingModelRuntimeConfig | None]] | None,
+) -> None:
+    global _embedding_config_loader
+    _embedding_config_loader = loader
+
+
+async def sync_runtime_embedding_config() -> EmbeddingModelRuntimeConfig:
+    loader = _embedding_config_loader
+    if loader is not None:
+        try:
+            loaded = await loader()
+            if loaded is not None:
+                set_active_embedding_config(loaded)
+        except Exception:
+            logger.warning("同步运行时向量模型配置失败，继续使用当前配置")
+    return get_active_embedding_config()
 
 
 class EmbeddingClient(Protocol):
@@ -20,8 +80,8 @@ class LocalFastEmbedEmbeddingClient:
     """基于 fastembed 的本地嵌入客户端。"""
 
     def __init__(self, model_name: str | None = None, batch_size: int | None = None) -> None:
-        self.model_name = model_name or settings.LOCAL_EMBEDDING_MODEL
-        if not self.model_name.strip():
+        self.model_name = (model_name if model_name is not None else get_active_embedding_config().local_model).strip()
+        if not self.model_name:
             raise ValueError("LOCAL_EMBEDDING_MODEL is not configured")
         self.batch_size = settings.LOCAL_EMBEDDING_BATCH_SIZE if batch_size is None else batch_size
         if self.batch_size <= 0:
@@ -47,9 +107,24 @@ class OpenAICompatibleEmbeddingClient:
     # 分批后单批失败不影响其它批次已经成功的向量。
     BATCH_SIZE = 64
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        api_key: str | None = None,
+        base_url: str | None = None,
+        model: str | None = None,
+    ) -> None:
+        active = get_active_embedding_config()
+        self.api_key = (active.api_key if api_key is None else api_key).strip()
+        self.base_url = (active.base_url if base_url is None else base_url).strip().rstrip("/")
+        self.model = (active.model if model is None else model).strip()
         self._validate_config()
-        self.client = AsyncOpenAI(api_key=settings.OPENAI_API_KEY, base_url=settings.OPENAI_BASE_URL)
+        self.client = AsyncOpenAI(
+            api_key=self.api_key,
+            base_url=self.base_url,
+            timeout=30.0,
+            max_retries=0,
+        )
 
     async def embed_texts(self, texts: list[str]) -> list[list[float]]:
         if not texts:
@@ -66,7 +141,7 @@ class OpenAICompatibleEmbeddingClient:
         return embeddings
 
     async def _embed_batch(self, batch: list[str]) -> list[list[float]]:
-        response = await self.client.embeddings.create(model=settings.OPENAI_EMBEDDING_MODEL, input=batch)
+        response = await self.client.embeddings.create(model=self.model, input=batch)
         embeddings = [item.embedding for item in response.data or [] if getattr(item, "embedding", None)]
         _validate_embeddings(
             embeddings,
@@ -75,22 +150,30 @@ class OpenAICompatibleEmbeddingClient:
         )
         return embeddings
 
-    @staticmethod
-    def _validate_config() -> None:
-        if not settings.OPENAI_API_KEY.strip() or settings.OPENAI_API_KEY.strip() == "your_api_key":
+    def _validate_config(self) -> None:
+        if not self.api_key or self.api_key == "your_api_key":
             raise ValueError("OPENAI_API_KEY is not configured")
-        if not settings.OPENAI_BASE_URL.strip():
+        if not self.base_url:
             raise ValueError("OPENAI_BASE_URL is not configured")
-        if not settings.OPENAI_EMBEDDING_MODEL.strip() or settings.OPENAI_EMBEDDING_MODEL.strip() == "your_embedding_model":
+        if not self.model or self.model == "your_embedding_model":
             raise ValueError("OPENAI_EMBEDDING_MODEL is not configured")
 
 
-def create_embedding_client(provider: str | None = None) -> EmbeddingClient:
-    selected = (provider or settings.EMBEDDING_PROVIDER or "local").strip().lower()
+def create_embedding_client(
+    provider: str | None = None,
+    *,
+    config: EmbeddingModelRuntimeConfig | None = None,
+) -> EmbeddingClient:
+    active = config or get_active_embedding_config()
+    selected = (provider if provider is not None else active.provider or "local").strip().lower()
     if selected == "local":
-        return LocalFastEmbedEmbeddingClient()
+        return LocalFastEmbedEmbeddingClient(model_name=active.local_model)
     if selected in {"openai", "remote"}:
-        return OpenAICompatibleEmbeddingClient()
+        return OpenAICompatibleEmbeddingClient(
+            api_key=active.api_key,
+            base_url=active.base_url,
+            model=active.model,
+        )
     raise ValueError("EMBEDDING_PROVIDER must be 'local' or 'openai'")
 
 
@@ -102,15 +185,16 @@ def _cached_embedding_client(config: tuple[str, ...]) -> EmbeddingClient:
 
 def get_cached_embedding_client(provider: str | None = None) -> EmbeddingClient:
     """常规请求路径复用进程内的嵌入客户端。"""
-    selected = (provider or settings.EMBEDDING_PROVIDER or "local").strip().lower()
+    active = get_active_embedding_config()
+    selected = (provider if provider is not None else active.provider or "local").strip().lower()
     config = (
         selected,
-        settings.LOCAL_EMBEDDING_MODEL,
+        active.local_model,
         settings.LOCAL_EMBEDDING_CACHE_DIR,
         str(settings.LOCAL_EMBEDDING_BATCH_SIZE),
-        settings.OPENAI_API_KEY,
-        settings.OPENAI_BASE_URL,
-        settings.OPENAI_EMBEDDING_MODEL,
+        active.api_key,
+        active.base_url,
+        active.model,
     )
     with _client_lock:
         return _cached_embedding_client(config)

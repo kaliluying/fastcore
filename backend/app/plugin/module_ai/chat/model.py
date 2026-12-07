@@ -23,7 +23,7 @@ class ChatSessionModel(ModelMixin):
 
 
 class AiModelConfigModel(ModelMixin, UserMixin):
-    """单组织应用持久化保存的全局聊天模型覆盖配置。"""
+    """单组织应用持久化保存的全局聊天与向量模型覆盖配置。"""
 
     __tablename__ = "ai_model_config"
     __table_args__ = {"comment": "AI chat model configuration"}
@@ -33,6 +33,11 @@ class AiModelConfigModel(ModelMixin, UserMixin):
     openai_base_url: Mapped[str] = mapped_column(String(500), nullable=False)
     openai_model: Mapped[str] = mapped_column(String(200), nullable=False)
     encrypted_api_key: Mapped[str | None] = mapped_column(Text, default=None, nullable=True)
+    embedding_provider: Mapped[str | None] = mapped_column(String(32), default=None, nullable=True)
+    embedding_base_url: Mapped[str | None] = mapped_column(String(500), default=None, nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(200), default=None, nullable=True)
+    local_embedding_model: Mapped[str | None] = mapped_column(String(200), default=None, nullable=True)
+    encrypted_embedding_api_key: Mapped[str | None] = mapped_column(Text, default=None, nullable=True)
 
 
 class MemoryExtractionJobModel(MappedBase):

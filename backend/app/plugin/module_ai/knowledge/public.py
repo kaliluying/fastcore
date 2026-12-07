@@ -11,6 +11,15 @@ from fastapi import UploadFile
 from app.core.exceptions import CustomException
 
 from .crud import KnowledgeBaseCRUD, KnowledgeDocumentCRUD
+from .embedding import (
+    EmbeddingModelRuntimeConfig,
+    create_embedding_client,
+    get_active_embedding_config,
+    get_environment_embedding_config,
+    register_embedding_config_loader,
+    set_active_embedding_config,
+    sync_runtime_embedding_config,
+)
 from .extractors import DOCUMENT_FORMAT_LABEL, extract_text, is_supported_document
 from .query_analyzer import QueryAnalysis, QueryAnalyzer
 from .retrieval import KnowledgeRetriever, KnowledgeSearchResult, RetrievalMode
@@ -70,6 +79,7 @@ async def extract_chat_attachment(file: UploadFile) -> dict[str, Any]:
 
 
 __all__ = [
+    "EmbeddingModelRuntimeConfig",
     "KnowledgeRetriever",
     "KnowledgeSearch",
     "KnowledgeSearchResult",
@@ -77,6 +87,12 @@ __all__ = [
     "QueryAnalyzer",
     "RetrievalMode",
     "accessible_knowledge_base_ids",
+    "create_embedding_client",
     "extract_chat_attachment",
+    "get_active_embedding_config",
+    "get_environment_embedding_config",
+    "register_embedding_config_loader",
+    "set_active_embedding_config",
+    "sync_runtime_embedding_config",
     "validate_document_scope",
 ]

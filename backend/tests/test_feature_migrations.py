@@ -15,7 +15,7 @@ from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 
 from app.plugin.module_ai.agent.model import AgentApprovalModel, AgentEventModel, AgentRunModel
-from app.plugin.module_ai.chat.model import MemoryExtractionJobModel
+from app.plugin.module_ai.chat.model import AiModelConfigModel, MemoryExtractionJobModel
 from app.plugin.module_ai.chat.usage_model import AiUsageDailyModel, AiUsageQuotaModel, AiUsageRecordModel
 from app.plugin.module_ai.knowledge.model import KnowledgeBaseModel, KnowledgeDocumentModel
 from app.plugin.module_ai.quality.model import AnswerFeedbackModel, RetrievalEvaluationModel
@@ -95,7 +95,9 @@ class FeatureMigrationTests(unittest.TestCase):
         self.assertEqual(approvals.down_revision, last_login.revision)
         must_change = load_revision("20261203_must_change_password")
         self.assertEqual(must_change.down_revision, approvals.revision)
-        self.assertEqual(ScriptDirectory.from_config(config).get_heads(), [must_change.revision])
+        embedding_config = load_revision("20261207_embedding_model_config")
+        self.assertEqual(embedding_config.down_revision, must_change.revision)
+        self.assertEqual(ScriptDirectory.from_config(config).get_heads(), [embedding_config.revision])
 
     def test_approval_migration_matches_models_and_preserves_history(self):
         agent = load_revision("20261024_agent_runs")
@@ -293,6 +295,78 @@ class FeatureMigrationTests(unittest.TestCase):
         self.assertIn("CONSTRAINT uq_ai_agent_approval_call UNIQUE (run_id, call_id)", ddl)
         self.assertIn("FOREIGN KEY(run_id) REFERENCES ai_agent_run (run_id) ON DELETE CASCADE", ddl)
         self.assertNotIn("DROP TABLE", ddl)
+
+    def test_embedding_model_config_migration_matches_model_and_compiles_offline(self):
+        embedding_columns = {
+            "embedding_provider",
+            "embedding_base_url",
+            "embedding_model",
+            "local_embedding_model",
+            "encrypted_embedding_api_key",
+        }
+        migration = load_revision("20261207_embedding_model_config")
+        self.assertEqual(migration.down_revision, "20261203_must_change_password")
+
+        metadata = sa.MetaData()
+        sa.Table("sys_user", metadata, sa.Column("id", sa.Integer(), primary_key=True))
+        base_columns = []
+        for column in AiModelConfigModel.__table__.columns:
+            if column.name in embedding_columns:
+                continue
+            foreign_keys = [
+                sa.ForeignKey(key.target_fullname, ondelete=key.ondelete, onupdate=key.onupdate)
+                for key in column.foreign_keys
+            ]
+            base_columns.append(
+                sa.Column(
+                    column.name,
+                    column.type,
+                    *foreign_keys,
+                    primary_key=column.primary_key,
+                    nullable=column.nullable,
+                    default=column.default,
+                    server_default=column.server_default,
+                )
+            )
+        sa.Table("ai_model_config", metadata, *base_columns)
+        engine = sa.create_engine(sa.URL.create("sqlite", database=str(Path(self.temporary.name) / "embedding_migration.db")))
+        self.addCleanup(engine.dispose)
+
+        with engine.begin() as connection:
+            metadata.create_all(connection)
+            context = MigrationContext.configure(connection)
+            with patch.object(migration, "op", Operations(context)):
+                migration.upgrade()
+                migration.upgrade()
+
+        inspector = sa.inspect(engine)
+        actual = {column["name"]: column for column in inspector.get_columns("ai_model_config")}
+        expected = {column.name: column for column in AiModelConfigModel.__table__.columns}
+        self.assertEqual(set(actual), set(expected))
+        for name in embedding_columns:
+            self.assertTrue(actual[name]["nullable"])
+            self.assertEqual(actual[name]["type"]._type_affinity, expected[name].type._type_affinity)
+
+        with engine.begin() as connection:
+            context = MigrationContext.configure(connection)
+            with patch.object(migration, "op", Operations(context)):
+                migration.downgrade()
+                migration.downgrade()
+
+        downgraded_columns = {column["name"] for column in sa.inspect(engine).get_columns("ai_model_config")}
+        self.assertFalse(embedding_columns.intersection(downgraded_columns))
+        self.assertIn("openai_base_url", downgraded_columns)
+
+        buffer = io.StringIO()
+        context = MigrationContext.configure(dialect_name="mysql", opts={"as_sql": True, "output_buffer": buffer})
+        mock_inspector = unittest.mock.Mock()
+        mock_inspector.get_table_names.return_value = ["ai_model_config"]
+        mock_inspector.get_columns.return_value = [{"name": "id"}, {"name": "openai_base_url"}]
+        with patch.object(migration, "op", Operations(context)), patch.object(migration.sa, "inspect", return_value=mock_inspector):
+            migration.upgrade()
+        ddl = buffer.getvalue()
+        self.assertIn("ALTER TABLE ai_model_config ADD COLUMN embedding_provider VARCHAR(32)", ddl)
+        self.assertIn("ALTER TABLE ai_model_config ADD COLUMN encrypted_embedding_api_key TEXT", ddl)
 
 
 if __name__ == "__main__":

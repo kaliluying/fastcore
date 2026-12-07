@@ -129,3 +129,80 @@ def test_local_embedding_client_rejects_non_positive_batch_size(monkeypatch, inv
 
     with pytest.raises(ValueError, match="LOCAL_EMBEDDING_BATCH_SIZE must be a positive integer"):
         embedding.create_embedding_client()
+
+
+def test_set_active_embedding_config_overrides_and_resets_cache(monkeypatch) -> None:
+    from app.plugin.module_ai.knowledge import embedding
+
+    created_configs: list[tuple[str, str, str]] = []
+
+    class FakeClient:
+        def __init__(self, *, api_key: str, base_url: str, model: str) -> None:
+            created_configs.append((api_key, base_url, model))
+
+    monkeypatch.setattr(embedding, "OpenAICompatibleEmbeddingClient", FakeClient)
+    monkeypatch.setattr(embedding.settings, "EMBEDDING_PROVIDER", "openai")
+    monkeypatch.setattr(embedding.settings, "OPENAI_API_KEY", "env-key")
+    monkeypatch.setattr(embedding.settings, "OPENAI_BASE_URL", "https://env.example/v1")
+    monkeypatch.setattr(embedding.settings, "OPENAI_EMBEDDING_MODEL", "env-model")
+    monkeypatch.setattr(embedding.settings, "EMBEDDING_BASE_URL", "")
+    monkeypatch.setattr(embedding.settings, "EMBEDDING_API_KEY", "")
+
+    embedding.set_active_embedding_config(None)
+    embedding._cached_embedding_client.cache_clear()
+    try:
+        client_env = embedding.get_cached_embedding_client()
+        assert created_configs[-1] == ("env-key", "https://env.example/v1", "env-model")
+        assert embedding.get_cached_embedding_client() is client_env
+
+        override = embedding.EmbeddingModelRuntimeConfig(
+            provider="openai",
+            local_model="BAAI/bge-small-zh-v1.5",
+            base_url="https://override.example/v1",
+            model="override-model",
+            api_key="override-key",
+        )
+        embedding.set_active_embedding_config(override)
+        client_override = embedding.get_cached_embedding_client()
+        assert client_override is not client_env
+        assert created_configs[-1] == ("override-key", "https://override.example/v1", "override-model")
+
+        # 传入 None 时恢复动态读取 settings，并清空旧缓存。
+        embedding.set_active_embedding_config(None)
+        monkeypatch.setattr(embedding.settings, "OPENAI_EMBEDDING_MODEL", "env-model-2")
+        client_env_2 = embedding.get_cached_embedding_client()
+        assert client_env_2 is not client_override
+        assert created_configs[-1] == ("env-key", "https://env.example/v1", "env-model-2")
+    finally:
+        embedding.set_active_embedding_config(None)
+        embedding._cached_embedding_client.cache_clear()
+
+
+async def test_sync_runtime_embedding_config_invokes_loader_and_survives_errors() -> None:
+    from app.plugin.module_ai.knowledge import embedding
+
+    embedding.set_active_embedding_config(None)
+    try:
+        async def loader():
+            return embedding.EmbeddingModelRuntimeConfig(
+                provider="openai",
+                local_model="BAAI/bge-small-zh-v1.5",
+                base_url="https://synced.example/v1",
+                model="synced-model",
+                api_key="synced-key",
+            )
+
+        embedding.register_embedding_config_loader(loader)
+        synced = await embedding.sync_runtime_embedding_config()
+        assert synced.base_url == "https://synced.example/v1"
+        assert synced.model == "synced-model"
+
+        async def broken_loader():
+            raise RuntimeError("db unavailable")
+
+        embedding.register_embedding_config_loader(broken_loader)
+        retained = await embedding.sync_runtime_embedding_config()
+        assert retained.model == "synced-model"
+    finally:
+        embedding.register_embedding_config_loader(None)
+        embedding.set_active_embedding_config(None)

@@ -136,17 +136,168 @@
         </ElDescriptionsItem>
       </ElDescriptions>
       <p v-if="checkError" role="alert">{{ checkError }}</p>
+    </ElCard>
+
+    <ElCard shadow="never" class="section-card">
+      <template #header>
+        <div class="card-header">
+          <div class="header-title">
+            <span>{{ t("ai.modelConfig.embeddingModelConfig") }}</span>
+            <ElTag
+              :type="embeddingForm.embedding_provider === 'local' ? 'success' : 'warning'"
+              effect="plain"
+            >
+              {{ embeddingProviderLabel }}
+            </ElTag>
+          </div>
+          <div class="header-actions">
+            <ElButton :icon="Refresh" :loading="loading" @click="loadConfig">{{
+              t("ai.common.refresh")
+            }}</ElButton>
+            <ElButton
+              v-auth="'module_ai:model_config:update'"
+              type="primary"
+              :icon="Check"
+              :loading="savingEmbedding"
+              :disabled="loading || loadError"
+              @click="saveEmbeddingConfig"
+            >
+              {{ t("ai.common.save") }}
+            </ElButton>
+          </div>
+        </div>
+      </template>
+
+      <ElForm
+        ref="embeddingFormRef"
+        v-loading="loading"
+        :model="embeddingForm"
+        :rules="embeddingRules"
+        class="embedding-form"
+        label-width="104px"
+        :label-position="isNarrowViewport ? 'top' : 'right'"
+      >
+        <ElFormItem :label="t('ai.modelConfig.embeddingProvider')" prop="embedding_provider">
+          <ElSelect
+            v-model="embeddingForm.embedding_provider"
+            :disabled="!canEdit"
+            class="form-control"
+            @change="handleEmbeddingProviderChange"
+          >
+            <ElOption :label="t('ai.modelConfig.embeddingProviderLocal')" value="local" />
+            <ElOption :label="t('ai.modelConfig.embeddingProviderOpenai')" value="openai" />
+          </ElSelect>
+        </ElFormItem>
+
+        <template v-if="embeddingForm.embedding_provider === 'local'">
+          <ElFormItem
+            :label="t('ai.modelConfig.localEmbeddingModelLabel')"
+            prop="local_embedding_model"
+          >
+            <ElInput
+              v-model="embeddingForm.local_embedding_model"
+              :disabled="!canEdit"
+              :placeholder="t('ai.modelConfig.localEmbeddingModelPlaceholder')"
+            />
+            <p class="field-hint">{{ t("ai.modelConfig.localEmbeddingModelHint") }}</p>
+          </ElFormItem>
+        </template>
+
+        <template v-else>
+          <ElFormItem :label="t('ai.modelConfig.baseUrlLabel')" prop="embedding_base_url">
+            <ElInput
+              v-model="embeddingForm.embedding_base_url"
+              :disabled="!canEdit"
+              autocomplete="url"
+            />
+          </ElFormItem>
+          <ElFormItem :label="t('ai.modelConfig.modelNameLabel')" prop="openai_embedding_model">
+            <div class="model-picker">
+              <ElAutocomplete
+                ref="embeddingModelInputRef"
+                v-model="embeddingForm.openai_embedding_model"
+                :disabled="!canEdit"
+                :fetch-suggestions="suggestEmbeddingModels"
+                :placeholder="t('ai.modelConfig.embeddingModelPlaceholder')"
+                class="model-picker-input"
+                @input="showAllEmbeddingModels = false"
+              />
+              <ElButton
+                :icon="Refresh"
+                :loading="fetchingEmbeddingModels"
+                :disabled="!canEdit"
+                @click="fetchEmbeddingModels"
+                >{{ t("ai.modelConfig.fetchModels") }}</ElButton
+              >
+            </div>
+          </ElFormItem>
+          <ElFormItem label="API Key" prop="embedding_api_key">
+            <ElInput
+              v-model="embeddingForm.embedding_api_key"
+              :disabled="!canEdit"
+              type="password"
+              show-password
+              autocomplete="new-password"
+            />
+            <ElTag
+              class="key-status"
+              :type="config?.embedding_api_key_configured ? 'success' : 'danger'"
+              effect="plain"
+            >
+              {{
+                config?.embedding_api_key_configured
+                  ? t("ai.modelConfig.apiKeyConfigured")
+                  : t("ai.modelConfig.apiKeyUnconfigured")
+              }}
+            </ElTag>
+          </ElFormItem>
+        </template>
+      </ElForm>
+
+      <p class="check-note">
+        {{ t("ai.modelConfig.embeddingSwitchHint") }}
+      </p>
+
+      <ElDivider content-position="left">{{ t("ai.modelConfig.embeddingCheckDivider") }}</ElDivider>
+      <p class="check-note">
+        {{ t("ai.modelConfig.embeddingCheckNote") }}
+      </p>
+      <ElButton
+        v-auth="'module_ai:model_config:update'"
+        :loading="checkingEmbedding"
+        :disabled="loading || loadError || !canEdit"
+        @click="checkEmbedding"
+        >{{ t("ai.modelConfig.checkEmbeddingBtn") }}</ElButton
+      >
+      <ElDescriptions
+        v-if="embeddingCheck"
+        :column="1"
+        border
+        class="embedding-check-results"
+        aria-live="polite"
+      >
+        <ElDescriptionsItem :label="t('ai.modelConfig.embeddingModel')">
+          <ElTag :type="embeddingCheck.status === 'passed' ? 'success' : 'danger'">{{
+            embeddingCheck.status === "passed"
+              ? t("ai.modelConfig.capPassed")
+              : t("ai.modelConfig.capFailed")
+          }}</ElTag>
+          {{ embeddingCheck.model }}
+          <template v-if="embeddingCheck.dimensions !== null">
+            ·
+            {{
+              t("ai.modelConfig.embeddingDimensions", {
+                dimensions: embeddingCheck.dimensions,
+              })
+            }}
+          </template>
+          · {{ embeddingCheck.message }} · {{ embeddingCheck.latency_ms }} ms
+        </ElDescriptionsItem>
+      </ElDescriptions>
+      <p v-if="embeddingCheckError" role="alert">{{ embeddingCheckError }}</p>
 
       <ElDivider content-position="left">{{ t("ai.modelConfig.vectorDivider") }}</ElDivider>
       <ElDescriptions :column="isNarrowViewport ? 1 : 2" border>
-        <ElDescriptionsItem :label="t('ai.modelConfig.embeddingProvider')">
-          <ElTag :type="config?.embedding_provider === 'local' ? 'success' : 'warning'">
-            {{ config?.embedding_provider || "-" }}
-          </ElTag>
-        </ElDescriptionsItem>
-        <ElDescriptionsItem :label="t('ai.modelConfig.embeddingModel')">{{
-          embeddingModelLabel
-        }}</ElDescriptionsItem>
         <ElDescriptionsItem :label="t('ai.modelConfig.chromaPersistDir')">{{
           config?.chroma_persist_dir || "-"
         }}</ElDescriptionsItem>
@@ -155,6 +306,7 @@
         }}</ElDescriptionsItem>
       </ElDescriptions>
     </ElCard>
+
     <ElCard shadow="never" class="usage-card"><UsagePanel :self-only="false" /></ElCard>
   </div>
 </template>
@@ -162,16 +314,20 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, reactive, ref, watch } from "vue";
 import { useMediaQuery } from "@vueuse/core";
-import { ElMessage, type FormInstance, type FormRules } from "element-plus";
+import { ElMessage } from "element-plus";
+import type { FormInstance, FormRules } from "element-plus";
 import FaAiPageHeader from "@/views/module_ai/components/FaAiPageHeader.vue";
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
 import { Check, Refresh } from "@element-plus/icons-vue";
 import { useAuth } from "@/hooks/core/useAuth";
 import UsagePanel from "./UsagePanel.vue";
-import AiChatAPI, {
-  type AiModelConfig,
-  type AiModelConfigUpdate,
-  type AiModelCapabilityCheck,
+import AiChatAPI from "@/api/module_ai/chat";
+import type {
+  AiEmbeddingModelCheck,
+  AiEmbeddingModelConfigUpdate,
+  AiModelCapabilityCheck,
+  AiModelConfig,
+  AiModelConfigUpdate,
 } from "@/api/module_ai/chat";
 import { t } from "@/locales";
 
@@ -233,12 +389,59 @@ const rules = computed<FormRules<AiModelConfigUpdate>>(() => ({
   openai_model: [{ required: true, message: t("ai.modelConfig.modelRequired"), trigger: "blur" }],
 }));
 
-const embeddingModelLabel = computed(() => {
-  if (!config.value) return "-";
-  return config.value.embedding_provider === "local"
-    ? config.value.local_embedding_model || "-"
-    : config.value.openai_embedding_model || "-";
+const savingEmbedding = ref(false);
+const checkingEmbedding = ref(false);
+const embeddingCheckErrorState = ref(false);
+const embeddingCheckError = computed(() =>
+  embeddingCheckErrorState.value ? t("ai.modelConfig.embeddingCheckFailed") : ""
+);
+const embeddingCheck = ref<AiEmbeddingModelCheck>();
+const fetchingEmbeddingModels = ref(false);
+const showAllEmbeddingModels = ref(false);
+const embeddingModelOptions = ref<{ value: string }[]>([]);
+const embeddingModelInputRef = ref<{ focus: () => void }>();
+const embeddingFormRef = ref<FormInstance>();
+const embeddingForm = reactive<AiEmbeddingModelConfigUpdate>({
+  embedding_provider: "local",
+  local_embedding_model: "",
+  embedding_base_url: "",
+  openai_embedding_model: "",
+  embedding_api_key: "",
 });
+const embeddingRules = computed<FormRules<AiEmbeddingModelConfigUpdate>>(() =>
+  embeddingForm.embedding_provider === "local"
+    ? {
+        local_embedding_model: [
+          {
+            required: true,
+            message: t("ai.modelConfig.localEmbeddingModelRequired"),
+            trigger: "blur",
+          },
+        ],
+      }
+    : {
+        embedding_base_url: [
+          {
+            required: true,
+            message: t("ai.modelConfig.embeddingBaseUrlRequired"),
+            trigger: "blur",
+          },
+        ],
+        openai_embedding_model: [
+          {
+            required: true,
+            message: t("ai.modelConfig.embeddingModelRequired"),
+            trigger: "blur",
+          },
+        ],
+      }
+);
+
+const embeddingProviderLabel = computed(() =>
+  embeddingForm.embedding_provider === "local"
+    ? t("ai.modelConfig.embeddingProviderLocal")
+    : t("ai.modelConfig.embeddingProviderOpenai")
+);
 
 const protocolLabel = computed(
   () =>
@@ -258,10 +461,22 @@ const suggestModels = (query: string, callback: (items: { value: string }[]) => 
   callback(modelOptions.value.filter((item) => item.value.toLowerCase().includes(normalized)));
 };
 
+const suggestEmbeddingModels = (query: string, callback: (items: { value: string }[]) => void) => {
+  if (showAllEmbeddingModels.value) {
+    callback(embeddingModelOptions.value);
+    return;
+  }
+  const normalized = query.trim().toLowerCase();
+  callback(
+    embeddingModelOptions.value.filter((item) => item.value.toLowerCase().includes(normalized))
+  );
+};
+
 watch(
   () => [form.chat_protocol, form.openai_base_url, form.openai_api_key, form.openai_model],
   ([newProto, newUrl, newKey], oldVal) => {
     capabilityCheck.value = undefined;
+    checkErrorState.value = false;
     const [oldProto, oldUrl, oldKey] = oldVal ?? [];
     if (newProto !== oldProto || newUrl !== oldUrl || newKey !== oldKey) {
       modelOptions.value = [];
@@ -269,6 +484,31 @@ watch(
     }
   }
 );
+
+watch(
+  () => [
+    embeddingForm.embedding_provider,
+    embeddingForm.local_embedding_model,
+    embeddingForm.embedding_base_url,
+    embeddingForm.openai_embedding_model,
+    embeddingForm.embedding_api_key,
+  ],
+  ([newProvider, , newUrl, , newKey], oldVal) => {
+    embeddingCheck.value = undefined;
+    embeddingCheckErrorState.value = false;
+    const [oldProvider, , oldUrl, , oldKey] = oldVal ?? [];
+    if (newProvider !== oldProvider || newUrl !== oldUrl || newKey !== oldKey) {
+      embeddingModelOptions.value = [];
+      showAllEmbeddingModels.value = false;
+    }
+  }
+);
+
+const handleEmbeddingProviderChange = () => {
+  embeddingCheck.value = undefined;
+  embeddingCheckErrorState.value = false;
+  embeddingFormRef.value?.clearValidate();
+};
 
 const fetchModels = async () => {
   fetchingModels.value = true;
@@ -293,13 +533,60 @@ const fetchModels = async () => {
   }
 };
 
-const applyConfig = (value?: AiModelConfig) => {
+const fetchEmbeddingModels = async () => {
+  fetchingEmbeddingModels.value = true;
+  const selection = [embeddingForm.embedding_base_url, embeddingForm.embedding_api_key].join("\n");
+  try {
+    const res = await AiChatAPI.listProviderModels({
+      chat_protocol: "openai",
+      openai_base_url: embeddingForm.embedding_base_url || "",
+      scope: "embedding",
+      ...(embeddingForm.embedding_api_key?.trim()
+        ? { openai_api_key: embeddingForm.embedding_api_key.trim() }
+        : {}),
+    });
+    if (
+      selection !== [embeddingForm.embedding_base_url, embeddingForm.embedding_api_key].join("\n")
+    ) {
+      return;
+    }
+    embeddingModelOptions.value = (res.data.data || []).map((value) => ({ value }));
+    showAllEmbeddingModels.value = true;
+    await nextTick();
+    embeddingModelInputRef.value?.focus();
+    ElMessage.success(
+      t("ai.modelConfig.fetchedModelsSuccess", { count: embeddingModelOptions.value.length })
+    );
+  } finally {
+    fetchingEmbeddingModels.value = false;
+  }
+};
+
+const applyChatConfig = (value?: AiModelConfig) => {
   config.value = value;
   if (!value) return;
   form.chat_protocol = value.chat_protocol;
   form.openai_base_url = value.openai_base_url;
   form.openai_model = value.openai_model;
   form.openai_api_key = "";
+};
+
+const applyEmbeddingConfig = (value?: AiModelConfig) => {
+  config.value = value;
+  if (!value) return;
+  embeddingForm.embedding_provider =
+    value.embedding_provider === "openai" || value.embedding_provider === "remote"
+      ? "openai"
+      : "local";
+  embeddingForm.local_embedding_model = value.local_embedding_model || "";
+  embeddingForm.embedding_base_url = value.embedding_base_url || "";
+  embeddingForm.openai_embedding_model = value.openai_embedding_model || "";
+  embeddingForm.embedding_api_key = "";
+};
+
+const applyConfig = (value?: AiModelConfig) => {
+  applyChatConfig(value);
+  applyEmbeddingConfig(value);
 };
 
 const loadConfig = async () => {
@@ -326,10 +613,59 @@ const saveConfig = async () => {
     };
     if (form.openai_api_key?.trim()) body.openai_api_key = form.openai_api_key.trim();
     const res = await AiChatAPI.updateModelConfig(body);
-    applyConfig(res.data?.data);
+    applyChatConfig(res.data?.data);
     ElMessage.success(t("ai.modelConfig.saveSuccess"));
   } finally {
     saving.value = false;
+  }
+};
+
+const buildEmbeddingPayload = (): AiEmbeddingModelConfigUpdate => {
+  if (embeddingForm.embedding_provider === "local") {
+    return {
+      embedding_provider: "local",
+      local_embedding_model: (embeddingForm.local_embedding_model || "").trim(),
+    };
+  }
+  const body: AiEmbeddingModelConfigUpdate = {
+    embedding_provider: "openai",
+    embedding_base_url: (embeddingForm.embedding_base_url || "").trim(),
+    openai_embedding_model: (embeddingForm.openai_embedding_model || "").trim(),
+  };
+  if (embeddingForm.embedding_api_key?.trim()) {
+    body.embedding_api_key = embeddingForm.embedding_api_key.trim();
+  }
+  return body;
+};
+
+const saveEmbeddingConfig = async () => {
+  await embeddingFormRef.value?.validate();
+  savingEmbedding.value = true;
+  try {
+    const res = await AiChatAPI.updateEmbeddingModelConfig(buildEmbeddingPayload());
+    applyEmbeddingConfig(res.data?.data);
+    ElMessage.success(t("ai.modelConfig.embeddingSaveSuccess"));
+  } finally {
+    savingEmbedding.value = false;
+  }
+};
+
+const checkEmbedding = async () => {
+  await embeddingFormRef.value?.validate();
+  checkingEmbedding.value = true;
+  embeddingCheckErrorState.value = false;
+  embeddingCheck.value = undefined;
+  const payload = buildEmbeddingPayload();
+  const selection = JSON.stringify(embeddingForm);
+  try {
+    const res = await AiChatAPI.checkEmbeddingModel(payload);
+    if (selection === JSON.stringify(embeddingForm)) {
+      embeddingCheck.value = res.data.data;
+    }
+  } catch {
+    embeddingCheckErrorState.value = true;
+  } finally {
+    checkingEmbedding.value = false;
   }
 };
 
@@ -337,13 +673,22 @@ onMounted(loadConfig);
 </script>
 
 <style scoped>
+.section-card,
 .usage-card,
-.check-results {
+.check-results,
+.embedding-check-results {
   margin-top: 16px;
 }
 
 .check-note {
   line-height: 1.6;
+  color: var(--fa-color-text-muted);
+}
+
+.field-hint {
+  margin: 6px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
   color: var(--fa-color-text-muted);
 }
 
@@ -370,7 +715,8 @@ onMounted(loadConfig);
   align-items: center;
 }
 
-.model-form {
+.model-form,
+.embedding-form {
   max-width: 760px;
 }
 

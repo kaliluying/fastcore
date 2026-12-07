@@ -31,6 +31,8 @@ def test_own_usage_and_admin_quota_api(test_client, auth_headers):
     ("GET", "/ai/chat/usage", None), ("GET", "/ai/chat/usage/admin", None),
     ("PUT", "/ai/chat/usage/quota/1", {"daily_limit": 1}),
     ("POST", "/ai/chat/model-config/check", {"openai_base_url": "https://fixture.invalid/v1", "openai_model": "fixture"}),
+    ("PUT", "/ai/chat/model-config/embedding", {"embedding_provider": "local", "local_embedding_model": "BAAI/bge-small-zh-v1.5"}),
+    ("POST", "/ai/chat/model-config/embedding/check", {"embedding_provider": "local", "local_embedding_model": "BAAI/bge-small-zh-v1.5"}),
 ])
 def test_usage_and_capabilities_require_auth(test_client, method, path, payload):
     assert test_client.request(method, path, json=payload).status_code == 401

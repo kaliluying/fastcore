@@ -23,6 +23,8 @@ class AiPluginSettings(BaseSettings):
     OPENAI_EMBEDDING_MODEL: str = ""
     OPENAI_BASE_URL: str = ""
     EMBEDDING_PROVIDER: str = "local"
+    EMBEDDING_BASE_URL: str = ""
+    EMBEDDING_API_KEY: str = ""
     LOCAL_EMBEDDING_MODEL: str = "BAAI/bge-small-zh-v1.5"
     LOCAL_EMBEDDING_CACHE_DIR: str = str(BASE_DIR / "data" / "fastembed")
     LOCAL_EMBEDDING_BATCH_SIZE: int = 8

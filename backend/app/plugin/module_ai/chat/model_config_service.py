@@ -16,9 +16,21 @@ from app.core.database import async_db_session
 from app.core.exceptions import CustomException
 from app.core.logger import logger
 from app.plugin.module_ai.config import async_validate_model_base_url, settings, validate_model_base_url
+from app.plugin.module_ai.knowledge.public import (
+    EmbeddingModelRuntimeConfig,
+    get_active_embedding_config,
+    get_environment_embedding_config,
+    register_embedding_config_loader,
+    set_active_embedding_config,
+)
 
 from .model import AiModelConfigModel
-from .schema import AiModelConfigOutSchema, AiModelConfigUpdateSchema, AiModelListRequestSchema
+from .schema import (
+    AiEmbeddingModelConfigUpdateSchema,
+    AiModelConfigOutSchema,
+    AiModelConfigUpdateSchema,
+    AiModelListRequestSchema,
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -67,20 +79,54 @@ def get_active_chat_model_config() -> ChatModelRuntimeConfig:
     return _active_config or _environment_config()
 
 
+def _resolve_embedding_config(record: AiModelConfigModel | None) -> EmbeddingModelRuntimeConfig:
+    env_emb = get_environment_embedding_config()
+    if record is None:
+        return env_emb
+    raw_provider = (record.embedding_provider or env_emb.provider or "local").strip().lower()
+    provider = "openai" if raw_provider in {"openai", "remote"} else "local"
+    local_model = (record.local_embedding_model or "").strip() or env_emb.local_model
+    base_url = (
+        validate_model_base_url(record.embedding_base_url, resolve_dns=False)
+        if record.embedding_base_url and record.embedding_base_url.strip()
+        else ""
+    )
+    model = (record.embedding_model or "").strip()
+    decrypted_key = _decrypt_api_key(record.encrypted_embedding_api_key)
+    api_key = decrypted_key or (env_emb.api_key if (base_url and base_url == env_emb.base_url) else "")
+    return EmbeddingModelRuntimeConfig(
+        provider=provider,
+        local_model=local_model,
+        base_url=base_url,
+        model=model,
+        api_key=api_key,
+    )
+
+
 def _apply_record(record: AiModelConfigModel | None) -> ChatModelRuntimeConfig:
     global _active_config
     if record is None:
         _active_config = _environment_config()
+        set_active_embedding_config(None)
         return _active_config
 
-    _active_config = ChatModelRuntimeConfig(
-        protocol=record.protocol if record.protocol in {"openai", "openai_responses", "anthropic"} else "openai",
-        # 持久化 URL 在保存时已完成校验；DNS 解析被拦截时，
-        # 不能导致现有配置在重启后无法加载。
-        base_url=validate_model_base_url(record.openai_base_url, resolve_dns=False),
-        model=record.openai_model.strip(),
-        api_key=_decrypt_api_key(record.encrypted_api_key) or _environment_config().api_key,
-    )
+    env_chat = _environment_config()
+    if record.openai_base_url and record.openai_base_url.strip():
+        _active_config = ChatModelRuntimeConfig(
+            protocol=record.protocol if record.protocol in {"openai", "openai_responses", "anthropic"} else "openai",
+            # 持久化 URL 在保存时已完成校验；DNS 解析被拦截时，
+            # 不能导致现有配置在重启后无法加载。
+            base_url=validate_model_base_url(record.openai_base_url, resolve_dns=False),
+            model=record.openai_model.strip(),
+            api_key=_decrypt_api_key(record.encrypted_api_key) or env_chat.api_key,
+        )
+    else:
+        _active_config = env_chat
+
+    if record.embedding_provider is None:
+        set_active_embedding_config(None)
+    else:
+        set_active_embedding_config(_resolve_embedding_config(record))
     return _active_config
 
 
@@ -98,24 +144,42 @@ async def load_runtime_chat_model_config(auth: AuthSchema) -> ChatModelRuntimeCo
     return _apply_record(record)
 
 
+async def _refresh_embedding_config_from_db() -> EmbeddingModelRuntimeConfig | None:
+    async with async_db_session() as db:
+        auth = AuthSchema(db=db, check_data_scope=False)
+        record = await _find_record(auth)
+        _apply_record(record)
+        await db.rollback()
+    if record is None or record.embedding_provider is None:
+        return None
+    return get_active_embedding_config()
+
+
 async def initialize_runtime_chat_model_config() -> ChatModelRuntimeConfig:
     """在应用启动时加载持久化的覆盖配置。"""
     async with async_db_session() as db:
         async with db.begin():
             auth = AuthSchema(db=db, check_data_scope=False)
-            return await load_runtime_chat_model_config(auth)
+            config = await load_runtime_chat_model_config(auth)
+    register_embedding_config_loader(_refresh_embedding_config_from_db)
+    return config
 
 
 def _to_output(config: ChatModelRuntimeConfig) -> AiModelConfigOutSchema:
     api_key = config.api_key.strip()
+    embedding = get_active_embedding_config()
+    embedding_provider = "openai" if embedding.provider in {"openai", "remote"} else "local"
+    embedding_api_key = embedding.api_key.strip()
     return AiModelConfigOutSchema(
         chat_protocol=config.protocol,  # type: ignore[arg-type]
         openai_base_url=config.base_url,
         openai_model=config.model,
-        openai_embedding_model=settings.OPENAI_EMBEDDING_MODEL,
-        embedding_provider=settings.EMBEDDING_PROVIDER,
-        local_embedding_model=settings.LOCAL_EMBEDDING_MODEL,
+        openai_embedding_model=embedding.model,
+        embedding_provider=embedding_provider,
+        local_embedding_model=embedding.local_model,
         openai_api_key_configured=bool(api_key and api_key != "your_api_key"),
+        embedding_base_url=embedding.base_url,
+        embedding_api_key_configured=bool(embedding_api_key and embedding_api_key != "your_api_key"),
         chroma_persist_dir=settings.CHROMA_PERSIST_DIR,
         chroma_collection_name=settings.CHROMA_COLLECTION_NAME,
     )
@@ -128,20 +192,36 @@ async def get_model_config(auth: AuthSchema) -> AiModelConfigOutSchema:
 async def list_provider_models(auth: AuthSchema, data: AiModelListRequestSchema) -> list[str]:
     """使用编辑后的设置列出服务商模型，不持久化凭证。"""
     current = await load_runtime_chat_model_config(auth)
-    same_endpoint = data.openai_base_url == current.base_url
-    base_url = await async_validate_model_base_url(data.openai_base_url, resolve_dns=not same_endpoint)
-    parsed = urlsplit(base_url)
-    if parsed.query or parsed.fragment:
-        raise CustomException(msg="API 地址不能包含查询参数或片段")
+    scope = getattr(data, "scope", "chat")
+    if scope == "embedding":
+        current_embedding = get_active_embedding_config()
+        same_endpoint = bool(current_embedding.base_url) and data.openai_base_url == current_embedding.base_url
+        base_url = await async_validate_model_base_url(data.openai_base_url, resolve_dns=not same_endpoint)
+        parsed = urlsplit(base_url)
+        if parsed.query or parsed.fragment:
+            raise CustomException(msg="API 地址不能包含查询参数或片段")
+        api_key = data.openai_api_key
+        if not api_key and same_endpoint:
+            api_key = current_embedding.api_key
+        if not api_key or api_key == "your_api_key":
+            raise CustomException(msg="请先填写当前接口的 API Key")
+        effective_protocol = "openai"
+    else:
+        same_endpoint = data.openai_base_url == current.base_url
+        base_url = await async_validate_model_base_url(data.openai_base_url, resolve_dns=not same_endpoint)
+        parsed = urlsplit(base_url)
+        if parsed.query or parsed.fragment:
+            raise CustomException(msg="API 地址不能包含查询参数或片段")
 
-    api_key = data.openai_api_key
-    same_protocol = data.chat_protocol == current.protocol or {data.chat_protocol, current.protocol} <= {"openai", "openai_responses"}
-    if not api_key and same_protocol and same_endpoint:
-        api_key = current.api_key
-    if not api_key or api_key == "your_api_key":
-        raise CustomException(msg="请先填写当前接口的 API Key")
+        api_key = data.openai_api_key
+        same_protocol = data.chat_protocol == current.protocol or {data.chat_protocol, current.protocol} <= {"openai", "openai_responses"}
+        if not api_key and same_protocol and same_endpoint:
+            api_key = current.api_key
+        if not api_key or api_key == "your_api_key":
+            raise CustomException(msg="请先填写当前接口的 API Key")
+        effective_protocol = data.chat_protocol
 
-    if data.chat_protocol == "anthropic":
+    if effective_protocol == "anthropic":
         url = f"{base_url.rstrip('/')}/models" if parsed.path.rstrip("/").endswith("/v1") else f"{base_url.rstrip('/')}/v1/models"
         headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01"}
     else:
@@ -153,7 +233,7 @@ async def list_provider_models(auth: AuthSchema, data: AiModelListRequestSchema)
     try:
         async with httpx.AsyncClient(timeout=10, follow_redirects=False, trust_env=False) as client:
             for _ in range(10):
-                params = {"limit": 1000, "after_id": cursor} if data.chat_protocol == "anthropic" else None
+                params = {"limit": 1000, "after_id": cursor} if effective_protocol == "anthropic" else None
                 response = await client.get(url, headers=headers, params=params)
                 if response.status_code != 200:
                     raise CustomException(msg=f"获取模型失败：服务端返回 HTTP {response.status_code}")
@@ -164,7 +244,7 @@ async def list_provider_models(auth: AuthSchema, data: AiModelListRequestSchema)
                     item["id"] for item in payload["data"]
                     if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"].strip()
                 )
-                if data.chat_protocol != "anthropic" or not payload.get("has_more"):
+                if effective_protocol != "anthropic" or not payload.get("has_more"):
                     return sorted(set(models))
                 next_cursor = payload.get("last_id")
                 if not isinstance(next_cursor, str) or not next_cursor or next_cursor == cursor:
@@ -207,7 +287,76 @@ async def update_model_config(
         record.openai_model = data.openai_model
         if data.openai_api_key:
             record.encrypted_api_key = _encrypt_api_key(data.openai_api_key)
+        elif record.encrypted_api_key is None and same_credentials_scope and current.api_key:
+            record.encrypted_api_key = _encrypt_api_key(current.api_key)
         record.updated_id = getattr(getattr(auth, "user", None), "id", None)
+
+    await auth.db.flush()
+    _apply_record(record)
+    return _to_output(get_active_chat_model_config())
+
+
+async def update_embedding_model_config(
+    auth: AuthSchema,
+    data: AiEmbeddingModelConfigUpdateSchema,
+) -> AiModelConfigOutSchema:
+    record = await _find_record(auth)
+    current_embedding = _resolve_embedding_config(record) if (record is not None and record.embedding_provider is not None) else get_environment_embedding_config()
+    user_id = getattr(getattr(auth, "user", None), "id", None)
+
+    if data.embedding_provider == "openai":
+        assert data.embedding_base_url is not None and data.openai_embedding_model is not None
+        same_endpoint = bool(current_embedding.base_url) and data.embedding_base_url == current_embedding.base_url
+        base_url = await async_validate_model_base_url(data.embedding_base_url, resolve_dns=not same_endpoint)
+        parsed = urlsplit(base_url)
+        if parsed.query or parsed.fragment:
+            raise CustomException(msg="API 地址不能包含查询参数或片段")
+        resolved_api_key = data.embedding_api_key or (current_embedding.api_key if same_endpoint else "")
+        if not resolved_api_key or resolved_api_key == "your_api_key":
+            raise CustomException(msg="更换向量接口地址或首次配置远程向量模型时，请填写该接口的 API Key")
+        encrypted_key = _encrypt_api_key(resolved_api_key)
+
+        if record is None:
+            env_chat = _environment_config()
+            record = AiModelConfigModel(
+                protocol=env_chat.protocol,
+                openai_base_url=env_chat.base_url,
+                openai_model=env_chat.model,
+                encrypted_api_key=None,
+                embedding_provider="openai",
+                embedding_base_url=base_url,
+                embedding_model=data.openai_embedding_model,
+                local_embedding_model=data.local_embedding_model,
+                encrypted_embedding_api_key=encrypted_key,
+                created_id=user_id,
+            )
+            auth.db.add(record)
+        else:
+            record.embedding_provider = "openai"
+            record.embedding_base_url = base_url
+            record.embedding_model = data.openai_embedding_model
+            if data.local_embedding_model:
+                record.local_embedding_model = data.local_embedding_model
+            record.encrypted_embedding_api_key = encrypted_key
+            record.updated_id = user_id
+    else:
+        assert data.local_embedding_model is not None
+        if record is None:
+            env_chat = _environment_config()
+            record = AiModelConfigModel(
+                protocol=env_chat.protocol,
+                openai_base_url=env_chat.base_url,
+                openai_model=env_chat.model,
+                encrypted_api_key=None,
+                embedding_provider="local",
+                local_embedding_model=data.local_embedding_model,
+                created_id=user_id,
+            )
+            auth.db.add(record)
+        else:
+            record.embedding_provider = "local"
+            record.local_embedding_model = data.local_embedding_model
+            record.updated_id = user_id
 
     await auth.db.flush()
     _apply_record(record)

@@ -14,7 +14,7 @@ from app.core.logger import logger
 
 from .bm25_index import BM25KnowledgeIndex, get_cached_bm25_index
 from .chroma_store import ChromaKnowledgeStore, get_cached_chroma_store
-from .embedding import EmbeddingClient, get_cached_embedding_client
+from .embedding import EmbeddingClient, get_cached_embedding_client, sync_runtime_embedding_config
 from .model import KnowledgeBaseModel, KnowledgeChunkModel, KnowledgeDocumentModel
 from .query_analyzer import QueryAnalyzer
 
@@ -114,6 +114,8 @@ class KnowledgeRetriever:
         *,
         minimum: int,
     ) -> tuple[list[KnowledgeSearchResult], list[KnowledgeSearchResult]]:
+        if self.embedding_client is None:
+            await sync_runtime_embedding_config()
         embedding_client = await anyio.to_thread.run_sync(self._get_embedding_client)
         embeddings = await embedding_client.embed_texts([query])
         store = await anyio.to_thread.run_sync(self._get_chroma_store)

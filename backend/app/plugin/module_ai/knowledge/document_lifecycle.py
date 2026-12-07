@@ -28,7 +28,7 @@ from ._upload_recovery import recover_orphan_uploads as _recover_orphan_uploads
 from .bm25_index import BM25KnowledgeIndex, get_cached_bm25_index
 from .chroma_store import ChromaKnowledgeStore, get_cached_chroma_store
 from .crud import KnowledgeBaseCRUD, KnowledgeChunkCRUD, KnowledgeDocumentCRUD
-from .embedding import EmbeddingClient, get_cached_embedding_client
+from .embedding import EmbeddingClient, get_cached_embedding_client, sync_runtime_embedding_config
 from .extractors import DOCUMENT_FORMAT_LABEL, DocumentExtractionError, extract_text, is_supported_document
 from .model import KnowledgeBaseModel, KnowledgeDocumentModel
 from .schema import KnowledgeDocumentOutSchema
@@ -322,6 +322,8 @@ class KnowledgeDocumentLifecycle:
             metadatas: list[dict[str, int | str]] | None = None
             if retrieval_mode in ("vector", "hybrid"):
                 failure_message = "向量生成失败，请联系管理员检查模型服务配置、连接与额度后重建索引。"
+                if self.embedding_client is None:
+                    await sync_runtime_embedding_config()
                 embedding_client = await anyio.to_thread.run_sync(self._get_embedding_client)
                 embeddings = await embedding_client.embed_texts(chunks)
                 metadatas = [

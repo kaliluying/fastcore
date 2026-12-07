@@ -154,6 +154,23 @@ export const AiChatAPI = {
     });
   },
 
+  updateEmbeddingModelConfig(body: AiEmbeddingModelConfigUpdate) {
+    return request<ApiResponse<AiModelConfig>>({
+      url: `${API_PATH}/model-config/embedding`,
+      method: "put",
+      data: body,
+    });
+  },
+
+  checkEmbeddingModel(body: AiEmbeddingModelConfigUpdate) {
+    return request<ApiResponse<AiEmbeddingModelCheck>>({
+      url: `${API_PATH}/model-config/embedding/check`,
+      method: "post",
+      data: body,
+      timeout: 70_000,
+    });
+  },
+
   listProviderModels(body: AiModelListRequest) {
     return request<ApiResponse<string[]>>({
       url: `${API_PATH}/model-config/models`,
@@ -264,16 +281,20 @@ export interface AiModelConfig {
   embedding_provider: string;
   local_embedding_model: string;
   openai_api_key_configured: boolean;
+  embedding_base_url?: string;
+  embedding_api_key_configured?: boolean;
   chroma_persist_dir: string;
   chroma_collection_name: string;
 }
 
 export type ChatProtocol = "openai" | "openai_responses" | "anthropic";
+export type EmbeddingProvider = "local" | "openai";
 
 export interface AiModelListRequest {
   chat_protocol: ChatProtocol;
   openai_base_url: string;
   openai_api_key?: string;
+  scope?: "chat" | "embedding";
 }
 
 export interface AiModelConfigUpdate {
@@ -281,6 +302,23 @@ export interface AiModelConfigUpdate {
   openai_base_url: string;
   openai_model: string;
   openai_api_key?: string;
+}
+
+export interface AiEmbeddingModelConfigUpdate {
+  embedding_provider: EmbeddingProvider;
+  local_embedding_model?: string;
+  embedding_base_url?: string;
+  openai_embedding_model?: string;
+  embedding_api_key?: string;
+}
+
+export interface AiEmbeddingModelCheck {
+  provider: string;
+  model: string;
+  status: "passed" | "failed";
+  dimensions: number | null;
+  latency_ms: number;
+  message: string;
 }
 
 export interface AiUsageSummary {

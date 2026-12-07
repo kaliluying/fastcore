@@ -1,8 +1,9 @@
+import re
 from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
 from fastapi import Query
-from pydantic import AfterValidator, BaseModel, Field, field_validator
+from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
 
 from app.core.base_params import BaseQueryParam, UserByQueryParam
 from app.plugin.module_ai.config import validate_model_base_url
@@ -84,6 +85,19 @@ class AiChatResponseSchema(BaseModel):
 
 
 ChatProtocol = Literal["openai", "openai_responses", "anthropic"]
+EmbeddingProvider = Literal["local", "openai"]
+_LOCAL_EMBEDDING_MODEL_RE = re.compile(r"^[A-Za-z0-9._-]+(?:/[A-Za-z0-9._-]+)*$")
+
+
+def _validate_local_embedding_model(value: str) -> str:
+    normalized = value.strip()
+    if not normalized or len(normalized) > 200:
+        raise ValueError("本地向量模型名称长度必须在 1-200 个字符之间")
+    if ".." in normalized or not _LOCAL_EMBEDDING_MODEL_RE.fullmatch(normalized):
+        raise ValueError("本地向量模型名称格式不正确")
+    if any(part in {".", ".."} for part in normalized.split("/")):
+        raise ValueError("本地向量模型名称格式不正确")
+    return normalized
 
 
 class AiModelConfigOutSchema(BaseModel):
@@ -96,12 +110,14 @@ class AiModelConfigOutSchema(BaseModel):
     embedding_provider: str
     local_embedding_model: str
     openai_api_key_configured: bool
+    embedding_base_url: str = ""
+    embedding_api_key_configured: bool = False
     chroma_persist_dir: str
     chroma_collection_name: str
 
 
 class AiModelConfigUpdateSchema(BaseModel):
-    """可编辑的聊天模型配置；有意排除向量设置。"""
+    """可编辑的聊天模型配置。"""
 
     chat_protocol: ChatProtocol = "openai"
     openai_base_url: str = Field(..., min_length=1, max_length=500)
@@ -131,12 +147,47 @@ class AiModelConfigUpdateSchema(BaseModel):
         return normalized or None
 
 
+class AiEmbeddingModelConfigUpdateSchema(BaseModel):
+    """可编辑的向量模型配置。"""
+
+    embedding_provider: EmbeddingProvider = "local"
+    local_embedding_model: str | None = Field(default=None, max_length=200)
+    embedding_base_url: str | None = Field(default=None, max_length=500)
+    openai_embedding_model: str | None = Field(default=None, max_length=200)
+    embedding_api_key: str | None = Field(default=None, max_length=512)
+
+    @model_validator(mode="after")
+    def validate_by_provider(self) -> "AiEmbeddingModelConfigUpdateSchema":
+        self.local_embedding_model = (self.local_embedding_model or "").strip() or None
+        self.embedding_base_url = (self.embedding_base_url or "").strip() or None
+        self.openai_embedding_model = (self.openai_embedding_model or "").strip() or None
+        self.embedding_api_key = (self.embedding_api_key or "").strip() or None
+
+        if self.local_embedding_model is not None:
+            self.local_embedding_model = _validate_local_embedding_model(self.local_embedding_model)
+
+        if self.embedding_base_url is not None:
+            # 服务层先与已配置的端点比较，再执行 DNS 检查。
+            self.embedding_base_url = validate_model_base_url(self.embedding_base_url, resolve_dns=False)
+
+        if self.embedding_provider == "local":
+            if not self.local_embedding_model:
+                raise ValueError("本地向量模型名称不能为空")
+        else:
+            if not self.embedding_base_url:
+                raise ValueError("向量接口 API 地址不能为空")
+            if not self.openai_embedding_model:
+                raise ValueError("向量模型名称不能为空")
+        return self
+
+
 class AiModelListRequestSchema(BaseModel):
     """仅供单次模型列表请求使用、不予保存的连接设置。"""
 
     chat_protocol: ChatProtocol
     openai_base_url: str = Field(..., min_length=1, max_length=500)
     openai_api_key: str | None = Field(default=None, max_length=512)
+    scope: Literal["chat", "embedding"] = "chat"
 
     @field_validator("openai_base_url")
     @classmethod
