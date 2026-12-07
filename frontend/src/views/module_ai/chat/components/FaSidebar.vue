@@ -131,12 +131,7 @@ import {
   ArrowDown,
 } from "@element-plus/icons-vue";
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
-import type {
-  ChatRunMessage,
-  ChatSession,
-  ChatSessionMessage,
-  SessionGroup,
-} from "@/api/module_ai/chat";
+import type { ChatSession, SessionGroup } from "@/api/module_ai/chat";
 import AiChatAPI from "@/api/module_ai/chat";
 import { t } from "@/locales";
 
@@ -308,17 +303,6 @@ const handleSessionCommand = async (command: string, session: ChatSession) => {
   }
 };
 
-/** 运行记录里的消息可能是任意 JSON，收窄成会话消息结构后再使用。 */
-const isChatSessionMessage = (value: unknown): value is ChatRunMessage & ChatSessionMessage => {
-  if (typeof value !== "object" || value === null) return false;
-  const message = value as Partial<ChatSessionMessage>;
-  return (
-    typeof message.id === "string" &&
-    typeof message.role === "string" &&
-    typeof message.content === "string"
-  );
-};
-
 const loadSessions = async () => {
   if (unmounted) return;
   const generation = ++listGeneration;
@@ -358,16 +342,7 @@ const loadSessions = async () => {
           workflow_data: item.workflow_data,
           created_time: item.created_at ? new Date(item.created_at * 1000).toISOString() : null,
           updated_time: item.updated_at ? new Date(item.updated_at * 1000).toISOString() : null,
-          messages:
-            item.runs
-              ?.flatMap((run) => run.messages ?? [])
-              .filter(isChatSessionMessage)
-              .map((message) => ({
-                id: message.id,
-                role: message.role,
-                content: message.content,
-                created_at: message.created_at ?? null,
-              })) ?? [],
+          messages: item.messages ?? [],
         }));
     }
   } catch (error) {
