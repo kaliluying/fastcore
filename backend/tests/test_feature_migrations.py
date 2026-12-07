@@ -14,6 +14,7 @@ from alembic.migration import MigrationContext
 from alembic.operations import Operations
 from alembic.script import ScriptDirectory
 
+from app.alembic.downgrade_guard import crosses_agent_data_boundary
 from app.plugin.module_ai.agent.model import AgentApprovalModel, AgentEventModel, AgentRunModel
 from app.plugin.module_ai.chat.model import AiModelConfigModel, MemoryExtractionJobModel
 from app.plugin.module_ai.chat.usage_model import AiUsageDailyModel, AiUsageQuotaModel, AiUsageRecordModel
@@ -98,6 +99,18 @@ class FeatureMigrationTests(unittest.TestCase):
         embedding_config = load_revision("20261207_embedding_model_config")
         self.assertEqual(embedding_config.down_revision, must_change.revision)
         self.assertEqual(ScriptDirectory.from_config(config).get_heads(), [embedding_config.revision])
+
+    def test_downgrade_guard_rejects_target_before_agent_data_boundary(self):
+        """越过 Agent 数据边界的降级必须提前拒绝，而不是执行到一半才报错。"""
+        config = Config()
+        config.set_main_option("script_location", str(VERSIONS.parent))
+        script = ScriptDirectory.from_config(config)
+        heads = script.get_heads()
+        self.assertTrue(crosses_agent_data_boundary(script, heads, "20261022_memory_job_terminal"))
+        self.assertTrue(crosses_agent_data_boundary(script, heads, "base"))
+        self.assertFalse(crosses_agent_data_boundary(script, heads, "20261117_agent_approvals"))
+        self.assertFalse(crosses_agent_data_boundary(script, heads, "20261203_must_change_password"))
+        self.assertFalse(crosses_agent_data_boundary(script, [], "base"))
 
     def test_approval_migration_matches_models_and_preserves_history(self):
         agent = load_revision("20261024_agent_runs")

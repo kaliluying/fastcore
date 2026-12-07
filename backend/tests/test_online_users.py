@@ -1,4 +1,5 @@
 import json
+from uuid import uuid4
 
 from conftest import _mock_redis_sets, _mock_redis_store, create_user_with_permissions
 from fastapi.testclient import TestClient
@@ -180,6 +181,39 @@ def test_online_index_rebuild_and_corrupt_session_cleanup(test_client: TestClien
     assert corrupt_sid not in sids
     assert not any(corrupt_sid in str(k) for k in _mock_redis_store)
     assert admin_sid in _mock_redis_sets.get(RedisInitKeyConfig.ONLINE_SESSIONS.key, set())
+
+
+def test_password_change_revokes_sessions_when_user_index_is_missing(test_client: TestClient) -> None:
+    admin_access, _, _ = _login(test_client)
+    admin_headers = {"Authorization": f"Bearer {admin_access}"}
+    username = f"index_gap_{uuid4().hex[:8]}"
+    password = "Index123"
+    created = test_client.post(
+        "/system/user/create",
+        headers=admin_headers,
+        json={"username": username, "name": "索引缺失账号", "password": password, "status": 0},
+    )
+    assert created.status_code == 200, created.text
+    user_id = created.json()["data"]["id"]
+    first_access, _, first_sid = _login(test_client, username=username, password=password)
+    second_access, _, second_sid = _login(test_client, username=username, password=password)
+
+    # 索引重建只回写全局集合，用户集合可能已缺失；改密仍必须踢掉全部会话。
+    user_index = _mock_redis_sets.get(f"{RedisInitKeyConfig.ONLINE_SESSIONS.key}:user:{user_id}", set())
+    user_index.discard(first_sid)
+    user_index.discard(second_sid)
+    changed = test_client.put(
+        "/system/user/password/change",
+        headers={"Authorization": f"Bearer {first_access}"},
+        json={"old_password": password, "new_password": "Changed123"},
+    )
+    assert changed.status_code == 200, changed.text
+    for access in (first_access, second_access):
+        assert test_client.get("/system/user/current/info", headers={"Authorization": f"Bearer {access}"}).status_code == 401
+    # 会话键也要清掉，避免索引缺失时在线列表残留已失效会话。
+    for sid in (first_sid, second_sid):
+        assert not any(sid in str(key) for key in _mock_redis_store)
+
 
 
 def test_online_rbac_permissions(test_client: TestClient) -> None:

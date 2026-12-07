@@ -51,6 +51,10 @@ def test_must_change_password_blocks_other_apis_until_password_changed(test_clie
         assert current.status_code == 200, current.text
         assert current.json()["data"]["username"] == username
 
+        # 强制改密落地的个人中心页需要读取自己的在线会话。
+        online = test_client.get("/system/online/current", headers=own_headers)
+        assert online.status_code == 200, online.text
+
         changed = test_client.put(
             "/system/user/password/change",
             headers=own_headers,

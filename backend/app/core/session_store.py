@@ -69,13 +69,14 @@ async def rebuild_session_index(redis: Redis, keys: list[str]) -> None:
 
 
 async def collect_candidate_session_ids(redis: Redis, user_id: int | None = None) -> list[str]:
-    """汇总会话编号。指定用户时只读该用户集合，集合不可用才回退全量扫描。"""
+    """汇总会话编号。指定用户时优先读该用户集合，集合缺失时回退全量候选。"""
     if user_id is not None:
         try:
             values = await redis.smembers(user_sessions_key(user_id))
         except (AttributeError, TypeError):
             values = None
-        if values is not None:
+        # 索引重建只回写全局集合，用户集合可能缺失；空集合同样要回退，否则撤权时清不掉会话。
+        if values:
             return [v.decode("utf-8", errors="ignore") if isinstance(v, bytes) else str(v) for v in values]
     members = await list_session_index_members(redis)
     if members is not None and await RedisCURD(redis).get(ONLINE_SESSIONS_READY):

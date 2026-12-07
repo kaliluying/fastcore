@@ -1,10 +1,12 @@
 import asyncio
 
 from alembic import context
+from alembic.script import ScriptDirectory
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
 from sqlalchemy.ext.asyncio import create_async_engine
 
+from app.alembic.downgrade_guard import crosses_agent_data_boundary
 from app.config.path_conf import ALEMBIC_VERSION_DIR
 from app.config.setting import get_settings
 from app.core.base_model import MappedBase
@@ -36,6 +38,19 @@ target_metadata = MappedBase.metadata
 # my_important_option = config.get_main_option("my_important_option")
 
 alembic_config.set_main_option("sqlalchemy.url", get_settings().ASYNC_DB_URI.replace("%", "%%"))
+
+
+def reject_downgrade_past_agent_data(connection: Connection) -> None:
+    """降级越过 Agent 数据边界时，在执行任何迁移前拒绝。
+
+    MySQL 的 DDL 不在事务内，逐个迁移执行时边界之上的迁移已经提交；只在边界迁移里拒绝会
+    留下半降级的库（列已删除、版本停在中间态）。这里先按目标版本判断，一步都不执行。
+    """
+    script = ScriptDirectory.from_config(alembic_config)
+    if crosses_agent_data_boundary(
+        script, context.get_context().get_current_heads(), context.get_revision_argument()
+    ):
+        raise RuntimeError("诊断任务及证据需要保留；请先备份并显式处理 Agent 数据表后再降级")
 
 
 def run_migrations_offline() -> None:
@@ -101,6 +116,8 @@ def run_migrations_online() -> None:
             transaction_per_migration=True,
             process_revision_directives=process_revision_directives,
         )
+
+        reject_downgrade_past_agent_data(connection)
 
         with context.begin_transaction():
             context.run_migrations()
