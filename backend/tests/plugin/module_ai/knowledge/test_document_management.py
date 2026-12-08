@@ -22,7 +22,7 @@ async def test_replacement_activates_file_and_chunks_together(processing):
     staged, chunks = await document_snapshot(processing)
     assert staged.pending_file and staged.file_name == "guide.txt"
     assert chunks[0].content == "原有内容"
-    path, filename = await processing.service.document_file(staged.id)
+    path, filename, _is_temp = await processing.service.document_file(staged.id)
     assert filename == "guide.txt" and path.read_text() == "可检索的文档内容"
     await background()
     document, chunks = await document_snapshot(processing)
@@ -30,7 +30,7 @@ async def test_replacement_activates_file_and_chunks_together(processing):
     assert document.file_name == "replacement.txt"
     assert chunks[0].content == "纠正后的正文"
     assert not processing.path.exists()
-    path, _name = await processing.service.document_file(staged.id)
+    path, _name, _is_temp = await processing.service.document_file(staged.id)
     assert path.read_text() == "纠正后的正文"
 
 

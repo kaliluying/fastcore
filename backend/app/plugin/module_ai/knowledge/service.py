@@ -1,8 +1,10 @@
 from __future__ import annotations
 
+from functools import partial
 from pathlib import Path
 from typing import Any
 
+import anyio
 from sqlalchemy import func, select
 
 from app.core.base_schema import AuthSchema
@@ -13,7 +15,7 @@ from app.plugin.module_ai.config import settings
 from .bm25_index import BM25KnowledgeIndex
 from .chroma_store import ChromaKnowledgeStore
 from .crud import KnowledgeBaseCRUD, KnowledgeChunkCRUD, KnowledgeDocumentCRUD
-from .document_lifecycle import KnowledgeDocumentLifecycle, resolve_knowledge_path, safe_knowledge_path
+from .document_lifecycle import KnowledgeDocumentLifecycle, materialize_knowledge_file, safe_knowledge_path
 from .embedding import EmbeddingClient
 from .extractors import DocumentExtractionError, extract_text
 from .model import KnowledgeBaseModel, KnowledgeDocumentModel
@@ -144,12 +146,13 @@ class KnowledgeService:
             item["replacement_pending"] = item["id"] in pending_ids
         return result.model_dump()
 
-    async def document_file(self, document_id: int) -> tuple[Path, str]:
+    async def document_file(self, document_id: int) -> tuple[Path, str, bool]:
         document = await KnowledgeDocumentCRUD(self.auth).get_or_404(id=document_id)
         await self.auth.db.refresh(document)
         if not document.file_path:
             raise CustomException(msg="原文件不存在", status_code=404)
-        return resolve_knowledge_path(document.file_path), Path(document.file_name.replace("\\", "/")).name
+        path, is_temp = await materialize_knowledge_file(document.file_path)
+        return path, Path(document.file_name.replace("\\", "/")).name, is_temp
 
     async def page_chunks(self, document_id: int, *, page_no: int, page_size: int) -> dict[str, Any]:
         await KnowledgeDocumentCRUD(self.auth).get_or_404(id=document_id)
@@ -159,13 +162,16 @@ class KnowledgeService:
         return result.model_dump()
 
     async def document_content(self, document_id: int) -> str:
-        path, _name = await self.document_file(document_id)
+        path, _name, is_temp = await self.document_file(document_id)
         try:
             content = await extract_text(path)
         except DocumentExtractionError as exc:
             raise CustomException(msg=str(exc)) from None
         except Exception:
             raise CustomException(msg="无法读取文档内容，请检查文件是否损坏或加密") from None
+        finally:
+            if is_temp:
+                await anyio.to_thread.run_sync(partial(path.unlink, missing_ok=True))
         if len(content) > 2_000_000:
             raise CustomException(msg="文档内容超过在线编辑上限，请下载后替换文件")
         return content

@@ -54,7 +54,7 @@ uv run main.py run --env=prod
 
 ## 数据与验证
 
-通用上传和知识库原件分别位于 `storage/upload/`、`storage/knowledge/`；Chroma 和 BM25 目录由 `CHROMA_PERSIST_DIR`、`BM25_INDEX_DIR` 配置。关系库、文件和索引必须一起考虑恢复，见[备份与恢复](../docs/BACKUP_AND_RESTORE.md)。
+通用上传和知识库原件分别位于 `storage/upload/`、`storage/knowledge/`；配置 `S3_BASE_URL`、`S3_ACCESS_KEY_ID`、`S3_ACCESS_KEY_SECRET` 后知识库原件改存 S3 兼容对象存储（阿里云 OSS 需安装 `oss` 依赖组，地址形如 `https://<bucket>.oss-cn-hangzhou.aliyuncs.com/knowledge/`）。Chroma 和 BM25 目录由 `CHROMA_PERSIST_DIR`、`BM25_INDEX_DIR` 配置。关系库、文件和索引必须一起考虑恢复，见[备份与恢复](../docs/BACKUP_AND_RESTORE.md)。
 
 ```bash
 # 安装依赖后，按改动范围选择

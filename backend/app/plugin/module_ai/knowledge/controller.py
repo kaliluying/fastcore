@@ -2,6 +2,7 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, BackgroundTasks, Body, Depends, Form, Path, UploadFile
 from fastapi.responses import FileResponse, JSONResponse
+from starlette.background import BackgroundTask
 
 from app.common.response import ResponseSchema, SuccessResponse
 from app.core.base_params import PaginationQueryParam
@@ -133,8 +134,14 @@ async def download_document_controller(
     id: Annotated[int, Path(ge=1)],
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_ai:document:query"]))],
 ) -> FileResponse:
-    path, filename = await KnowledgeService(auth).document_file(id)
-    return FileResponse(path, filename=filename, media_type="application/octet-stream", headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"})
+    path, filename, is_temp = await KnowledgeService(auth).document_file(id)
+    return FileResponse(
+        path,
+        filename=filename,
+        media_type="application/octet-stream",
+        headers={"X-Content-Type-Options": "nosniff", "Cache-Control": "private, no-store"},
+        background=BackgroundTask(path.unlink, missing_ok=True) if is_temp else None,
+    )
 
 
 @KnowledgeRouter.get("/document/{id}/chunks", summary="Read full document chunks", response_model=ResponseSchema[dict[str, Any]])

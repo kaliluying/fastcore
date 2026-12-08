@@ -32,6 +32,7 @@ from .embedding import EmbeddingClient, get_cached_embedding_client, sync_runtim
 from .extractors import DOCUMENT_FORMAT_LABEL, DocumentExtractionError, extract_text, is_supported_document
 from .model import KnowledgeBaseModel, KnowledgeDocumentModel
 from .schema import KnowledgeDocumentOutSchema
+from .storage import StoredUpload, get_s3_storage, normalize_object_key, storage_backend
 from .text_splitter import split_text
 
 UPLOAD_DIR = BASE_DIR / "storage" / "knowledge"
@@ -66,11 +67,33 @@ def resolve_knowledge_path(file_path: str) -> Path:
     return resolved
 
 
-def safe_knowledge_path(file_path: str | Path | None) -> str | None:
-    """将内部文档路径转换为相对于存储根目录的响应值。"""
+def safe_knowledge_path(file_path: str | Path | StoredUpload | None) -> str | None:
+    """将内部文档引用转换为响应值；对象存储返回对象键。"""
+    if isinstance(file_path, StoredUpload):
+        file_path = file_path.key
     if not file_path:
         return None
+    if storage_backend() == "s3":
+        return normalize_object_key(file_path)
     return resolve_within_root(file_path, UPLOAD_DIR)
+
+
+async def materialize_knowledge_file(file_path: str) -> tuple[Path, bool]:
+    """返回可读取的本地路径，第二项表示调用方需删除的临时文件。"""
+    if storage_backend() == "s3":
+        return await get_s3_storage().download(file_path), True
+    return resolve_knowledge_path(file_path), False
+
+
+async def delete_knowledge_file(file_path: str) -> None:
+    """按当前后端删除文档文件；对象存储删除不存在的键是无操作。"""
+    if storage_backend() == "s3":
+        await get_s3_storage().delete(file_path)
+        return
+    relative_path = resolve_within_root(file_path, UPLOAD_DIR)
+    if relative_path is None:
+        raise CustomException(msg="知识库文档路径非法")
+    await anyio.to_thread.run_sync(partial((UPLOAD_DIR / relative_path).unlink, missing_ok=True))
 
 
 def document_output(document: Any) -> KnowledgeDocumentOutSchema:
@@ -181,10 +204,10 @@ class KnowledgeDocumentLifecycle:
                 raise CustomException(msg="文档正在处理，请完成后再替换", status_code=409)
             saved = await self._save_upload_file(file, upload_owner=f"doc-{document_id}")
             pending = {
-                "file_path": safe_knowledge_path(saved),
+                "file_path": saved.key,
                 "file_name": Path((file.filename or saved.name).replace("\\", "/")).name,
                 "file_type": saved.suffix.lstrip("."),
-                "file_size": saved.stat().st_size,
+                "file_size": saved.size,
             }
             previous_pending = document.pending_file
             cleanup_paths = list(document.file_cleanup_paths or [])
@@ -229,9 +252,9 @@ class KnowledgeDocumentLifecycle:
             document = await KnowledgeDocumentCRUD(self.auth).create_document(
                 knowledge_base_id=knowledge_base_id,
                 file_name=file.filename or saved_path.name,
-                file_path=safe_knowledge_path(saved_path),
-                file_type=saved_path.suffix.lower().lstrip("."),
-                file_size=saved_path.stat().st_size,
+                file_path=saved_path.key,
+                file_type=saved_path.suffix.lstrip("."),
+                file_size=saved_path.size,
             )
             commit_started = True
             await self.auth.db.commit()
@@ -302,7 +325,12 @@ class KnowledgeDocumentLifecycle:
             await self._delete_index_chunks(pending_cleanup, vector=vector, bm25=bm25)
             if not file_path:
                 raise FileNotFoundError
-            text = await extract_text(resolve_knowledge_path(file_path))
+            local_path, is_temp = await materialize_knowledge_file(file_path)
+            try:
+                text = await extract_text(local_path)
+            finally:
+                if is_temp:
+                    await anyio.to_thread.run_sync(partial(local_path.unlink, missing_ok=True))
             chunks = split_text(text)
             if not chunks:
                 failure_message = "未提取到文字，请确认文档包含可复制的文本；扫描件请先识别文字后重新上传。"
@@ -479,10 +507,7 @@ class KnowledgeDocumentLifecycle:
             vector, bm25 = self._index_backends_to_clean()
             await self._delete_index_chunks(cleanup_ids, vector=vector, bm25=bm25)
             for path in file_cleanup_paths:
-                safe = safe_knowledge_path(path)
-                if safe is None:
-                    raise CustomException(msg="知识库文档路径非法")
-                await anyio.to_thread.run_sync(partial((UPLOAD_DIR / safe).unlink, missing_ok=True))
+                await delete_knowledge_file(path)
             await self._update_index_claim(
                 document_id, token, file_cleanup_paths=None, index_cleanup_ids=None, index_token=None, index_lease_until=None, **({"error_message": None} if successful else {})
             )
@@ -651,10 +676,7 @@ class KnowledgeDocumentLifecycle:
                 bm25_index = await anyio.to_thread.run_sync(self._get_bm25_index)
                 await bm25_index.delete_by_document(document_id)
             for file_path in file_paths:
-                relative_path = safe_knowledge_path(file_path)
-                if relative_path is None:
-                    raise CustomException(msg="知识库文档路径非法")
-                await anyio.to_thread.run_sync(partial((UPLOAD_DIR / relative_path).unlink, missing_ok=True))
+                await delete_knowledge_file(file_path)
             await self._update_index_claim(
                 document_id, token, file_path=None, pending_file=None, file_cleanup_paths=None, index_status="deleted", index_token=None, index_lease_until=None, index_cleanup_ids=None
             )
@@ -673,10 +695,10 @@ class KnowledgeDocumentLifecycle:
             with suppress(asyncio.CancelledError):
                 await heartbeat
 
-    async def _discard_uncommitted_upload(self, path: Path | None) -> None:
+    async def _discard_uncommitted_upload(self, saved: StoredUpload | None) -> None:
         try:
-            if path is not None:
-                await anyio.to_thread.run_sync(partial(path.unlink, missing_ok=True))
+            if saved is not None:
+                await delete_knowledge_file(saved.key)
         except Exception:
             logger.error("清理未提交的知识库上传文件失败")
         try:
@@ -684,17 +706,27 @@ class KnowledgeDocumentLifecycle:
         except Exception:
             logger.error("回滚知识库上传事务失败")
 
-    async def _save_upload_file(self, file: UploadFile, *, upload_owner: str) -> Path:
-        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
+    async def _save_upload_file(self, file: UploadFile, *, upload_owner: str) -> StoredUpload:
         suffix = Path(file.filename or "").suffix.lower()
         if not is_supported_document(file.filename):
             raise CustomException(msg=f"仅支持 {DOCUMENT_FORMAT_LABEL} 文档")
+        if storage_backend() == "s3":
+            return await get_s3_storage().save(file, owner=upload_owner, suffix=suffix)
+        UPLOAD_DIR.mkdir(parents=True, exist_ok=True)
         # 文件名记录持久化上传意图；所属记录行保持锁定直至提交或回滚。
         file_path = UPLOAD_DIR / f"{upload_owner}-{uuid.uuid4().hex}{suffix}"
         from app.utils.upload_util import UploadUtil
 
         await UploadUtil.save_upload_stream(file=file, filepath=file_path)
-        return file_path
+        try:
+            key = safe_knowledge_path(file_path)
+            if key is None:
+                raise CustomException(msg="知识库文档路径非法")
+            size = file_path.stat().st_size
+        except BaseException:
+            file_path.unlink(missing_ok=True)
+            raise
+        return StoredUpload(key=key, name=file_path.name, suffix=suffix, size=size, backend="local")
 
     def _get_store(self) -> ChromaKnowledgeStore:
         if self.store is None:
@@ -714,4 +746,6 @@ class KnowledgeDocumentLifecycle:
 
 async def reconcile_orphan_uploads(root: Path | None = None) -> None:
     """锁定上传所属事务后，核对文件引用并回收孤儿文件。"""
+    if storage_backend() == "s3":
+        return
     await _recover_orphan_uploads(root or UPLOAD_DIR)

@@ -52,6 +52,9 @@ all-db = [
     "psycopg[binary]>=3.3.6",
     "aiosqlite==0.22.1",
 ]
+oss = [
+    "boto3>=1.40.0",
+]
 
 [dependency-groups]
 ai = [

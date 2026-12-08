@@ -8,6 +8,7 @@ from functools import lru_cache
 from typing import Literal
 from urllib.parse import urlparse
 
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.config.path_conf import BASE_DIR, ENV_DIR
@@ -38,6 +39,22 @@ class AiPluginSettings(BaseSettings):
     RETRIEVAL_CANDIDATE_MULTIPLIER: int = 4
     RETRIEVAL_AUTO_ADJUST_ALPHA: bool = True
     MODEL_ALLOWED_HOSTS: list[str] = []
+    S3_BASE_URL: str = ""
+    S3_ACCESS_KEY_ID: str = ""
+    S3_ACCESS_KEY_SECRET: str = ""
+
+    @model_validator(mode="after")
+    def validate_storage_settings(self) -> "AiPluginSettings":
+        if not self.S3_BASE_URL.strip():
+            return self
+        required = {
+            "S3_ACCESS_KEY_ID": self.S3_ACCESS_KEY_ID,
+            "S3_ACCESS_KEY_SECRET": self.S3_ACCESS_KEY_SECRET,
+        }
+        missing = [name for name, value in required.items() if not value.strip()]
+        if missing:
+            raise ValueError(f"对象存储缺少配置: {', '.join(missing)}")
+        return self
 
 
 @lru_cache(maxsize=1)
