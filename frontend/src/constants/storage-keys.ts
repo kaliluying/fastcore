@@ -10,6 +10,7 @@
 export const ACCESS_TOKEN_KEY = "access_token";
 export const REFRESH_TOKEN_KEY = "refresh_token";
 export const REMEMBER_ME_KEY = "remember_me";
+export const SESSION_KEY = "auth_session";
 
 // 📊 数据缓存相关
 export const DICT_CACHE_KEY = "dict_cache";
@@ -41,6 +42,7 @@ export const AUTH_KEYS = {
   ACCESS_TOKEN: ACCESS_TOKEN_KEY,
   REFRESH_TOKEN: REFRESH_TOKEN_KEY,
   REMEMBER_ME: REMEMBER_ME_KEY,
+  SESSION_KEY,
 } as const;
 
 /** 缓存相关键集合 */
@@ -70,12 +72,4 @@ export const SETTINGS_KEYS = {
   THEME: THEME_KEY,
   GRAY_MODE: GRAY_MODE_KEY,
   PAGE_SWITCHING_ANIMATION: PAGE_SWITCHING_ANIMATION_KEY,
-} as const;
-
-/** 📦 所有存储键的统一集合 */
-export const ALL_STORAGE_KEYS = {
-  ...AUTH_KEYS,
-  ...CACHE_KEYS,
-  ...ROUTER_KEYS,
-  ...SETTINGS_KEYS,
 } as const;

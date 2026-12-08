@@ -412,67 +412,6 @@ const displayColumns = computed(() =>
 </script>
 
 <style scoped lang="scss">
-.management-page {
-  min-width: 0;
-
-  :deep(.data-table__toolbar--left .el-space) {
-    flex-wrap: wrap;
-  }
-
-  :deep(.data-table__toolbar--left .el-button--primary.is-plain) {
-    --el-button-text-color: var(--el-color-white);
-    --el-button-bg-color: var(--el-color-primary);
-    --el-button-hover-text-color: var(--el-color-white);
-    --el-button-hover-bg-color: var(--el-color-primary-dark-2);
-  }
-
-  :deep(.data-table__toolbar--left .el-button--success),
-  :deep(.data-table__toolbar--left .el-button--warning) {
-    --el-button-text-color: var(--fa-color-text);
-    --el-button-bg-color: var(--fa-color-surface);
-    --el-button-border-color: var(--fa-color-border);
-  }
-
-  :deep(button:focus-visible) {
-    outline: 2px solid var(--el-color-primary);
-    outline-offset: 2px;
-  }
-}
-
-.management-list-heading {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--fa-space-2);
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: var(--fa-space-4);
-
-  h2 {
-    margin: 0;
-    font-size: 16px;
-    font-weight: 600;
-    color: var(--fa-color-text);
-  }
-
-  span {
-    font-size: 13px;
-    color: var(--fa-color-text-muted);
-  }
-}
-
-@media (width <= 640px) {
-  .management-page {
-    :deep(.el-button + .el-button) {
-      margin-left: 0;
-    }
-  }
-
-  .management-form :deep(.el-radio),
-  .management-form :deep(.el-checkbox) {
-    min-height: 44px;
-  }
-}
-
 .management-load-error {
   margin-bottom: var(--fa-space-4);
 }

@@ -190,33 +190,6 @@ def traversal_to_tree(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
 
 
 
-def bytes2human(n: int, format_str: str = "%(value).1f%(symbol)s") -> str:
-    """字节数转人类可读格式。
-
-    供多个脚本使用，参考：
-    http://goo.gl/zeJZl
-
-    >>> bytes2human(10000)
-    '9.8K'
-    >>> bytes2human(100001221)
-    '95.4M'
-
-    Args:
-        n (int): 字节数。
-        format_str (str): 格式化字符串，默认 '%(value).1f%(symbol)s'。
-
-    Returns:
-        str: 可读的字节字符串，如 '1.5MB'。
-    """
-    symbols = ("B", "KB", "MB", "GB", "TB", "PB", "EB", "ZB", "YB")
-    prefix = {s: 1 << (i + 1) * 10 for i, s in enumerate(symbols[1:])}
-    for symbol in reversed(symbols[1:]):
-        if n >= prefix[symbol]:
-            value = float(n) / prefix[symbol]
-            return format_str % locals()
-    return format_str % {"symbol": symbols[0], "value": n}
-
-
 def bytes2file_response(bytes_info: bytes) -> Generator[bytes, Any, None]:
     """将字节内容封装为单块流式生成器，供文件下载响应使用。
 

@@ -4,4 +4,4 @@
  * @module utils/icons
  */
 
-export { resolveLocalIconUrl, hasLocalIconUrl, listLocalIconBasenames } from "./localSvgUrls";
+export { listLocalIconBasenames } from "./localSvgUrls";

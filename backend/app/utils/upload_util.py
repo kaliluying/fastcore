@@ -96,18 +96,6 @@ class UploadUtil:
         return f"{random.randint(1, 999):03}"
 
     @staticmethod
-    def check_file_exists(filepath: str) -> bool:
-        """检查文件是否存在。
-
-        Args:
-            filepath (str): 文件路径。
-
-        Returns:
-            bool: 文件是否存在。
-        """
-        return Path(filepath).is_file()
-
-    @staticmethod
     def sanitize_filename(filename: str) -> str:
         """清理文件名，移除危险字符和路径穿越。
 
@@ -290,71 +278,6 @@ class UploadUtil:
         random_suffix = cls.generate_random_number()
         return f"{name_part}_{unique_suffix}_{timestamp}{settings.UPLOAD_MACHINE}{random_suffix}{extension}"
 
-    @staticmethod
-    def check_file_timestamp(filename: str) -> bool:
-        """校验文件时间戳是否合法。
-
-        Args:
-            filename (str): 文件名（包含时间戳片段）。
-
-        Returns:
-            bool: 时间戳是否合法。
-        """
-        try:
-            name_parts = filename.rsplit(".", 1)[0].split("_")
-            timestamp = name_parts[-1].split(settings.UPLOAD_MACHINE)[0]
-            datetime.strptime(timestamp, "%Y%m%d%H%M%S")
-            return True
-        except (ValueError, IndexError):
-            return False
-
-    @staticmethod
-    def check_file_machine(filename: str) -> bool:
-        """校验文件机器码是否合法。
-
-        Args:
-            filename (str): 文件名。
-
-        Returns:
-            bool: 机器码是否合法。
-        """
-        try:
-            name_without_ext = filename.rsplit(".", 1)[0]
-            return len(name_without_ext) >= 4 and name_without_ext[-4] == settings.UPLOAD_MACHINE
-        except IndexError:
-            return False
-
-    @staticmethod
-    def check_file_random_code(filename: str) -> bool:
-        """校验文件随机码是否合法。
-
-        Args:
-            filename (str): 文件名。
-
-        Returns:
-            bool: 随机码是否合法（000–999）。
-        """
-        try:
-            code = filename.rsplit(".", 1)[0][-3:]
-            return code.isdigit() and 1 <= int(code) <= 999
-        except IndexError:
-            return False
-
-    @staticmethod
-    def generate_file(filepath: Path, chunk_size: int = 8192):
-        """根据文件生成二进制数据迭代器。
-
-        Args:
-            filepath (Path): 文件路径。
-            chunk_size (int): 分块大小，默认 8192 字节。
-
-        Yields:
-            bytes: 当前分块的文件二进制数据。
-        """
-        with filepath.open("rb") as f:
-            while chunk := f.read(chunk_size):
-                yield chunk
-
     @classmethod
     async def read_upload_prefix(cls, file: UploadFile, prefix_size: int = 8192) -> bytes:
         """以有界内存统计上传大小，仅保留文件头字节。
@@ -462,22 +385,6 @@ class UploadUtil:
                 safe_parts.append(part)
 
         return "/".join(safe_parts)
-
-    @staticmethod
-    def delete_file(filepath: Path) -> bool:
-        """删除文件。
-
-        Args:
-            filepath (Path): 文件路径。
-
-        Returns:
-            bool: 删除是否成功。
-        """
-        try:
-            filepath.unlink(missing_ok=True)
-            return True
-        except OSError:
-            return False
 
     @classmethod
     async def upload_file(

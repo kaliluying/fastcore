@@ -36,15 +36,3 @@ export async function confirmToggleStatus(status: number): Promise<void> {
     type: "warning",
   });
 }
-
-/** 通用确认 */
-export async function confirmAction(
-  message: string,
-  title = t("confirm.warningTitle")
-): Promise<void> {
-  await ElMessageBox.confirm(message, title, {
-    confirmButtonText: t("confirm.confirmBtn"),
-    cancelButtonText: t("confirm.cancelBtn"),
-    type: "warning",
-  });
-}

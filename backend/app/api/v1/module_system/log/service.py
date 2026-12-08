@@ -1,9 +1,8 @@
-
+from app.core.base_crud import CRUDBase
 from app.core.base_schema import AuthSchema
 from app.core.exceptions import CustomException
-from app.core.logger import logger
 
-from .crud import LoginLogCRUD, OperationLogCRUD
+from .model import LoginLogModel, OperationLogModel
 from .schema import (
     LoginLogCreateSchema,
     LoginLogDetailOutSchema,
@@ -21,9 +20,10 @@ class LoginLogService:
 
     def __init__(self, auth: AuthSchema) -> None:
         self.auth = auth
+        self.crud = CRUDBase[LoginLogModel, LoginLogCreateSchema, None](model=LoginLogModel, auth=auth)
 
     async def detail(self, id: int) -> LoginLogDetailOutSchema:
-        return await LoginLogCRUD(self.auth).get_or_404(id=id, out_schema=LoginLogDetailOutSchema)
+        return await self.crud.get_or_404(id=id, out_schema=LoginLogDetailOutSchema)
 
     async def page(
         self,
@@ -32,7 +32,7 @@ class LoginLogService:
         search: LoginLogQueryParam | None = None,
         order_by: list[dict[str, str]] | None = None,
     ) -> dict:
-        return await LoginLogCRUD(self.auth).page(
+        return await self.crud.page(
             offset=(page_no - 1) * page_size,
             limit=page_size,
             order_by=order_by or [{"updated_time": "desc"}],
@@ -41,7 +41,7 @@ class LoginLogService:
         )
 
     async def create(self, data: LoginLogCreateSchema) -> LoginLogDetailOutSchema:
-        obj = await LoginLogCRUD(self.auth).create(data=data)
+        obj = await self.crud.create(data=data)
         if not obj:
             raise CustomException(msg="创建失败")
         return LoginLogDetailOutSchema.model_validate(obj)
@@ -50,13 +50,13 @@ class LoginLogService:
         if len(ids) < 1:
             raise CustomException(msg="删除失败，删除对象不能为空")
 
-        existing = await LoginLogCRUD(self.auth).get_list(search={"id": ("in", ids)})
+        existing = await self.crud.get_list(search={"id": ("in", ids)})
         existing_map = {obj.id for obj in existing}
         for nid in ids:
             if nid not in existing_map:
                 raise CustomException(msg=f"删除失败，ID为{nid}的数据不存在")
 
-        await LoginLogCRUD(self.auth).delete(ids=ids)
+        await self.crud.delete(ids=ids)
 
 
 class OperationLogService:
@@ -64,34 +64,10 @@ class OperationLogService:
 
     def __init__(self, auth: AuthSchema) -> None:
         self.auth = auth
-
-    @staticmethod
-    async def cleanup_operation_log() -> None:
-        from datetime import datetime, timedelta
-
-        from sqlalchemy import delete
-
-        from app.core.database import async_db_session
-
-        from .model import LoginLogModel, OperationLogModel
-
-        retention_days = 90
-
-        cutoff = datetime.now() - timedelta(days=retention_days)
-        async with async_db_session() as session:
-            op_stmt = delete(OperationLogModel).where(OperationLogModel.created_time < cutoff)
-            op_result = await session.execute(op_stmt)
-
-            login_stmt = delete(LoginLogModel).where(LoginLogModel.created_time < cutoff)
-            login_result = await session.execute(login_stmt)
-
-            await session.commit()
-            logger.info(f"操作日志清理完成: 操作日志 {op_result.rowcount} 条, 登录日志 {login_result.rowcount} 条")
-            return True
+        self.crud = CRUDBase[OperationLogModel, OperationLogCreateSchema, None](model=OperationLogModel, auth=auth)
 
     async def create(self, data: OperationLogCreateSchema) -> OperationLogDetailOutSchema:
-        crud = OperationLogCRUD(self.auth)
-        obj = await crud.create(data=data)
+        obj = await self.crud.create(data=data)
         if not obj:
             raise CustomException(msg="创建失败")
         return OperationLogDetailOutSchema.model_validate(obj)
@@ -103,8 +79,7 @@ class OperationLogService:
         search: OperationLogQueryParam | None = None,
         order_by: list[dict[str, str]] | None = None,
     ) -> dict:
-        crud = OperationLogCRUD(self.auth)
-        return await crud.page(
+        return await self.crud.page(
             offset=(page_no - 1) * page_size,
             limit=page_size,
             order_by=order_by or [{"id": "desc"}],
@@ -113,16 +88,14 @@ class OperationLogService:
         )
 
     async def detail(self, id: int) -> OperationLogDetailOutSchema:
-        crud = OperationLogCRUD(self.auth)
-        return await crud.get_or_404(id=id, out_schema=OperationLogDetailOutSchema)
+        return await self.crud.get_or_404(id=id, out_schema=OperationLogDetailOutSchema)
 
     async def delete(self, ids: list[int]) -> None:
         if len(ids) < 1:
             raise CustomException(msg="删除失败，删除对象不能为空")
-        existing = await OperationLogCRUD(self.auth).get_list(search={"id": ("in", ids)})
+        existing = await self.crud.get_list(search={"id": ("in", ids)})
         existing_map = {obj.id for obj in existing}
         for nid in ids:
             if nid not in existing_map:
                 raise CustomException(msg="删除失败，该数据不存在")
-        crud = OperationLogCRUD(self.auth)
-        await crud.delete(ids=ids)
+        await self.crud.delete(ids=ids)

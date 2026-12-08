@@ -52,9 +52,10 @@ CaptchaBase64 = NewType("CaptchaBase64", str)
 
 
 async def _insert_login_log(db: AsyncSession, data) -> None:
-    from app.api.v1.module_system.log.crud import LoginLogCRUD
+    from app.api.v1.module_system.log.model import LoginLogModel
+    from app.core.base_crud import CRUDBase
 
-    await LoginLogCRUD(AuthSchema(db=db, check_data_scope=False)).create(data=data)
+    await CRUDBase(model=LoginLogModel, auth=AuthSchema(db=db, check_data_scope=False)).create(data=data)
     await db.commit()
 
 

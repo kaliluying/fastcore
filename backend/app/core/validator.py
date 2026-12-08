@@ -163,28 +163,6 @@ def validate_required_code(value: str | None) -> str:
     return v
 
 
-def code_validator(value: str | None) -> str | None:
-    """可选编码验证器（为空则跳过）。
-
-    Args:
-        value (str | None): 编码。
-
-    Returns:
-        str | None: 验证后的编码；未填写时返回 None。
-
-    Raises:
-        ValueError: 已填写但格式无效时抛出。
-    """
-    if not value:
-        return value
-    v = value.strip()
-    if not v:
-        return None
-    if not re.match(r"^[A-Za-z][A-Za-z0-9_]{1,15}$", v):
-        raise ValueError("编码需字母开头，允许字母/数字/下划线，长度2-16")
-    return v
-
-
 def menu_request_validator(data: Any) -> Any:
     """菜单请求数据验证器。
 

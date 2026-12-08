@@ -5,12 +5,6 @@
 @use "../core/fa-palette" as *;
 
 :root {
-  // Quiet Operations — map El Plus structure tokens to semantic tokens
-  --el-border-radius-base: var(--fa-radius-control);
-  --el-component-custom-height: var(--fa-control-height);
-}
-
-:root {
   // 系统主色 fallback（setElementThemeColor 运行时动态覆盖）
   --el-color-primary: #{$fa-primary};
   // 固定业务色板（EP 组件内部 var(--el-color-*) 消费）
@@ -147,20 +141,12 @@ html.dark .el-card {
 }
 // -------------------------------- 修改 el-size=default 组件默认高度 end --------------------------------
 
-.el-pagination.is-background .btn-next,
-.el-pagination.is-background .btn-prev,
-.el-pagination.is-background .el-pager li {
-  border-radius: 6px;
-}
-
 .el-popover {
   min-width: 80px;
-  border-radius: var(--el-border-radius-small) !important;
 }
 
 .el-dialog {
   overflow: hidden;
-  border-radius: var(--fa-radius-overlay) !important;
 }
 
 .el-dialog:not(.is-fullscreen) {
@@ -222,17 +208,6 @@ html.dark .el-card {
 .el-message,
 .el-notification {
   z-index: 5000 !important;
-}
-
-// el-message 样式优化
-.el-message {
-  background-color: var(--fa-color-surface-raised) !important;
-  border: 1px solid var(--fa-color-border) !important;
-  box-shadow: var(--fa-overlay-shadow) !important;
-
-  p {
-    font-size: 13px;
-  }
 }
 
 // 修改 el-dropdown 样式
@@ -427,7 +402,6 @@ html.dark .el-card {
 
 .login-out-dialog {
   padding: 30px 20px !important;
-  border-radius: var(--fa-radius-overlay) !important;
 }
 
 // 修改 dialog 动画
@@ -671,13 +645,6 @@ html.dark .el-card {
   }
 }
 
-.el-input__wrapper.is-focus,
-.el-select__wrapper.is-focused,
-.el-textarea__inner:focus {
-  border-color: color-mix(in srgb, var(--theme-color) 72%, var(--fa-color-border)) !important;
-  box-shadow: var(--fa-focus-ring) !important;
-}
-
 .el-card {
   background: var(--fa-color-surface) !important;
   border: 1px solid var(--fa-color-border) !important;
@@ -827,6 +794,10 @@ html.dark .el-overlay {
   border: 1px solid var(--fa-color-border) !important;
   border-radius: var(--fa-radius-overlay) !important;
   box-shadow: var(--fa-overlay-shadow) !important;
+
+  p {
+    font-size: 13px;
+  }
 }
 
 .el-table,

@@ -10,12 +10,7 @@
  * @module Auth
  */
 
-const AUTH_KEYS = {
-  ACCESS_TOKEN: "access_token",
-  REFRESH_TOKEN: "refresh_token",
-  REMEMBER_ME: "remember_me",
-  SESSION_KEY: "auth_session",
-} as const;
+import { AUTH_KEYS } from "@/constants/storage-keys";
 
 const refreshPromises = new Map<string, Promise<void>>();
 

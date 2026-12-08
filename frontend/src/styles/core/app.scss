@@ -293,6 +293,65 @@
   min-height: 0;
 }
 
+.management-page {
+  min-width: 0;
+
+  .data-table__toolbar--left .el-space {
+    flex-wrap: wrap;
+  }
+
+  .data-table__toolbar--left .el-button--primary.is-plain {
+    --el-button-text-color: var(--el-color-white);
+    --el-button-bg-color: var(--el-color-primary);
+    --el-button-hover-text-color: var(--el-color-white);
+    --el-button-hover-bg-color: var(--el-color-primary-dark-2);
+  }
+
+  .data-table__toolbar--left .el-button--success,
+  .data-table__toolbar--left .el-button--warning {
+    --el-button-text-color: var(--fa-color-text);
+    --el-button-bg-color: var(--fa-color-surface);
+    --el-button-border-color: var(--fa-color-border);
+  }
+
+  button:focus-visible {
+    outline: 2px solid var(--el-color-primary);
+    outline-offset: 2px;
+  }
+}
+
+.management-list-heading {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--fa-space-2);
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: var(--fa-space-4);
+
+  h2 {
+    margin: 0;
+    font-size: 16px;
+    font-weight: 600;
+    color: var(--fa-color-text);
+  }
+
+  span {
+    font-size: 13px;
+    color: var(--fa-color-text-muted);
+  }
+}
+
+@media (width <= 640px) {
+  .management-page .el-button + .el-button {
+    margin-left: 0;
+  }
+
+  .management-form .el-radio,
+  .management-form .el-checkbox {
+    min-height: 44px;
+  }
+}
+
 // 表格卡片：与 FaTableHeader + FaTable 组成纵向 flex，表格区 flex 填满、分页在表格正下方
 .fa-table-card {
   display: flex;

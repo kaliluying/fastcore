@@ -14,26 +14,6 @@ class KnowledgeBaseCRUD(CRUDBase[KnowledgeBaseModel, KnowledgeBaseCreateSchema, 
     def __init__(self, auth: AuthSchema) -> None:
         super().__init__(model=KnowledgeBaseModel, auth=auth)
 
-    async def count_documents(self, knowledge_base_id: int) -> int:
-        result = await self.db.execute(
-            select(func.count(KnowledgeDocumentModel.id)).where(
-                KnowledgeDocumentModel.knowledge_base_id == knowledge_base_id,
-                KnowledgeDocumentModel.is_deleted.is_(False),
-            )
-        )
-        return result.scalar_one() or 0
-
-    async def count_documents_by_index_status(self, knowledge_base_id: int) -> dict[str, int]:
-        result = await self.db.execute(
-            select(KnowledgeDocumentModel.index_status, func.count(KnowledgeDocumentModel.id))
-            .where(
-                KnowledgeDocumentModel.knowledge_base_id == knowledge_base_id,
-                KnowledgeDocumentModel.is_deleted.is_(False),
-            )
-            .group_by(KnowledgeDocumentModel.index_status)
-        )
-        return dict(result.all())
-
     async def count_documents_bulk(self, knowledge_base_ids: list[int]) -> dict[int, int]:
         """批量统计每个知识库的文档总数，避免分页列表逐条查询导致的 N+1。"""
         if not knowledge_base_ids:
@@ -128,15 +108,6 @@ class KnowledgeChunkCRUD(CRUDBase[KnowledgeChunkModel, dict, dict]):
 
     async def list_by_document(self, document_id: int) -> Sequence[KnowledgeChunkModel]:
         return await self.get_list(search={"document_id": document_id}, order_by=[{"chunk_index": "asc"}])
-
-    async def count_by_document(self, document_id: int) -> int:
-        result = await self.db.execute(
-            select(func.count(KnowledgeChunkModel.id)).where(
-                KnowledgeChunkModel.document_id == document_id,
-                KnowledgeChunkModel.is_deleted.is_(False),
-            )
-        )
-        return result.scalar_one() or 0
 
     async def count_by_document_bulk(self, document_ids: list[int]) -> dict[int, int]:
         """批量统计每个文档的分块数，避免分页列表逐条查询导致的 N+1。"""

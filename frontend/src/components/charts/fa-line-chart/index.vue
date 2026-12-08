@@ -1,30 +1,46 @@
-<!-- 折线图，支持多组数据，支持阶梯式动画效果 -->
 <template>
   <div
-    ref="chartRef"
     class="relative w-[calc(100%+10px)]"
     :style="{ height: props.height }"
     v-loading="props.loading"
-  ></div>
+  >
+    <div ref="chartRef" class="h-full w-full"></div>
+    <div
+      v-if="isEmpty"
+      class="pointer-events-none absolute inset-0 z-10 flex items-center justify-center text-xs"
+      :style="{ color: isDark ? '#555555' : '#B3B2B2' }"
+    >
+      <span>{{ t("tableExtra.emptyText") }}</span>
+    </div>
+  </div>
 </template>
 
 <script setup lang="ts">
-import { graphic, type EChartsOption } from "@/plugins/echarts";
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from "vue";
+import { storeToRefs } from "pinia";
+import type { LegendComponentOption, LineSeriesOption } from "echarts";
+import { echarts, graphic, type EChartsOption } from "@/plugins/echarts";
+import { useSettingsStore } from "@stores";
 import { getCssVar, hexToRgba } from "@utils";
-import { useChartOps, useChartComponent } from "@/hooks/core/useChart";
-import type { LineChartProps, LineDataItem } from "@/types/component/chart";
-import type { LineSeriesOption } from "echarts";
+import { t } from "@/locales";
+import type { LegendPosition, LineChartProps, LineDataItem } from "@/types/component/chart";
 
 defineOptions({ name: "FaLineChart" });
 
+const MENU_RESIZE_DELAYS = [50, 100, 200, 350] as const;
+
 const props = withDefaults(defineProps<LineChartProps>(), {
-  // 基础配置
-  height: useChartOps().chartHeight,
+  height: "16rem",
   loading: false,
   isEmpty: false,
-  colors: () => useChartOps().colors,
-
-  // 数据配置
+  colors: () => [
+    getCssVar("--el-color-primary-light-1"),
+    "#4ABEFF",
+    "#EDF2FF",
+    "#14DEBA",
+    "#FFAF20",
+    "#FA8A6C",
+  ],
   data: () => [0, 0, 0, 0, 0, 0, 0],
   xAxisData: () => [],
   lineWidth: 2.5,
@@ -32,347 +48,223 @@ const props = withDefaults(defineProps<LineChartProps>(), {
   smooth: true,
   symbol: "none",
   symbolSize: 6,
-  animationDelay: 200,
-
-  // 轴线显示配置
   showAxisLabel: true,
   showAxisLine: true,
   showSplitLine: true,
-
-  // 交互配置
   showTooltip: true,
   showLegend: false,
   legendPosition: "bottom",
   yAxisInteger: false,
 });
 
-// 动画状态管理
-const isAnimating = ref(false);
-const animationTimers = ref<number[]>([]);
-const animatedData = ref<number[] | LineDataItem[]>([]);
+const { isDark, menuOpen, menuType } = storeToRefs(useSettingsStore());
+const chartRef = ref<HTMLElement>();
+let chart: echarts.ECharts | null = null;
+let resizeTimer: number | null = null;
+let resizeRaf: number | null = null;
+const pendingTimers: number[] = [];
 
-// 清理所有定时器
-const clearAnimationTimers = () => {
-  animationTimers.value.forEach((timer) => clearTimeout(timer));
-  animationTimers.value = [];
-};
-
-// 判断是否为多数据（使用 VueUse 的 computedEager 优化）
-const isMultipleData = computed(() => {
-  return (
+const isMultipleData = computed(
+  () =>
     Array.isArray(props.data) &&
     props.data.length > 0 &&
     typeof props.data[0] === "object" &&
     "name" in props.data[0]
-  );
+);
+
+const isEmpty = computed(() => {
+  if (props.isEmpty) return true;
+  if (!Array.isArray(props.data) || !props.data.length) return true;
+  if (isMultipleData.value) {
+    return (props.data as LineDataItem[]).every(
+      (item) => !item.data?.length || item.data.every((val) => val === 0)
+    );
+  }
+  return (props.data as number[]).every((val) => val === 0);
 });
 
-// 缓存计算的最大值，避免重复计算
 const maxValue = computed(() => {
   if (isMultipleData.value) {
-    const multiData = props.data as LineDataItem[];
-    return multiData.reduce((max, item) => {
-      if (item.data?.length) {
-        const itemMax = Math.max(...item.data);
-        return Math.max(max, itemMax);
-      }
-      return max;
-    }, 0);
-  } else {
-    const singleData = props.data as number[];
-    return singleData?.length ? Math.max(...singleData) : 0;
+    return (props.data as LineDataItem[]).reduce(
+      (max, item) => (item.data?.length ? Math.max(max, ...item.data) : max),
+      0
+    );
   }
+  const single = props.data as number[];
+  return single.length ? Math.max(...single) : 0;
 });
 
-// 初始化动画数据（优化：减少条件判断）
-const initAnimationData = (): number[] | LineDataItem[] => {
-  if (isMultipleData.value) {
-    const multiData = props.data as LineDataItem[];
-    return multiData.map((item) => ({
-      ...item,
-      data: Array(item.data.length).fill(0),
-    }));
-  }
-  const singleData = props.data as number[];
-  return Array(singleData.length).fill(0);
+const getColor = (customColor?: string, index = 0): string =>
+  customColor || props.colors[index % props.colors.length] || getCssVar("--el-color-primary");
+
+const createGradientArea = (
+  color: string,
+  startOpacity = 0.2,
+  endOpacity = 0.02
+): LineSeriesOption["areaStyle"] => ({
+  color: new graphic.LinearGradient(0, 0, 0, 1, [
+    { offset: 0, color: hexToRgba(color, startOpacity).rgba },
+    { offset: 1, color: hexToRgba(color, endOpacity).rgba },
+  ]),
+});
+
+const getLegendOption = (position: LegendPosition): LegendComponentOption => {
+  const base: LegendComponentOption = {
+    textStyle: { color: isDark.value ? "#fff" : "#333" },
+    itemWidth: 12,
+    itemHeight: 12,
+    itemGap: 20,
+    icon: "roundRect",
+  };
+  if (position === "top") return { ...base, top: 0, left: "center", orient: "horizontal" };
+  if (position === "left") return { ...base, left: 0, top: "center", orient: "vertical" };
+  if (position === "right") return { ...base, right: 0, top: "center", orient: "vertical" };
+  return { ...base, bottom: 0, left: "center", orient: "horizontal" };
 };
 
-// 复制真实数据（优化：使用结构化克隆）
-const copyRealData = (): number[] | LineDataItem[] => {
-  if (isMultipleData.value) {
-    return (props.data as LineDataItem[]).map((item) => ({ ...item, data: [...item.data] }));
-  }
-  return [...(props.data as number[])];
+const getGridOption = (showLegend: boolean, position: LegendPosition) => {
+  const grid = { top: 15, right: 15, bottom: 8, left: 0 };
+  if (!showLegend) return grid;
+  if (position === "top") return { ...grid, top: 40 };
+  if (position === "left") return { ...grid, left: 120 };
+  if (position === "right") return { ...grid, right: 120 };
+  return { ...grid, bottom: 40 };
 };
 
-// 获取颜色配置（优化：缓存主题色）
-const primaryColor = computed(() => getCssVar("--el-color-primary"));
-
-const getColor = (customColor?: string, index?: number): string => {
-  if (customColor) return customColor;
-  if (index !== undefined) return props.colors![index % props.colors!.length]!;
-  return primaryColor.value;
-};
-
-// 生成区域样式
-const generateAreaStyle = (item: LineDataItem, color: string) => {
-  // 如果有 areaStyle 配置，或者显式开启了区域颜色，则显示区域样式
-  if (!item.areaStyle && !item.showAreaColor && !props.showAreaColor) return undefined;
-
-  const areaConfig = item.areaStyle || {};
-  if (areaConfig.custom) return areaConfig.custom;
-
+const buildSeriesItem = (
+  item: Partial<LineDataItem> & { data: number[] },
+  color: string,
+  areaStyle?: LineSeriesOption["areaStyle"]
+): LineSeriesOption => {
+  const width = item.lineWidth ?? props.lineWidth;
   return {
-    color: new graphic.LinearGradient(0, 0, 0, 1, [
-      {
-        offset: 0,
-        color: hexToRgba(color, areaConfig.startOpacity || 0.2).rgba,
-      },
-      {
-        offset: 1,
-        color: hexToRgba(color, areaConfig.endOpacity || 0.02).rgba,
-      },
-    ]),
+    name: item.name,
+    data: item.data,
+    type: "line",
+    color,
+    smooth: item.smooth ?? props.smooth,
+    symbol: item.symbol ?? props.symbol,
+    symbolSize: item.symbolSize ?? props.symbolSize,
+    lineStyle: { width, color, type: item.dashed ? "dashed" : "solid" },
+    areaStyle,
+    emphasis: { focus: "series", lineStyle: { width: width + 1 } },
   };
 };
 
-// 生成单数据区域样式
-const generateSingleAreaStyle = () => {
-  if (!props.showAreaColor) return undefined;
+const buildChartOptions = (): EChartsOption => {
+  const axisColor = isDark.value ? "#444" : "#EDEDED";
+  const showLegend = props.showLegend && isMultipleData.value;
 
-  const color = getColor(props.colors[0]);
+  const series: LineSeriesOption[] = isMultipleData.value
+    ? (props.data as LineDataItem[]).map((item, index) => {
+        const color = getColor(props.colors[index], index);
+        const areaStyle =
+          item.areaStyle?.custom ??
+          (item.areaStyle || item.showAreaColor || props.showAreaColor
+            ? createGradientArea(color, item.areaStyle?.startOpacity, item.areaStyle?.endOpacity)
+            : undefined);
+        return buildSeriesItem(item, color, areaStyle);
+      })
+    : [
+        buildSeriesItem(
+          { data: props.data as number[] },
+          getColor(props.colors[0]),
+          props.showAreaColor ? createGradientArea(getColor(props.colors[0])) : undefined
+        ),
+      ];
+
   return {
-    color: new graphic.LinearGradient(0, 0, 0, 1, [
-      {
-        offset: 0,
-        color: hexToRgba(color, 0.2).rgba,
-      },
-      {
-        offset: 1,
-        color: hexToRgba(color, 0.02).rgba,
-      },
-    ]),
-  };
-};
-
-// 创建系列配置
-const createSeriesItem = (config: {
-  name?: string;
-  data: number[];
-  color?: string;
-  smooth?: boolean;
-  symbol?: string;
-  symbolSize?: number;
-  lineWidth?: number;
-  areaStyle?: LineSeriesOption["areaStyle"];
-  dashed?: boolean;
-}) => {
-  return {
-    name: config.name,
-    data: config.data,
-    type: "line" as const,
-    color: config.color,
-    smooth: config.smooth ?? props.smooth,
-    symbol: config.symbol ?? props.symbol,
-    symbolSize: config.symbolSize ?? props.symbolSize,
-    lineStyle: {
-      width: config.lineWidth ?? props.lineWidth,
-      color: config.color,
-      type: config.dashed ? ("dashed" as const) : ("solid" as const),
-    },
-    areaStyle: config.areaStyle,
-    emphasis: {
-      focus: "series" as const,
-      lineStyle: {
-        width: (config.lineWidth ?? props.lineWidth) + 1,
-      },
-    },
-  };
-};
-
-// 生成图表配置
-const generateChartOptions = (isInitial = false): EChartsOption => {
-  const options: EChartsOption = {
     animation: true,
-    animationDuration: isInitial ? 0 : 1300,
-    animationDurationUpdate: isInitial ? 0 : 1300,
-    grid: getGridWithLegend(props.showLegend && isMultipleData.value, props.legendPosition, {
-      top: 15,
-      right: 15,
-      left: 0,
-    }),
-    tooltip: props.showTooltip ? getTooltipStyle() : undefined,
+    animationDuration: 800,
+    grid: getGridOption(showLegend, props.legendPosition),
+    legend: showLegend ? getLegendOption(props.legendPosition) : undefined,
+    tooltip: props.showTooltip
+      ? {
+          trigger: "axis",
+          backgroundColor: isDark.value ? "rgba(0, 0, 0, 0.8)" : "rgba(255, 255, 255, 0.9)",
+          borderColor: isDark.value ? "#333" : "#ddd",
+          borderWidth: 1,
+          textStyle: { color: isDark.value ? "#fff" : "#333" },
+        }
+      : undefined,
     xAxis: {
       type: "category",
       boundaryGap: false,
       data: props.xAxisData,
-      axisTick: getAxisTickStyle(),
-      axisLine: getAxisLineStyle(props.showAxisLine),
-      axisLabel: getAxisLabelStyle(props.showAxisLabel),
+      axisTick: { show: false },
+      axisLine: { show: props.showAxisLine, lineStyle: { color: axisColor, width: 1 } },
+      axisLabel: { show: props.showAxisLabel, color: "#999", fontSize: 13 },
     },
     yAxis: {
       type: "value",
       min: 0,
       max: maxValue.value,
       minInterval: props.yAxisInteger ? 1 : undefined,
-      axisLabel: getAxisLabelStyle(props.showAxisLabel),
-      axisLine: getAxisLineStyle(props.showAxisLine),
-      splitLine: getSplitLineStyle(props.showSplitLine),
+      axisLabel: { show: props.showAxisLabel, color: "#999", fontSize: 13 },
+      axisLine: { show: props.showAxisLine, lineStyle: { color: axisColor, width: 1 } },
+      splitLine: {
+        show: props.showSplitLine,
+        lineStyle: { color: axisColor, width: 1, type: "dashed" },
+      },
     },
+    series,
   };
-
-  // 添加图例配置
-  if (props.showLegend && isMultipleData.value) {
-    options.legend = getLegendStyle(props.legendPosition);
-  }
-
-  // 生成系列数据
-  if (isMultipleData.value) {
-    const multiData = animatedData.value as LineDataItem[];
-    options.series = multiData.map((item, index) => {
-      const itemColor = getColor(props.colors[index], index);
-      const areaStyle = generateAreaStyle(item, itemColor);
-
-      return createSeriesItem({
-        name: item.name,
-        data: item.data,
-        color: itemColor,
-        smooth: item.smooth,
-        symbol: item.symbol,
-        lineWidth: item.lineWidth,
-        areaStyle,
-        dashed: item.dashed,
-      });
-    });
-  } else {
-    // 单数据情况
-    const singleData = animatedData.value as number[];
-    const computedColor = getColor(props.colors[0]);
-    const areaStyle = generateSingleAreaStyle();
-
-    options.series = [
-      createSeriesItem({
-        data: singleData,
-        color: computedColor,
-        areaStyle,
-      }),
-    ];
-  }
-
-  return options;
 };
 
-// 更新图表
-const updateChartOptions = (options: EChartsOption) => {
-  initChart(options);
-};
-
-// 初始化动画函数（优化：统一定时器管理，减少内存泄漏风险）
-const initChartWithAnimation = () => {
-  clearAnimationTimers();
-  isAnimating.value = true;
-
-  // 初始化为0值数据
-  animatedData.value = initAnimationData();
-  updateChartOptions(generateChartOptions(true));
-
-  if (isMultipleData.value) {
-    // 多数据阶梯式动画
-    const multiData = props.data as LineDataItem[];
-    const currentAnimatedData = animatedData.value as LineDataItem[];
-
-    multiData.forEach((item, index) => {
-      const timer = window.setTimeout(
-        () => {
-          currentAnimatedData[index] = { ...item, data: [...item.data] };
-          animatedData.value = [...currentAnimatedData];
-          updateChartOptions(generateChartOptions(false));
-        },
-        index * props.animationDelay + 100
-      );
-
-      animationTimers.value.push(timer);
-    });
-
-    // 标记动画完成
-    const totalDelay = (multiData.length - 1) * props.animationDelay + 1500;
-    const finishTimer = window.setTimeout(() => {
-      isAnimating.value = false;
-    }, totalDelay);
-    animationTimers.value.push(finishTimer);
-  } else {
-    // 单数据简单动画 - 使用 nextTick 确保初始状态已渲染
-    nextTick(() => {
-      animatedData.value = copyRealData();
-      updateChartOptions(generateChartOptions(false));
-      isAnimating.value = false;
-    });
-  }
-};
-
-// 空数据检查函数
-const checkIsEmpty = () => {
-  // 检查单数据情况
-  if (Array.isArray(props.data) && typeof props.data[0] === "number") {
-    const singleData = props.data as number[];
-    return !singleData.length || singleData.every((val) => val === 0);
-  }
-
-  // 检查多数据情况
-  if (Array.isArray(props.data) && typeof props.data[0] === "object") {
-    const multiData = props.data as LineDataItem[];
-    return (
-      !multiData.length ||
-      multiData.every((item) => !item.data?.length || item.data.every((val) => val === 0))
-    );
-  }
-
-  return true;
-};
-
-// 使用新的图表组件抽象
-const {
-  chartRef,
-  initChart,
-  handleResize,
-  getAxisLineStyle,
-  getAxisLabelStyle,
-  getAxisTickStyle,
-  getSplitLineStyle,
-  getTooltipStyle,
-  getLegendStyle,
-  getGridWithLegend,
-  isEmpty,
-} = useChartComponent({
-  props,
-  checkEmpty: checkIsEmpty,
-  watchSources: [() => props.data, () => props.xAxisData, () => props.colors],
-  onVisible: () => {
-    // 当图表变为可见时，检查是否为空数据
-    if (!isEmpty.value) {
-      initChartWithAnimation();
-    }
-  },
-  generateOptions: () => generateChartOptions(false),
-});
-
-// 图表渲染函数（优化：防止动画期间重复触发）
 const renderChart = () => {
-  if (!isAnimating.value && !isEmpty.value) {
-    initChartWithAnimation();
+  if (!chartRef.value) return;
+  if (isEmpty.value) {
+    chart?.clear();
+    return;
   }
+  if (!chart) {
+    chart = echarts.init(chartRef.value);
+  }
+  chart.setOption(buildChartOptions(), true);
 };
 
-// 使用 VueUse 的 watchDebounced 优化数据监听（避免频繁更新）
-watch([() => props.data, () => props.xAxisData, () => props.colors], renderChart, { deep: true });
+const handleResize = () => {
+  chart?.resize();
+};
 
-// 生命周期
+const scheduleResize = () => {
+  if (resizeRaf) cancelAnimationFrame(resizeRaf);
+  resizeRaf = requestAnimationFrame(() => {
+    handleResize();
+    resizeRaf = null;
+  });
+};
+
+const debouncedResize = () => {
+  if (resizeTimer) clearTimeout(resizeTimer);
+  resizeTimer = window.setTimeout(scheduleResize, 100);
+};
+
+const resizeAfterLayoutChange = () => {
+  nextTick(scheduleResize);
+  MENU_RESIZE_DELAYS.forEach((delay) => {
+    pendingTimers.push(window.setTimeout(scheduleResize, delay));
+  });
+};
+
+watch([() => props.data, () => props.xAxisData, () => props.colors, isDark], renderChart, {
+  deep: true,
+});
+watch([menuOpen, menuType], resizeAfterLayoutChange);
+
 onMounted(() => {
   renderChart();
+  window.addEventListener("resize", debouncedResize);
 });
 
 onBeforeUnmount(() => {
-  clearAnimationTimers();
+  window.removeEventListener("resize", debouncedResize);
+  if (resizeTimer) clearTimeout(resizeTimer);
+  if (resizeRaf) cancelAnimationFrame(resizeRaf);
+  pendingTimers.forEach((id) => clearTimeout(id));
+  pendingTimers.length = 0;
+  chart?.dispose();
+  chart = null;
 });
 
 defineExpose({ resize: handleResize });
