@@ -312,7 +312,7 @@ def test_authenticated_attachment_stream_and_history_flow(ai_client, configured_
     assert assistant["citations"] == [{"id": "1", "title": "material.txt", "snippet": "材料独特标记XYZ"}]
     # 会话消息必须带稳定的 id 与时间，前端会话列表依赖这两个字段。
     assert isinstance(assistant["id"], str) and assistant["id"]
-    assert isinstance(assistant["created_at"], int)
+    assert isinstance(assistant["created_time"], str) and len(assistant["created_time"]) > 0
 
 
 @pytest.mark.parametrize("scenario", ["cross_user_denied", "own_allowed", "superuser_allowed"])

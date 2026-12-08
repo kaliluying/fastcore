@@ -201,7 +201,7 @@ export interface ChatSessionMessage {
   id: string;
   role: string;
   content: string;
-  created_at: number | null;
+  created_time: string | null;
 }
 
 export interface ChatSession {

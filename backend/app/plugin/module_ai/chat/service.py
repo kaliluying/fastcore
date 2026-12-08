@@ -86,6 +86,9 @@ async def _format_session_data(session: ChatSession, auth: AuthSchema | None = N
                     message["citations"] = []
         session_dict["runs"] = runs
     messages = _extract_messages(runs)
+    for msg in messages:
+        created_at = msg.pop("created_at", None)
+        msg["created_time"] = _unix_to_datetime(created_at)
     session_name = session_data.get("session_name") if session_data else None
 
     result = {

@@ -132,8 +132,8 @@
                         : t("ai.sessionRecord.roleAssistant")
                     }}
                   </ElTag>
-                  <span v-if="msg.created_at" class="message-time">
-                    {{ formatMsgTime(msg.created_at) }}
+                  <span v-if="msg.created_time" class="message-time">
+                    {{ msg.created_time }}
                   </span>
                 </div>
                 <div class="message-content">{{ msg.content }}</div>
@@ -187,7 +187,7 @@ import type FaForm from "@/components/forms/fa-form/index.vue";
 import type { DescriptionsItem } from "@/components/others/fa-descriptions/index.vue";
 import type { ColumnOption } from "@/types/component";
 import { useAuth } from "@/hooks/core/useAuth";
-import { formatToDateTime, renderTableOperationCell, type TableOperationAction } from "@utils";
+import { renderTableOperationCell, type TableOperationAction } from "@utils";
 import { t } from "@/locales";
 
 type MemorySearchForm = {
@@ -407,11 +407,6 @@ const initialFormData = {
   id: undefined as string | undefined,
   title: "",
 };
-
-function formatMsgTime(timestamp: number | null): string {
-  if (!timestamp) return "";
-  return formatToDateTime(new Date(timestamp * 1000));
-}
 
 async function handleSearchBarSearch(params: MemorySearchForm) {
   await searchBarRef.value?.validate?.();
