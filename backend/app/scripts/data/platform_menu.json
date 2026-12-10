@@ -149,6 +149,7 @@
         "route_name": "Menu",
         "route_path": "menu",
         "component_path": "module_platform/menu/index",
+        "hidden": true,
         "title": "菜单管理",
         "children": [
           {
