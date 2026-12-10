@@ -365,8 +365,6 @@
   border: 1px solid var(--fa-glass-border);
   border-radius: var(--fa-radius-bento) !important;
   box-shadow: var(--fa-shadow-bento);
-  -webkit-backdrop-filter: var(--fa-glass-blur);
-  backdrop-filter: var(--fa-glass-blur);
   transition:
     border-color var(--fa-motion-control) ease,
     box-shadow var(--fa-motion-control) ease;

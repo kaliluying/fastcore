@@ -808,13 +808,13 @@ html.dark .el-overlay {
   --el-table-current-row-bg-color: color-mix(
     in srgb,
     var(--theme-color) 8%,
-    var(--fa-glass-bg-elevated)
+    var(--fa-color-surface)
   ) !important;
   --el-table-header-bg-color: var(--fa-glass-bg-inset) !important;
   --el-table-row-hover-bg-color: color-mix(
     in srgb,
     var(--theme-color) 5%,
-    var(--fa-glass-bg-elevated)
+    var(--fa-color-surface)
   ) !important;
 
   overflow: hidden;
@@ -835,7 +835,10 @@ html.dark .el-overlay {
 .el-table tr,
 .el-table-v2__row {
   background-color: transparent !important;
-  transition: background-color 0.15s ease;
+}
+
+.el-table.el-table--enable-row-transition .el-table__body td.el-table__cell {
+  transition: none !important;
 }
 
 .el-table .el-tag {
@@ -860,12 +863,33 @@ html.dark .el-overlay {
   border-bottom-color: var(--fa-glass-border) !important;
 }
 
-.el-table .el-table-fixed-column--left,
-.el-table .el-table-fixed-column--right,
+// 固定列使用不透明表面色遮挡横向滚动内容，避免 sticky + backdrop-filter 在大表展开后引起闪烁或丢绘
+.el-table td.el-table-fixed-column--left,
+.el-table td.el-table-fixed-column--right {
+  background-color: var(--fa-color-surface) !important;
+}
+
+.el-table th.el-table-fixed-column--left,
+.el-table th.el-table-fixed-column--right,
 .el-table__fixed-right-patch {
-  background-color: var(--fa-glass-bg-elevated) !important;
-  -webkit-backdrop-filter: var(--fa-glass-blur);
-  backdrop-filter: var(--fa-glass-blur);
+  background-color: var(--fa-color-surface-raised) !important;
+}
+
+.el-table--striped .el-table__body tr.el-table__row--striped > td.el-table-fixed-column--left,
+.el-table--striped .el-table__body tr.el-table__row--striped > td.el-table-fixed-column--right {
+  background-color: var(--fa-color-surface-raised) !important;
+}
+
+.el-table__body tr.hover-row > td.el-table-fixed-column--left,
+.el-table__body tr.hover-row > td.el-table-fixed-column--right,
+.el-table--enable-row-hover .el-table__body tr:hover > td.el-table-fixed-column--left,
+.el-table--enable-row-hover .el-table__body tr:hover > td.el-table-fixed-column--right {
+  background-color: var(--el-table-row-hover-bg-color) !important;
+}
+
+.el-table__body tr.current-row > td.el-table-fixed-column--left,
+.el-table__body tr.current-row > td.el-table-fixed-column--right {
+  background-color: var(--el-table-current-row-bg-color) !important;
 }
 
 .el-table .el-table-fixed-column--left.is-last-column::before {
