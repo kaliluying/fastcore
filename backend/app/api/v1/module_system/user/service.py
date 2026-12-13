@@ -1,5 +1,6 @@
 import io
 import secrets
+from collections.abc import Sequence
 from typing import Any
 
 from fastapi import UploadFile
@@ -592,7 +593,7 @@ class UserService:
         )
 
     @staticmethod
-    def export_list(user_list: list[UserOutSchema | dict[str, Any]]) -> bytes:
+    def export_list(user_list: Sequence[UserOutSchema | dict[str, Any]]) -> bytes:
         if not user_list:
             raise CustomException(msg="没有数据可导出")
 

@@ -383,7 +383,7 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
         offset: int,
         limit: int,
         order_by: list[dict[str, str]],
-        search: dict[str, Any],
+        search: dict[str, Any] | None,
         out_schema: type[OutSchemaType] | None = None,
         preload: list[str | Any] | None = None,
     ) -> PageResultSchema:

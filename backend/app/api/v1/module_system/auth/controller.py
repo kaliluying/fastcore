@@ -1,6 +1,6 @@
 import json
 import secrets
-from typing import Annotated
+from typing import Annotated, cast
 
 from fastapi import APIRouter, Body, Depends, Path, Query, Request
 from fastapi.responses import JSONResponse, RedirectResponse
@@ -29,6 +29,7 @@ from app.core.security import (
 
 from .oauth_service import (
     STATE_PREFIX,
+    OAuthProvider,
     _callback_url,
     build_authorize_url,
     complete_oauth_login,
@@ -71,7 +72,7 @@ async def login_for_access_token_controller(
     redis: Annotated[Redis, Depends(redis_getter)],
     login_form: Annotated[CustomOAuth2PasswordRequestForm, Depends()],
     db: Annotated[AsyncSession, Depends(db_getter, scope="function")],
-) -> JSONResponse | dict:
+) -> JSONResponse | dict | LoginSchema:
     login_result = await LoginService.authenticate_user(request=request, redis=redis, login_form=login_form, db=db)
 
     logger.info(f"用户{login_form.username}登录成功")
@@ -222,6 +223,7 @@ async def oauth_login_redirect_controller(
             url=oauth_service_error_redirect(fe, "不支持的 OAuth 渠道"),
             status_code=302,
         )
+    provider_name = cast("OAuthProvider", provider)
     if not redirect_uri:
         return RedirectResponse(
             url=oauth_service_error_redirect(settings.OAUTH_FRONTEND_FALLBACK, "缺少 redirect_uri 参数"),
@@ -232,11 +234,11 @@ async def oauth_login_redirect_controller(
         await save_oauth_state(
             redis=redis,
             state=state,
-            provider=provider,
+            provider=provider_name,
             frontend_redirect=fe,
         )
-        cb = _callback_url(request, provider)
-        url = build_authorize_url(provider=provider, callback_url=cb, state=state)
+        cb = _callback_url(request, provider_name)
+        url = build_authorize_url(provider=provider_name, callback_url=cb, state=state)
         return RedirectResponse(url=url, status_code=302)
     except CustomException as e:
         return RedirectResponse(
@@ -280,12 +282,13 @@ async def oauth_callback_controller(
     if not code or not state:
         url = oauth_service_error_redirect(await resolve_frontend(), "授权被取消或参数不完整")
         return RedirectResponse(url=url, status_code=302)
+    provider_name = cast("OAuthProvider", provider)
     try:
         token, fe = await complete_oauth_login(
             request=request,
             redis=redis,
             db=db,
-            provider=provider,
+            provider=provider_name,
             code=code,
             state=state,
         )

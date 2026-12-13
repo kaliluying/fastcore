@@ -1,3 +1,4 @@
+from collections.abc import Sequence
 from typing import Any
 
 from app.core.base_schema import AuthSchema, BatchSetAvailable, PageResultSchema
@@ -189,7 +190,7 @@ class RoleService:
         await schedule_after_commit(self.auth.db, lambda: clear_permission_cache(self.auth.redis))
 
     @staticmethod
-    def export_list(role_list: list[RoleOutSchema | dict[str, Any]]) -> bytes:
+    def export_list(role_list: Sequence[RoleOutSchema | dict[str, Any]]) -> bytes:
         """导出角色列表。
 
         Args:

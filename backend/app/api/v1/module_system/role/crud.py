@@ -26,6 +26,8 @@ class RoleCRUD(CRUDBase[RoleModel, RoleCreateSchema, RoleUpdateSchema]):
             raise CustomException(msg="设置角色菜单失败，部分角色不存在或无权操作")
 
         requested_menu_ids = set(menu_ids)
+        if self.auth is None:
+            raise CustomException(msg="需要认证信息才能设置角色菜单")
         if requested_menu_ids:
             menus = await MenuCRUD(self.auth).get_list(search={"id": ("in", list(requested_menu_ids))})
             if len(menus) != len(requested_menu_ids):

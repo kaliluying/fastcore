@@ -39,6 +39,8 @@ class UserCRUD(CRUDBase[UserModel, UserCreateSchema, UserUpdateSchema]):
             raise CustomException(msg="设置用户角色失败，部分用户不存在或无权操作")
 
         requested_role_ids = set(role_ids)
+        if self.auth is None:
+            raise CustomException(msg="需要认证信息才能设置用户角色")
         if requested_role_ids:
             role_objs = await RoleCRUD(self.auth).get_list(search={"id": ("in", list(requested_role_ids))})
             if len(role_objs) != len(requested_role_ids):
