@@ -29,13 +29,12 @@ Vite 加载 `.env` 和 `.env.development`，后者覆盖同名值。启动前核
 ## 构建与验证
 
 ```bash
-# 新 checkout 首次先生成自动导入类型声明
-corepack pnpm exec vite build
+corepack pnpm install --frozen-lockfile   # postinstall 生成自动导入声明
 corepack pnpm type-check
 corepack pnpm test
 corepack pnpm build
 ```
 
-Vite 生成的 `src/types/import/` 自动导入声明属于忽略产物，首次纯类型检查前需运行 Vite。常规 `build` 包含类型检查并生成 `dist/`。`lint` 带 `--fix`、`--write`，会重写文件，运行后检查差异。
+`src/types/import/` 的自动导入声明是忽略产物，由 `postinstall` 用 Vite 生成；以 `--ignore-scripts` 安装后需手动执行 `corepack pnpm run postinstall`。常规 `build` 包含类型检查并生成 `dist/`。`lint` 带 `--fix`、`--write`，会重写文件，运行后检查差异。
 
 单测、构建与浏览器验收的适用范围见[测试与验收](../docs/TESTING.md)。视觉规范见[样式说明](src/styles/README.md)；新增业务从[分类模块模板](../docs/STANDARD_MODULE_TEMPLATE.md)开始。

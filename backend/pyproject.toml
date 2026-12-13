@@ -77,6 +77,7 @@ dev = [
     "pytest-asyncio>=1.4.0",  # 异步测试支持
     "pytest-xdist>=3.8.0",    # 多进程并行执行（pytest -n auto）
     "ruff==0.17.0",          # 代码检查、格式化
+    "pyright==1.1.407",      # 类型检查；CI 走基线，只拦新增错误
 ]
 
 [tool.uv]
@@ -159,3 +160,15 @@ line-ending = "auto"
 asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-n auto"
+
+# 存量错误按 scripts/pyright-baseline.json 记账，CI 只拦截新增错误；基线更新用 --update。
+[tool.pyright]
+typeCheckingMode = "basic"
+# AuthSchema.db 允许为空（权限类单测不注入会话），统一收敛前降级为警告。
+reportOptionalMemberAccess = "warning"
+include = ["app"]
+exclude = [
+    "app/alembic/versions",
+    "app/scripts/module_templates",
+    "**/__pycache__",
+]

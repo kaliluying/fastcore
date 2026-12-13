@@ -21,6 +21,7 @@
     "ts:check": "vue-tsc --noEmit --skipLibCheck",
     "npm:check": "pnpx npm-check-updates -u",
     "clean:cache": "pnpx rimraf node_modules/.cache node_modules/.vite",
+    "postinstall": "vite build --mode dev --outDir node_modules/.cache/typegen --emptyOutDir",
     "prepare": "cd .. && husky frontend/.husky",
     "preview": "vite preview",
     "type-check": "vue-tsc --noEmit",

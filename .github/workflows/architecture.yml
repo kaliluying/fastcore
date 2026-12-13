@@ -25,6 +25,10 @@ jobs:
         run: |
           uv run --frozen ruff check app tests --no-fix
           uv run --frozen pytest -n 2 -q tests
+      - name: Backend type check
+        working-directory: backend
+        run: uv run --frozen python scripts/check_types.py
+
       - name: Frontend architecture contracts
         working-directory: frontend
         env:

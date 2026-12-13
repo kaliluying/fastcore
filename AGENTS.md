@@ -50,3 +50,5 @@
 | 浏览器保存文件只有 `saveBlobDownload` / `saveXlsxDownload` 一处实现 | `frontend/tests/download-helper.test.cjs` |
 | 业务模块必须显式登记，AI 模块依赖方向固定 | `backend/tests/test_module_boundaries.py` |
 | 前端生产构建后再做类型检查与 lint（构建会生成自动导入声明） | CI `architecture.yml` 的步骤顺序，见 `frontend/package.json` 脚本 |
+| 自动导入类型声明由 `postinstall` 生成，不能手工维护 | `frontend/package.json` 的 `postinstall` |
+| 后端不得新增 pyright 基础类型错误 | `backend/scripts/check_types.py` 与 `pyright-baseline.json`（CI） |

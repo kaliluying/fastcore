@@ -11,6 +11,7 @@
 ```bash
 .venv/bin/python -m pytest tests -q
 .venv/bin/ruff check app tests --no-fix --output-format concise
+.venv/bin/python scripts/check_types.py     # pyright，只拦截基线外的新增错误
 ```
 
 日常改动可选择对应测试文件。`tests/conftest.py` 使用临时 SQLite、模拟 Redis 和测试生命周期；这些测试不能证明 MySQL、PostgreSQL、真实 Redis、OCR 工具或外部模型服务已可用。MySQL 与 PostgreSQL 是正式支持的运行数据库，SQLite 只用于测试；数据库运行态验收必须使用独立临时实例与测试库。
@@ -20,9 +21,7 @@
 从 `frontend/` 执行，先按 lockfile 安装依赖：
 
 ```bash
-corepack pnpm install --frozen-lockfile
-# 新 checkout 生成忽略的自动导入类型声明
-corepack pnpm exec vite build
+corepack pnpm install --frozen-lockfile   # postinstall 生成忽略的自动导入类型声明
 corepack pnpm type-check
 corepack pnpm test
 corepack pnpm test:architecture
@@ -57,7 +56,7 @@ node frontend/tests/quality-e2e.cjs
 
 `frontend/scripts/check.cjs` 是本地组合检查入口，可从 `frontend/` 使用 `corepack pnpm check frontend`、`backend`、`table` 或 `logs`。`frontend` 包含类型检查、Vitest 和不依赖后端环境的 `test:architecture`；`table`、`logs` 复用这些检查后运行各自的验收。
 
-[架构契约工作流](../.github/workflows/architecture.yml) 为 PR 和 `main` 推送配置了前端构建、组合检查及后端 Ruff、pytest。两端使用已提交的 lockfile。要在本地复核后端的 CI 命令，从 `backend/` 执行 `uv run --frozen ruff check app tests --no-fix` 和 `uv run --frozen pytest -n 2 -q tests`。工作流不运行浏览器、正式数据库或外部供应商验收；是否在远端通过，以对应提交的 Actions 记录为准。
+[架构契约工作流](../.github/workflows/architecture.yml) 为 PR 和 `main` 推送配置了前端构建、组合检查及后端 Ruff、pytest、pyright 基线检查。两端使用已提交的 lockfile。要在本地复核后端的 CI 命令，从 `backend/` 执行 `uv run --frozen ruff check app tests --no-fix`、`uv run --frozen pytest -n 2 -q tests` 和 `uv run --frozen python scripts/check_types.py`；清理存量类型错误后用 `--update` 重写 `backend/scripts/pyright-baseline.json`。工作流不运行浏览器、正式数据库或外部供应商验收；是否在远端通过，以对应提交的 Actions 记录为准。
 
 ## 真实依赖与供应商
 
