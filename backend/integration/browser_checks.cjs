@@ -99,7 +99,9 @@ export default (env) => {
       await exporting.waitFor({ state: "hidden" });
       await page.screenshot({ path: path.join(root, `browser-${resource}-export.png`), fullPage: true });
     }
-    await page.getByRole("menuitem", { name: "菜单管理", exact: true }).click();
+    // 菜单管理的侧边导航已隐藏但仍由权限注册，直接走该路由验证级联数据。
+    await page.goto(`http://127.0.0.1:${port}/#/system/menu`);
+    await page.getByRole("heading", { name: "菜单管理", level: 1 }).waitFor();
     const cascade = page.locator(".el-table__row").filter({ hasText: "HTTP cascade" });
     await cascade.waitFor();
     assert.match(await cascade.innerText(), /启用/);

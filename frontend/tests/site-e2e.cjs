@@ -125,6 +125,7 @@ async function run() {
             "/system/role": "角色管理",
             "/system/menu": "菜单管理",
             "/system/log": "操作日志|日志管理",
+            "/system/online": "在线用户",
             "/demo/category": "分类管理",
             "/ai/chat": "知识问答|AI 对话",
             "/ai/memory": "会话记录|AI 记忆",
@@ -187,6 +188,7 @@ async function run() {
     phase = "mobile-table-and-form";
     let listFixture = "many";
     let listRequests = 0;
+    let realListTotal = null;
     await page.route("**/system/user/list*", async (route) => {
       listRequests += 1;
       if (listFixture === "error") {
@@ -196,8 +198,10 @@ async function run() {
         });
       }
       const response = await route.fetch();
-      if (listFixture === "real") return route.fulfill({ response });
       const payload = await response.json();
+      // 真实总条数取首次透传响应，避免用例写死种子行数。
+      if (realListTotal === null) realListTotal = payload.data.total;
+      if (listFixture === "real") return route.fulfill({ response });
       payload.data.total = listFixture === "many" ? 2000 : 0;
       if (listFixture === "empty") payload.data.items = [];
       await route.fulfill({ response, json: payload });
@@ -314,7 +318,14 @@ async function run() {
     }
     listFixture = "real";
     await page.getByRole("button", { name: "刷新列表", exact: true }).click();
-    await page.locator(".el-pagination__total").filter({ hasText: "3" }).waitFor();
+    await page.waitForFunction(
+      (expected) => {
+        const node = document.querySelector(".el-pagination__total");
+        return !!node && new RegExp(`(^|\\D)${expected}(\\D|$)`).test(node.textContent || "");
+      },
+      realListTotal,
+      { timeout: 15000 }
+    );
     checks.push({
       interaction: "fixture list error/empty distinction and recovery to real backend",
     });
