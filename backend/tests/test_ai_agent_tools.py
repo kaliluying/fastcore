@@ -198,7 +198,7 @@ async def test_write_arguments_are_kept_verbatim_for_execution(auth, monkeypatch
     }
 
 
-@pytest.mark.parametrize("scenario", ["no-user", "no-db", "no-permission", "foreign-base"])
+@pytest.mark.parametrize("scenario", ["no-user", "no-permission", "foreign-base"])
 async def test_knowledge_requires_identity_permission_and_scope(auth, monkeypatch, scenario):
     access = AsyncMock(return_value=[4])
     retriever = Mock()
@@ -206,8 +206,6 @@ async def test_knowledge_requires_identity_permission_and_scope(auth, monkeypatc
     monkeypatch.setattr(tools, "KnowledgeRetriever", retriever)
     if scenario == "no-user":
         auth.user = None
-    elif scenario == "no-db":
-        auth.db = None
     elif scenario == "no-permission":
         auth.permission_map.clear()
     else:

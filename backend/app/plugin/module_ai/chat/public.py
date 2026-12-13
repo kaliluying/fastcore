@@ -41,8 +41,7 @@ async def prepare_tool_model(auth: AuthSchema) -> ToolChatModel:
     try:
         config = await load_runtime_chat_model_config(auth)
     finally:
-        if auth.db is not None:
-            await auth.db.rollback()
+        await auth.db.rollback()
     if not config.api_key.strip() or config.api_key.strip() == "your_api_key":
         raise CustomException(
             msg="AI 服务未配置有效 API Key，请先在模型配置中填写。", data={"error_code": "model_config_invalid"}
@@ -71,7 +70,7 @@ async def authorize_runtime_log_access(
     if getattr(getattr(auth, "user", None), "is_superuser", False) is not True:
         raise CustomException(msg="仅超级管理员可分析运行日志", status_code=403)
     session_id = auth.session_id
-    if not auth.db or not auth.redis or not session_id:
+    if not auth.redis or not session_id:
         raise CustomException(msg="登录已失效，请重新登录后分析日志", status_code=401)
     await (token_checker or _check_token_online)(auth.redis, session_id)
     raw_session = await auth.redis.get(f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}")

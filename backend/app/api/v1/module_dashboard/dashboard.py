@@ -48,9 +48,6 @@ async def get_login_trend_controller(
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_system:login_log:query"]))],
 ) -> JSONResponse:
     """返回首页使用的近七日成功登录和新增账号统计。"""
-    if auth.db is None:
-        raise RuntimeError("登录趋势查询缺少数据库会话")
-
     today = date.today()
     first_day = today - timedelta(days=6)
     start_at = datetime.combine(first_day, time.min)

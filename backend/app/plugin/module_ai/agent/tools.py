@@ -85,7 +85,7 @@ async def query_logs(auth: AuthSchema, data: RuntimeLogQuerySchema) -> dict:
 
 
 async def _authorize_knowledge_access(auth: AuthSchema, ids: list[int]) -> list[int]:
-    if auth.user is None or auth.db is None:
+    if auth.user is None:
         raise CustomException(msg="登录已失效，请重新登录", status_code=401)
     try:
         if getattr(auth.user, "is_superuser", False) is not True and "module_ai:chat:ws" not in auth.permission_map:

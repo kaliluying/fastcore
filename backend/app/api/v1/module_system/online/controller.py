@@ -59,8 +59,6 @@ async def get_online_overview_controller(
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_system:online:query"]))],
     redis: Annotated[Redis, Depends(redis_getter)],
 ) -> JSONResponse:
-    if auth.db is None:
-        raise RuntimeError("在线概览查询缺少数据库会话")
     data = await OnlineService.get_overview(db=auth.db, redis=redis)
     return SuccessResponse(data=data, msg="获取在线概览成功")
 
@@ -75,8 +73,6 @@ async def get_login_records_controller(
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_system:online:query"]))],
     username: Annotated[str | None, Query(description="用户名")] = None,
 ) -> JSONResponse:
-    if auth.db is None:
-        raise RuntimeError("登录记录查询缺少数据库会话")
     items, total = await OnlineService.get_login_records(
         db=auth.db,
         page_no=page.page_no,
