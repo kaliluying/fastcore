@@ -52,3 +52,4 @@
 | 前端生产构建后再做类型检查与 lint（构建会生成自动导入声明） | CI `architecture.yml` 的步骤顺序，见 `frontend/package.json` 脚本 |
 | 自动导入类型声明由 `postinstall` 生成，不能手工维护 | `frontend/package.json` 的 `postinstall` |
 | 后端不得新增 pyright 基础类型错误 | `backend/scripts/check_types.py` 与 `pyright-baseline.json`（CI） |
+| `AuthSchema` 必须带数据库会话（`db` 必填），权限单测传 `AsyncSession()` | pydantic 必填字段 + pyright |
