@@ -1,14 +1,15 @@
 from __future__ import annotations
 
-from collections.abc import AsyncGenerator
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import aclosing
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Any, Protocol
+from typing import Any, Literal, Protocol, cast
 
 from langchain_anthropic import ChatAnthropic
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, HumanMessage
 from langchain_openai import ChatOpenAI
+from pydantic import SecretStr
 
 from app.core.logger import logger
 from app.plugin.module_ai.config import settings
@@ -50,24 +51,29 @@ class Retriever(Protocol):
         files: list[dict[str, Any]] | None = None,
     ) -> list[RagDocument]:
         """返回用户查询对应的上下文文档。"""
+        ...
 
 
 class ChatModel(Protocol):
     async def complete(self, prompt: str) -> str:
         """返回一条完整回答。"""
+        ...
 
-    async def stream(self, prompt: str) -> AsyncGenerator[str, None]:
-        """逐块产出回答内容。"""
+    def stream(self, prompt: str) -> AsyncGenerator[str, None]:
+        """逐块产出回答内容（返回异步生成器，不是协程）。"""
+        ...
 
 
 class ToolChatModel(ChatModel, Protocol):
     async def request_tools(self, messages: list[BaseMessage], tools: list[dict[str, Any]]) -> AIMessage:
         """返回文本和结构化工具调用，同时保留服务商消息。"""
+        ...
 
     def stream_tools(
         self, messages: list[BaseMessage], tools: list[dict[str, Any]]
     ) -> AsyncGenerator[AIMessageChunk, None]:
         """逐块返回公开文本及工具协议；调用方负责归并和过滤。"""
+        ...
 
 
 def content_to_text(content: Any) -> str:
@@ -317,7 +323,8 @@ class LangChainChatModel:
         self.llm: ChatOpenAI | ChatAnthropic
         if self.config.protocol == "anthropic":
             self.llm = ChatAnthropic(
-                api_key=self.config.api_key,
+                api_key=SecretStr(self.config.api_key),
+                stop=None,
                 timeout=30,
                 max_retries=0,
                 base_url=self.config.base_url,
@@ -326,7 +333,7 @@ class LangChainChatModel:
             )
         elif self.config.protocol == "openai_responses":
             self.llm = ChatOpenAI(
-                api_key=self.config.api_key,
+                api_key=SecretStr(self.config.api_key),
                 timeout=30,
                 max_retries=0,
                 base_url=self.config.base_url,
@@ -336,7 +343,7 @@ class LangChainChatModel:
             )
         else:
             self.llm = ChatOpenAI(
-                api_key=self.config.api_key,
+                api_key=SecretStr(self.config.api_key),
                 timeout=30,
                 max_retries=0,
                 base_url=self.config.base_url,
@@ -353,8 +360,9 @@ class LangChainChatModel:
 
     async def stream(self, prompt: str) -> AsyncGenerator[str, None]:
         async with provider_call(self.config, "chat_stream") as outcome:
-            async with aclosing(self.llm.astream([HumanMessage(content=prompt)])) as chunks:
-                async for chunk in chunks:
+            chunks = cast("AsyncGenerator[Any, None]", self.llm.astream([HumanMessage(content=prompt)]))
+            async with aclosing(chunks) as streamed:
+                async for chunk in streamed:
                     previous = outcome["response"]
                     outcome["response"] = (
                         previous + chunk if previous is not None and hasattr(previous, "__add__") else chunk
@@ -373,8 +381,9 @@ class LangChainChatModel:
         self, messages: list[BaseMessage], tools: list[dict[str, Any]]
     ) -> AsyncGenerator[AIMessageChunk, None]:
         async with provider_call(self.config, "tools") as outcome:
-            async with aclosing(self.llm.bind_tools(tools).astream(messages)) as chunks:
-                async for chunk in chunks:
+            chunks = cast("AsyncGenerator[AIMessageChunk, None]", self.llm.bind_tools(tools).astream(messages))
+            async with aclosing(chunks) as streamed:
+                async for chunk in streamed:
                     previous = outcome["response"]
                     outcome["response"] = previous + chunk if previous is not None else chunk
                     yield chunk
@@ -398,7 +407,7 @@ class RagChatChain:
         retriever: Retriever,
         prompt_builder: RagPromptBuilder,
         chat_model: ChatModel,
-        db: Any | None = None,
+        db: Any = None,
         user_id: str = "",
         team_id: str | None = None,
         user_profile: dict[str, Any] | None = None,
@@ -464,7 +473,7 @@ class RagChatChain:
         """等待模型服务商响应前，先结束读取提示词的事务。"""
         rollback = getattr(self.db, "rollback", None)
         if callable(rollback):
-            await rollback()
+            await cast("Callable[[], Awaitable[None]]", rollback)()
 
     async def _build_prompt(
         self,
@@ -600,7 +609,10 @@ def create_rag_chain(db: Any | None = None, auth: Any | None = None) -> RagChatC
 
     from app.plugin.module_ai.chat.hybrid_retriever import KnowledgeBaseChatRetriever
 
-    search_mode = retrieval_mode if retrieval_mode in {"vector", "bm25", "hybrid"} else "vector"
+    search_mode = cast(
+        "Literal['vector', 'bm25', 'hybrid']",
+        retrieval_mode if retrieval_mode in {"vector", "bm25", "hybrid"} else "vector",
+    )
     retriever = KnowledgeBaseChatRetriever(
         mode=search_mode,
         alpha=0.0 if search_mode == "bm25" else settings.HYBRID_ALPHA,

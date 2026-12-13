@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from contextvars import ContextVar
 from datetime import UTC, date, datetime
@@ -152,10 +152,10 @@ async def finish_call(record_id: int, started: float, status: str, response: Any
 
 
 @asynccontextmanager
-async def provider_call(config: Any, purpose: str):
+async def provider_call(config: Any, purpose: str) -> AsyncGenerator[dict[str, Any], None]:
     record_id = await reserve_call(config, purpose)
     started = monotonic()
-    outcome = {"response": None}
+    outcome: dict[str, Any] = {"response": None}
     status = "failed"
     try:
         # Quota reservation may block; recheck admission before the SDK sees the prompt.
