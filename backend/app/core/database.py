@@ -1,9 +1,10 @@
-from typing import Any
+from typing import Any, cast
 
 from fastapi import FastAPI
 from redis import exceptions
 from redis.asyncio import Redis
-from sqlalchemy import Index, inspect
+from sqlalchemy import Executable, Index, inspect
+from sqlalchemy.engine import CursorResult
 from sqlalchemy.ext.asyncio import (
     AsyncEngine,
     AsyncSession,
@@ -194,3 +195,16 @@ async def supports_skip_locked(db: AsyncSession) -> bool:
     """基于异步会话绑定的实际数据库连接版本判断是否支持 ``SKIP LOCKED``。"""
     conn = await db.connection()
     return dialect_supports_skip_locked(conn.dialect)
+
+
+async def execute_dml(db: AsyncSession | None, stmt: Executable) -> CursorResult[Any]:
+    """执行 INSERT/UPDATE/DELETE 并返回 CursorResult。
+
+    `AsyncSession.execute()` 的静态返回类型是通用的 `Result`，但增删改实际返回
+    `CursorResult`，只有它带 `rowcount`；统一在这里收窄，调用方才能安全比较影响行数。
+
+    `db` 允许传 None（后台任务的会话可能未注入），此时按未初始化处理。
+    """
+    if db is None:
+        raise CustomException(msg="数据库会话未初始化")
+    return cast("CursorResult[Any]", await db.execute(stmt))

@@ -17,7 +17,7 @@ from sqlalchemy import and_, or_, select, update
 
 from app.config.path_conf import BASE_DIR
 from app.core.base_schema import AuthSchema
-from app.core.database import async_db_session
+from app.core.database import async_db_session, execute_dml
 from app.core.exceptions import CustomException
 from app.core.logger import logger
 from app.core.permission import Permission
@@ -247,10 +247,11 @@ class KnowledgeDocumentLifecycle:
         commit_started = False
         try:
             # 创建文件前先阻止恢复任务介入，流尚未传输完成时也保持隔离。
-            locked = await self.auth.db.execute(
+            locked = await execute_dml(
+                self.auth.db,
                 update(KnowledgeDocumentModel)
                 .where(KnowledgeDocumentModel.id == document_id, KnowledgeDocumentModel.is_deleted.is_(False))
-                .values(updated_time=KnowledgeDocumentModel.updated_time)
+                .values(updated_time=KnowledgeDocumentModel.updated_time),
             )
             if locked.rowcount != 1:
                 raise CustomException(msg="文档正在处理，请完成后再替换", status_code=409)
@@ -265,7 +266,8 @@ class KnowledgeDocumentLifecycle:
             cleanup_paths = list(document.file_cleanup_paths or [])
             if previous_pending:
                 cleanup_paths.append(previous_pending["file_path"])
-            claimed = await self.auth.db.execute(
+            claimed = await execute_dml(
+                self.auth.db,
                 update(KnowledgeDocumentModel)
                 .where(
                     KnowledgeDocumentModel.id == document_id,
@@ -281,7 +283,7 @@ class KnowledgeDocumentLifecycle:
                     index_attempts=0,
                     index_lease_until=None,
                     error_message=None,
-                )
+                ),
             )
             if claimed.rowcount != 1:
                 raise CustomException(msg="文档正在处理，请完成后再替换", status_code=409)
@@ -305,10 +307,11 @@ class KnowledgeDocumentLifecycle:
         background_tasks: Any | None = None,
     ) -> KnowledgeDocumentOutSchema:
         await KnowledgeBaseCRUD(self.auth).get_or_404(id=knowledge_base_id, msg="knowledge base not found")
-        available = await self.auth.db.execute(
+        available = await execute_dml(
+            self.auth.db,
             update(KnowledgeBaseModel)
             .where(KnowledgeBaseModel.id == knowledge_base_id, KnowledgeBaseModel.is_deleted.is_(False))
-            .values(updated_time=datetime.now())
+            .values(updated_time=datetime.now()),
         )
         if available.rowcount != 1:
             raise CustomException(msg="knowledge base not found", status_code=404)
@@ -359,7 +362,8 @@ class KnowledgeDocumentLifecycle:
                     or_(KnowledgeDocumentModel.index_status != "indexing", available),
                 ]
             )
-        claim = await self.auth.db.execute(
+        claim = await execute_dml(
+            self.auth.db,
             update(KnowledgeDocumentModel)
             .where(*conditions)
             .values(
@@ -369,7 +373,7 @@ class KnowledgeDocumentLifecycle:
                 index_token=token,
                 index_lease_until=now + timedelta(seconds=INDEX_LEASE_SECONDS),
                 index_attempts=KnowledgeDocumentModel.index_attempts + 1 if automatic else 1,
-            )
+            ),
         )
         if claim.rowcount != 1:
             raise CustomException(msg="文档正在处理，请稍后刷新状态", status_code=409)
@@ -522,7 +526,8 @@ class KnowledgeDocumentLifecycle:
             except Exception:
                 logger.error("清理本次失败索引的分块失败: document_id={}", document_id)
             try:
-                failed = await self.auth.db.execute(
+                failed = await execute_dml(
+                    self.auth.db,
                     update(KnowledgeDocumentModel)
                     .where(KnowledgeDocumentModel.id == document_id, KnowledgeDocumentModel.index_token == token)
                     .values(
@@ -532,7 +537,7 @@ class KnowledgeDocumentLifecycle:
                         index_token=None,
                         index_lease_until=datetime.now() + timedelta(seconds=INDEX_RETRY_SECONDS),
                         **({"index_cleanup_ids": None} if cleanup_succeeded and not pending_cleanup else {}),
-                    )
+                    ),
                 )
                 await self.auth.db.commit()
             except Exception:
@@ -570,7 +575,8 @@ class KnowledgeDocumentLifecycle:
 
     async def cleanup_document_indexes(self, document_id: int) -> None:
         token = uuid.uuid4().hex
-        claimed = await self.auth.db.execute(
+        claimed = await execute_dml(
+            self.auth.db,
             update(KnowledgeDocumentModel)
             .where(
                 KnowledgeDocumentModel.id == document_id,
@@ -585,7 +591,7 @@ class KnowledgeDocumentLifecycle:
                     KnowledgeDocumentModel.index_lease_until <= datetime.now(),
                 ),
             )
-            .values(index_token=token, index_lease_until=datetime.now() + timedelta(seconds=INDEX_LEASE_SECONDS))
+            .values(index_token=token, index_lease_until=datetime.now() + timedelta(seconds=INDEX_LEASE_SECONDS)),
         )
         if claimed.rowcount != 1:
             await self.auth.db.rollback()
@@ -626,14 +632,15 @@ class KnowledgeDocumentLifecycle:
                 await heartbeat
 
     async def _update_index_claim(self, document_id: int, token: str, **values: Any) -> None:
-        result = await self.auth.db.execute(
+        result = await execute_dml(
+            self.auth.db,
             update(KnowledgeDocumentModel)
             .where(
                 KnowledgeDocumentModel.id == document_id,
                 KnowledgeDocumentModel.index_token == token,
                 KnowledgeDocumentModel.index_lease_until > datetime.now(),
             )
-            .values(**values)
+            .values(**values),
         )
         if result.rowcount != 1:
             raise CustomException(msg="索引任务租约已失效，请刷新状态", status_code=409)
@@ -645,14 +652,15 @@ class KnowledgeDocumentLifecycle:
                 await asyncio.sleep(30)
                 async with async_db_session() as db:
                     now = datetime.now()
-                    result = await db.execute(
+                    result = await execute_dml(
+                        db,
                         update(KnowledgeDocumentModel)
                         .where(
                             KnowledgeDocumentModel.id == document_id,
                             KnowledgeDocumentModel.index_token == token,
                             KnowledgeDocumentModel.index_lease_until > now,
                         )
-                        .values(index_lease_until=now + timedelta(seconds=INDEX_LEASE_SECONDS))
+                        .values(index_lease_until=now + timedelta(seconds=INDEX_LEASE_SECONDS)),
                     )
                     await db.commit()
                     if result.rowcount != 1:
@@ -713,7 +721,7 @@ class KnowledgeDocumentLifecycle:
             .values(updated_time=KnowledgeBaseModel.updated_time)
         )
         lock = await Permission(KnowledgeBaseModel, self.auth).filter_query(lock)
-        locked = await self.auth.db.execute(lock)
+        locked = await execute_dml(self.auth.db, lock)
         if locked.rowcount != len(set(ids)):
             raise CustomException(msg="知识库不存在或无权访问", status_code=403)
         # 只级联已授权父库中的文档，保留发起人的删除审计归属。
@@ -742,7 +750,8 @@ class KnowledgeDocumentLifecycle:
         if any(document.index_status == "indexing" for document in documents):
             raise CustomException(msg="文档正在处理，请完成后再删除", status_code=409)
 
-        claimed = await self.auth.db.execute(
+        claimed = await execute_dml(
+            self.auth.db,
             update(KnowledgeDocumentModel)
             .where(
                 KnowledgeDocumentModel.id.in_(normalized_ids),
@@ -750,7 +759,7 @@ class KnowledgeDocumentLifecycle:
                 KnowledgeDocumentModel.index_status.not_in(("indexing", "deleting")),
                 KnowledgeDocumentModel.index_token.is_(None),
             )
-            .values(index_status="deleting", index_lease_until=None)
+            .values(index_status="deleting", index_lease_until=None),
         )
         if claimed.rowcount != len(normalized_ids):
             await self.auth.db.rollback()
@@ -773,7 +782,8 @@ class KnowledgeDocumentLifecycle:
 
     async def cleanup_deleted_document(self, document_id: int) -> None:
         token = uuid.uuid4().hex
-        claimed = await self.auth.db.execute(
+        claimed = await execute_dml(
+            self.auth.db,
             update(KnowledgeDocumentModel)
             .where(
                 KnowledgeDocumentModel.id == document_id,
@@ -784,7 +794,7 @@ class KnowledgeDocumentLifecycle:
                     KnowledgeDocumentModel.index_lease_until <= datetime.now(),
                 ),
             )
-            .values(index_token=token, index_lease_until=datetime.now() + timedelta(seconds=INDEX_LEASE_SECONDS))
+            .values(index_token=token, index_lease_until=datetime.now() + timedelta(seconds=INDEX_LEASE_SECONDS)),
         )
         if claimed.rowcount != 1:
             await self.auth.db.rollback()

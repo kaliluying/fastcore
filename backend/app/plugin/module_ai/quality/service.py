@@ -7,6 +7,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 
 from app.core.base_schema import AuthSchema
+from app.core.database import execute_dml
 from app.core.exceptions import CustomException
 from app.plugin.module_ai.chat.public import get_saved_answer
 from app.plugin.module_ai.knowledge.public import accessible_knowledge_base_ids, validate_document_scope
@@ -158,7 +159,8 @@ class QualityService:
         ).scalar_one_or_none()
         if row is None:
             raise CustomException(msg="反馈不存在", status_code=404)
-        changed = await self.db.execute(
+        changed = await execute_dml(
+            self.db,
             update(AnswerFeedbackModel)
             .where(AnswerFeedbackModel.id == identifier, AnswerFeedbackModel.revision == data.expected_revision)
             .values(
@@ -167,7 +169,7 @@ class QualityService:
                 reviewed_by=self.user_id,
                 revision=AnswerFeedbackModel.revision + 1,
                 updated_time=datetime.now(),
-            )
+            ),
         )
         if changed.rowcount != 1:
             raise CustomException(msg="反馈已被更新，请刷新后重新核对", status_code=409)

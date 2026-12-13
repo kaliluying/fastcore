@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.api.v1.module_system.user.model import UserModel
-from app.core.database import async_db_session
+from app.core.database import async_db_session, execute_dml
 from app.core.logger import logger
 from app.plugin.module_ai.config import async_validate_model_base_url
 from app.plugin.module_ai.memory.public import MemoryExtractor, MemoryService
@@ -106,7 +106,8 @@ async def claim_memory_job() -> Job | None:
         ):
             return None
         token = uuid4().hex
-        claimed = await db.execute(
+        claimed = await execute_dml(
+            db,
             update(Job)
             .where(
                 Job.id == job.id,
@@ -117,7 +118,7 @@ async def claim_memory_job() -> Job | None:
                 lease_until=now + timedelta(seconds=MEMORY_LEASE_SECONDS),
                 attempts=Job.attempts + 1,
             )
-            .execution_options(synchronize_session=False)
+            .execution_options(synchronize_session=False),
         )
         if claimed.rowcount != 1:
             return None
@@ -143,14 +144,15 @@ async def _source_exists(db: AsyncSession, job: Job) -> bool:
 
 async def _apply_job(job: Job, actions) -> None:
     async with async_db_session() as db, db.begin():
-        owned = await db.execute(
+        owned = await execute_dml(
+            db,
             update(Job)
             .where(
                 Job.id == job.id,
                 Job.token == job.token,
                 Job.lease_until > datetime.now(),
             )
-            .values(lease_until=Job.lease_until)
+            .values(lease_until=Job.lease_until),
         )
         if owned.rowcount != 1:
             return

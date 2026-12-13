@@ -27,7 +27,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.common.enums import RedisInitKeyConfig
 from app.config.setting import settings
 from app.core.base_schema import AuthSchema
-from app.core.database import async_db_session, supports_skip_locked
+from app.core.database import async_db_session, execute_dml, supports_skip_locked
 from app.core.dependencies import _build_permission_map, _check_token_online, _load_user_from_db
 from app.core.exceptions import CustomException
 from app.core.logger import logger
@@ -204,7 +204,8 @@ async def claim_run() -> Run | None:
             return None
         if run.attempts >= MAX_ATTEMPTS:
             failed_msg = "任务多次中断，已停止自动恢复，请重新创建任务"
-            failed = await db.execute(
+            failed = await execute_dml(
+                db,
                 update(Run)
                 .where(Run.run_id == run.run_id, available)
                 .values(
@@ -215,13 +216,14 @@ async def claim_run() -> Run | None:
                     last_seq=Run.last_seq + 1,
                     updated_at=now,
                 )
-                .execution_options(synchronize_session=False)
+                .execution_options(synchronize_session=False),
             )
             if failed.rowcount == 1:
                 db.add(Event(run_id=run.run_id, seq=run.last_seq + 1, type="failed", message=failed_msg, data={}))
             return None
         token = uuid4().hex
-        claimed = await db.execute(
+        claimed = await execute_dml(
+            db,
             update(Run)
             .where(Run.run_id == run.run_id, available)
             .values(
@@ -231,7 +233,7 @@ async def claim_run() -> Run | None:
                 attempts=Run.attempts + 1,
                 updated_at=now,
             )
-            .execution_options(synchronize_session=False)
+            .execution_options(synchronize_session=False),
         )
         if claimed.rowcount != 1:
             return None

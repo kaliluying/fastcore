@@ -10,7 +10,7 @@ from pathlib import Path
 import anyio
 from sqlalchemy import select, update
 
-from app.core.database import async_db_session, supports_skip_locked
+from app.core.database import async_db_session, execute_dml, supports_skip_locked
 from app.core.logger import logger
 from app.utils.common_util import resolve_within_root
 
@@ -87,8 +87,8 @@ async def recover_orphan_uploads(root: Path) -> None:
                 dialect = db.get_bind().dialect.name
                 if dialect == "sqlite":
                     # SQLite 忽略 FOR UPDATE；使用写事务作为上传隔离屏障。
-                    locked = await db.execute(
-                        update(model).where(model.id == owner_id).values(updated_time=model.updated_time)
+                    locked = await execute_dml(
+                        db, update(model).where(model.id == owner_id).values(updated_time=model.updated_time)
                     )
                     if locked.rowcount != 1:
                         continue

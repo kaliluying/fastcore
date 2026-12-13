@@ -15,7 +15,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy import func, or_, select, update
 from sqlalchemy.exc import IntegrityError
 
-from app.core.database import async_db_session
+from app.core.database import async_db_session, execute_dml
 from app.core.exceptions import CustomException
 from app.core.logger import logger
 
@@ -86,14 +86,15 @@ async def reserve_call(config: Any, purpose: str) -> int:
         except IntegrityError:
             pass
         limit = select(AiUsageQuotaModel.daily_limit).where(AiUsageQuotaModel.user_id == user_id).scalar_subquery()
-        result = await db.execute(
+        result = await execute_dml(
+            db,
             update(AiUsageDailyModel)
             .where(
                 AiUsageDailyModel.user_id == user_id,
                 AiUsageDailyModel.day == day,
                 or_(limit.is_(None), AiUsageDailyModel.calls < limit),
             )
-            .values(calls=AiUsageDailyModel.calls + 1)
+            .values(calls=AiUsageDailyModel.calls + 1),
         )
         if result.rowcount != 1:
             raise CustomException(
