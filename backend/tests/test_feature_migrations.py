@@ -30,7 +30,14 @@ REVISIONS = (
     "20261022_memory_job_terminal",
 )
 NEW_DOCUMENT_COLUMNS = {"pending_file", "file_cleanup_paths"}
-NEW_MODELS = (AiUsageQuotaModel, AiUsageDailyModel, AiUsageRecordModel, AnswerFeedbackModel, RetrievalEvaluationModel, MemoryExtractionJobModel)
+NEW_MODELS = (
+    AiUsageQuotaModel,
+    AiUsageDailyModel,
+    AiUsageRecordModel,
+    AnswerFeedbackModel,
+    RetrievalEvaluationModel,
+    MemoryExtractionJobModel,
+)
 
 
 def load_revision(name):
@@ -44,7 +51,9 @@ class FeatureMigrationTests(unittest.TestCase):
     def setUp(self):
         self.temporary = tempfile.TemporaryDirectory()
         self.addCleanup(self.temporary.cleanup)
-        self.engine = sa.create_engine(sa.URL.create("sqlite", database=str(Path(self.temporary.name) / "migration.db")))
+        self.engine = sa.create_engine(
+            sa.URL.create("sqlite", database=str(Path(self.temporary.name) / "migration.db"))
+        )
         self.addCleanup(self.engine.dispose)
         self.migrations = [load_revision(name) for name in REVISIONS]
         # The existing user and knowledge relationship exists before the new revisions.
@@ -55,15 +64,38 @@ class FeatureMigrationTests(unittest.TestCase):
         for column in KnowledgeDocumentModel.__table__.columns:
             if column.name in NEW_DOCUMENT_COLUMNS:
                 continue
-            foreign_keys = [sa.ForeignKey(key.target_fullname, ondelete=key.ondelete, onupdate=key.onupdate) for key in column.foreign_keys]
-            columns.append(sa.Column(column.name, column.type, *foreign_keys, primary_key=column.primary_key, nullable=column.nullable, default=column.default, server_default=column.server_default))
+            foreign_keys = [
+                sa.ForeignKey(key.target_fullname, ondelete=key.ondelete, onupdate=key.onupdate)
+                for key in column.foreign_keys
+            ]
+            columns.append(
+                sa.Column(
+                    column.name,
+                    column.type,
+                    *foreign_keys,
+                    primary_key=column.primary_key,
+                    nullable=column.nullable,
+                    default=column.default,
+                    server_default=column.server_default,
+                )
+            )
         document = sa.Table("ai_knowledge_document", metadata, *columns)
         with self.engine.begin() as connection:
             connection.execute(sa.text("PRAGMA foreign_keys=ON"))
             metadata.create_all(connection)
             connection.execute(metadata.tables["sys_user"].insert().values(id=1))
             connection.execute(KnowledgeBaseModel.__table__.insert().values(id=1, name="isolated", created_id=1))
-            connection.execute(document.insert().values(id=1, knowledge_base_id=1, file_name="existing.txt", file_path="existing.txt", file_type="txt", file_size=3, created_id=1))
+            connection.execute(
+                document.insert().values(
+                    id=1,
+                    knowledge_base_id=1,
+                    file_name="existing.txt",
+                    file_path="existing.txt",
+                    file_type="txt",
+                    file_size=3,
+                    created_id=1,
+                )
+            )
 
     def migrate(self, direction="upgrade"):
         with self.engine.begin() as connection:
@@ -77,15 +109,21 @@ class FeatureMigrationTests(unittest.TestCase):
         inspector = sa.inspect(self.engine)
         return {
             table: {
-                "columns": [(column["name"], str(column["type"]), column["nullable"]) for column in inspector.get_columns(table)],
-                "indexes": sorted((item["name"], tuple(item["column_names"]), item["unique"]) for item in inspector.get_indexes(table)),
+                "columns": [
+                    (column["name"], str(column["type"]), column["nullable"]) for column in inspector.get_columns(table)
+                ],
+                "indexes": sorted(
+                    (item["name"], tuple(item["column_names"]), item["unique"]) for item in inspector.get_indexes(table)
+                ),
             }
             for table in sorted(inspector.get_table_names())
         }
 
     def test_revision_chain_has_one_head(self):
         self.assertEqual([migration.revision for migration in self.migrations], list(REVISIONS))
-        self.assertEqual([migration.down_revision for migration in self.migrations], ["20261004_demo_category", *REVISIONS[:-1]])
+        self.assertEqual(
+            [migration.down_revision for migration in self.migrations], ["20261004_demo_category", *REVISIONS[:-1]]
+        )
         config = Config()
         config.set_main_option("script_location", str(VERSIONS.parent))
         agent = load_revision("20261024_agent_runs")
@@ -98,7 +136,31 @@ class FeatureMigrationTests(unittest.TestCase):
         self.assertEqual(must_change.down_revision, approvals.revision)
         embedding_config = load_revision("20261207_embedding_model_config")
         self.assertEqual(embedding_config.down_revision, must_change.revision)
-        self.assertEqual(ScriptDirectory.from_config(config).get_heads(), [embedding_config.revision])
+        hide_menu = load_revision("20261212_hide_system_menu")
+        self.assertEqual(hide_menu.down_revision, embedding_config.revision)
+        self.assertEqual(ScriptDirectory.from_config(config).get_heads(), [hide_menu.revision])
+
+    def test_hide_system_menu_migration_only_touches_menu_route(self):
+        with self.engine.begin() as connection:
+            connection.execute(
+                sa.text(
+                    "CREATE TABLE platform_menu (id INTEGER PRIMARY KEY, route_name TEXT, hidden BOOLEAN NOT NULL DEFAULT 0)"
+                )
+            )
+            connection.execute(
+                sa.text("INSERT INTO platform_menu (id, route_name, hidden) VALUES (1, 'Menu', 0), (2, 'User', 0)")
+            )
+            context = MigrationContext.configure(connection)
+            migration = load_revision("20261212_hide_system_menu")
+            with patch.object(migration, "op", Operations(context)):
+                migration.upgrade()
+                migration.upgrade()
+            hidden = dict(connection.execute(sa.text("SELECT route_name, hidden FROM platform_menu")).all())
+            self.assertEqual(hidden, {"Menu": 1, "User": 0})
+            with patch.object(migration, "op", Operations(context)):
+                migration.downgrade()
+            hidden = dict(connection.execute(sa.text("SELECT route_name, hidden FROM platform_menu")).all())
+            self.assertEqual(hidden, {"Menu": 0, "User": 0})
 
     def test_downgrade_guard_rejects_target_before_agent_data_boundary(self):
         """越过 Agent 数据边界的降级必须提前拒绝，而不是执行到一半才报错。"""
@@ -130,10 +192,18 @@ class FeatureMigrationTests(unittest.TestCase):
         for column in AgentApprovalModel.__table__.columns:
             self.assertEqual(actual[column.name]["nullable"], column.nullable)
             self.assertEqual(actual[column.name]["type"]._type_affinity, column.type._type_affinity)
-        self.assertIn(("run_id", "call_id"),
-                      [tuple(item["column_names"]) for item in inspector.get_unique_constraints(AgentApprovalModel.__tablename__)])
+        self.assertIn(
+            ("run_id", "call_id"),
+            [
+                tuple(item["column_names"])
+                for item in inspector.get_unique_constraints(AgentApprovalModel.__tablename__)
+            ],
+        )
         self.assertEqual(
-            [(item["referred_table"], item["options"].get("ondelete")) for item in inspector.get_foreign_keys(AgentApprovalModel.__tablename__)],
+            [
+                (item["referred_table"], item["options"].get("ondelete"))
+                for item in inspector.get_foreign_keys(AgentApprovalModel.__tablename__)
+            ],
             [("ai_agent_run", "CASCADE")],
         )
 
@@ -153,10 +223,14 @@ class FeatureMigrationTests(unittest.TestCase):
             for column in model.__table__.columns:
                 self.assertEqual(actual[column.name]["nullable"], column.nullable)
                 self.assertEqual(actual[column.name]["type"]._type_affinity, column.type._type_affinity)
-            self.assertEqual({item["name"] for item in inspector.get_indexes(model.__tablename__)},
-                             {index.name for index in model.__table__.indexes})
-        self.assertIn(("user_id", "request_id"),
-                      [tuple(item["column_names"]) for item in inspector.get_unique_constraints("ai_agent_run")])
+            self.assertEqual(
+                {item["name"] for item in inspector.get_indexes(model.__tablename__)},
+                {index.name for index in model.__table__.indexes},
+            )
+        self.assertIn(
+            ("user_id", "request_id"),
+            [tuple(item["column_names"]) for item in inspector.get_unique_constraints("ai_agent_run")],
+        )
         self.assertEqual(inspector.get_pk_constraint("ai_agent_event")["constrained_columns"], ["run_id", "seq"])
         # SQLite 忽略 VARCHAR 长度；这里守住非 SQLite 数据库上的 awaiting_approval。
         self.assertGreaterEqual(AgentRunModel.__table__.c.status.type.length, len("awaiting_approval"))
@@ -174,14 +248,21 @@ class FeatureMigrationTests(unittest.TestCase):
             self.assertEqual(set(actual), set(expected))
             for name, column in expected.items():
                 self.assertEqual(actual[name]["nullable"], column.nullable, f"{model.__tablename__}.{name}")
-                self.assertEqual(actual[name]["type"]._type_affinity, column.type._type_affinity, f"{model.__tablename__}.{name}")
-            self.assertEqual({item["name"] for item in inspector.get_indexes(model.__tablename__)}, {index.name for index in model.__table__.indexes})
+                self.assertEqual(
+                    actual[name]["type"]._type_affinity, column.type._type_affinity, f"{model.__tablename__}.{name}"
+                )
+            self.assertEqual(
+                {item["name"] for item in inspector.get_indexes(model.__tablename__)},
+                {index.name for index in model.__table__.indexes},
+            )
         constraints = inspector.get_unique_constraints("ai_answer_feedback")
         self.assertIn(("user_id", "session_id", "run_id"), [tuple(item["column_names"]) for item in constraints])
         self.assertEqual(inspector.get_pk_constraint("ai_usage_daily")["constrained_columns"], ["user_id", "day"])
         self.assertEqual(inspector.get_check_constraints("ai_usage_quota")[0]["name"], "ck_ai_usage_quota_limit")
         with self.engine.connect() as connection:
-            row = connection.execute(sa.text("SELECT file_name,pending_file,file_cleanup_paths FROM ai_knowledge_document WHERE id=1")).one()
+            row = connection.execute(
+                sa.text("SELECT file_name,pending_file,file_cleanup_paths FROM ai_knowledge_document WHERE id=1")
+            ).one()
             self.assertEqual(tuple(row), ("existing.txt", None, None))
         first = self.snapshot()
         self.migrate()
@@ -250,25 +331,52 @@ class FeatureMigrationTests(unittest.TestCase):
                 )
             )
             self.assertEqual(
-                connection.execute(sa.select(KnowledgeDocumentModel.__table__.c.pending_file).where(KnowledgeDocumentModel.__table__.c.id == 2)).scalar_one()["file_path"], "replacement.txt"
+                connection.execute(
+                    sa.select(KnowledgeDocumentModel.__table__.c.pending_file).where(
+                        KnowledgeDocumentModel.__table__.c.id == 2
+                    )
+                ).scalar_one()["file_path"],
+                "replacement.txt",
             )
             self.assertEqual(connection.execute(sa.select(AnswerFeedbackModel.__table__.c.revision)).scalar_one(), 2)
-            self.assertEqual(connection.execute(sa.select(RetrievalEvaluationModel.__table__.c.report)).scalar_one(), {"recall": 1.0})
+            self.assertEqual(
+                connection.execute(sa.select(RetrievalEvaluationModel.__table__.c.report)).scalar_one(), {"recall": 1.0}
+            )
             with self.assertRaises(sa.exc.IntegrityError):
                 connection.execute(AiUsageQuotaModel.__table__.insert().values(user_id=2, daily_limit=-1))
             with self.assertRaises(sa.exc.IntegrityError):
-                connection.execute(AnswerFeedbackModel.__table__.insert().values(user_id=1, session_id="session-1", run_id="stable-run-1", rating="helpful", question="q", answer="a"))
+                connection.execute(
+                    AnswerFeedbackModel.__table__.insert().values(
+                        user_id=1,
+                        session_id="session-1",
+                        run_id="stable-run-1",
+                        rating="helpful",
+                        question="q",
+                        answer="a",
+                    )
+                )
             with self.assertRaises(sa.exc.IntegrityError):
-                connection.execute(KnowledgeDocumentModel.__table__.insert().values(knowledge_base_id=999, file_name="bad.txt", file_type="txt"))
+                connection.execute(
+                    KnowledgeDocumentModel.__table__.insert().values(
+                        knowledge_base_id=999, file_name="bad.txt", file_type="txt"
+                    )
+                )
 
     def test_downgrade_only_drops_new_local_schema(self):
         self.migrate()
         self.migrate("downgrade")
         inspector = sa.inspect(self.engine)
         self.assertEqual(set(inspector.get_table_names()), {"sys_user", "ai_knowledge_base", "ai_knowledge_document"})
-        self.assertFalse(NEW_DOCUMENT_COLUMNS.intersection(column["name"] for column in inspector.get_columns("ai_knowledge_document")))
+        self.assertFalse(
+            NEW_DOCUMENT_COLUMNS.intersection(
+                column["name"] for column in inspector.get_columns("ai_knowledge_document")
+            )
+        )
         with self.engine.connect() as connection:
-            self.assertEqual(connection.execute(sa.text("SELECT file_name FROM ai_knowledge_document WHERE id=1")).scalar_one(), "existing.txt")
+            self.assertEqual(
+                connection.execute(sa.text("SELECT file_name FROM ai_knowledge_document WHERE id=1")).scalar_one(),
+                "existing.txt",
+            )
         self.migrate("downgrade")
         self.migrate()
         self.assertIn("ai_answer_feedback", sa.inspect(self.engine).get_table_names())
@@ -280,7 +388,10 @@ class FeatureMigrationTests(unittest.TestCase):
         inspector.get_table_names.return_value = ["sys_user", "ai_knowledge_document"]
         inspector.get_columns.return_value = [{"name": "id"}, {"name": "file_name"}]
         for migration in self.migrations:
-            with patch.object(migration, "op", Operations(context)), patch.object(migration.sa, "inspect", return_value=inspector):
+            with (
+                patch.object(migration, "op", Operations(context)),
+                patch.object(migration.sa, "inspect", return_value=inspector),
+            ):
                 migration.upgrade()
         ddl = buffer.getvalue()
         self.assertIn("ALTER TABLE ai_knowledge_document ADD COLUMN pending_file JSON", ddl)
@@ -300,7 +411,10 @@ class FeatureMigrationTests(unittest.TestCase):
         inspector.get_columns.return_value = [{"name": "status"}]
         for name in ("20261024_agent_runs", "20261117_agent_approvals"):
             migration = load_revision(name)
-            with patch.object(migration, "op", Operations(context)), patch.object(migration.sa, "inspect", return_value=inspector):
+            with (
+                patch.object(migration, "op", Operations(context)),
+                patch.object(migration.sa, "inspect", return_value=inspector),
+            ):
                 migration.upgrade()
         ddl = buffer.getvalue()
         # awaiting_approval 超出 VARCHAR(16)；只有非 SQLite 数据库会真正截断，所以必须守住这里的 DDL。
@@ -342,7 +456,9 @@ class FeatureMigrationTests(unittest.TestCase):
                 )
             )
         sa.Table("ai_model_config", metadata, *base_columns)
-        engine = sa.create_engine(sa.URL.create("sqlite", database=str(Path(self.temporary.name) / "embedding_migration.db")))
+        engine = sa.create_engine(
+            sa.URL.create("sqlite", database=str(Path(self.temporary.name) / "embedding_migration.db"))
+        )
         self.addCleanup(engine.dispose)
 
         with engine.begin() as connection:
@@ -375,7 +491,10 @@ class FeatureMigrationTests(unittest.TestCase):
         mock_inspector = unittest.mock.Mock()
         mock_inspector.get_table_names.return_value = ["ai_model_config"]
         mock_inspector.get_columns.return_value = [{"name": "id"}, {"name": "openai_base_url"}]
-        with patch.object(migration, "op", Operations(context)), patch.object(migration.sa, "inspect", return_value=mock_inspector):
+        with (
+            patch.object(migration, "op", Operations(context)),
+            patch.object(migration.sa, "inspect", return_value=mock_inspector),
+        ):
             migration.upgrade()
         ddl = buffer.getvalue()
         self.assertIn("ALTER TABLE ai_model_config ADD COLUMN embedding_provider VARCHAR(32)", ddl)
