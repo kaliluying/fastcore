@@ -284,7 +284,10 @@ class ChatService:
     ) -> AsyncGenerator[dict[str, Any], None]:
         try:
             await self._authorize_log_analysis()
-            owner = (self.auth.user.id, self.auth.session_id)
+            session_id = self.auth.session_id
+            if not session_id:
+                raise CustomException(msg="登录已失效，请重新登录后分析日志", status_code=401)
+            owner = (self.auth.user.id, session_id)
             previous_query = (
                 await log_query_contexts.get(self.auth.redis, query.log_context_id, owner)
                 if query.log_context_id
@@ -525,7 +528,9 @@ class ChatService:
                     ChatQuerySchema(
                         message=message,
                         session_id=session_id,
+                        files=None,
                         knowledge_base_ids=knowledge_base_ids or [],
+                        request_id=None,
                         log_context_id=log_context_id,
                     ),
                     raise_errors=True,

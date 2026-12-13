@@ -5,14 +5,17 @@ from __future__ import annotations
 import asyncio
 import json
 import re
+from collections.abc import AsyncGenerator
 from contextlib import aclosing, asynccontextmanager, nullcontext, suppress
 from datetime import datetime, timedelta
 from functools import partial
 from time import monotonic
+from typing import cast
 from uuid import uuid4
 
 from langchain_core.messages import (
     AIMessage,
+    AIMessageChunk,
     HumanMessage,
     SystemMessage,
     ToolMessage,
@@ -394,8 +397,11 @@ async def decide_approval(auth: AuthSchema, run_id: str, approval_id: str, decis
         await auth.db.flush()
         return {"approval_id": approval_id, "status": approval.status, "run_status": run.status}
 
+    db = auth.db
+    if db is None:
+        raise CustomException(msg="审批执行缺少数据库会话", status_code=409)
     messages = messages_from_dict(run.messages) if run.messages else []
-    evidence_tools = await checkpoint_evidence_tools(auth.db, run, messages)
+    evidence_tools = await checkpoint_evidence_tools(db, run, messages)
     async with live_auth(run, auth.redis, transaction=auth.db) as live:
         tools = available_tools(run, live)
         require_evidence_tools(tools, evidence_tools)
@@ -407,8 +413,10 @@ async def decide_approval(auth: AuthSchema, run_id: str, approval_id: str, decis
             raise CustomException(msg="已达到工具调用上限，请重新创建任务", status_code=409)
         # 锁定并重读业务行，直到写入、审批状态和任务恢复一起提交或回滚。
         exec_auth = AuthSchema(
-            user=live.user, db=auth.db, redis=auth.redis, session_id=live.session_id, permission_map=live.permission_map
+            user=live.user, db=db, redis=auth.redis, session_id=live.session_id, permission_map=live.permission_map
         )
+        if spec.preview is None:
+            raise CustomException(msg="工具缺少预览实现，未执行任何修改", status_code=409)
         preview = bounded_preview(await spec.preview(exec_auth, data, for_update=True))
         if preview["revision"] != approval.revision:
             raise CustomException(msg="数据在审批期间已变化，请重新发起该操作", status_code=409)
@@ -563,7 +571,8 @@ async def request_analysis(
     stream = getattr(model, "stream_tools", None)
     if callable(stream):
         answer = None
-        async with aclosing(stream(messages, definitions)) as chunks:
+        chunks_stream = cast("AsyncGenerator[AIMessageChunk, None]", stream(messages, definitions))
+        async with aclosing(chunks_stream) as chunks:
             async for chunk in chunks:
                 await ensure_run_active(run)
                 answer = answer + chunk if answer is not None else chunk
@@ -578,11 +587,11 @@ async def request_analysis(
             if arguments == "" and answer.response_metadata.get("stop_reason") == "tool_use":
                 arguments = "{}"  # Anthropic can finish a native empty input without JSON deltas.
             try:
-                if not isinstance(json.loads(arguments), dict):
+                if not isinstance(json.loads(arguments or ""), dict):
                     raise ValueError()
             except (TypeError, ValueError) as exc:
                 raise CustomException(msg="模型工具参数未完整返回，请稍后重试") from exc
-        answer = message_chunk_to_message(answer)
+        answer = cast("AIMessage", message_chunk_to_message(answer))
     else:
         # Non-streaming local adapters still produce one honest summary, not fake tokens.
         answer = await model.request_tools(messages, definitions)
@@ -628,8 +637,9 @@ async def execute_run(run: Run, redis) -> None:
             spec = tools.get(call["name"])
             if spec is None:
                 raise CustomException(msg="工具已停用或权限已失效，请重新创建任务")
+            call_id = call["id"] or ""
             if spec.write:
-                if await find_approval(run.run_id, call["id"]) is None:
+                if await find_approval(run.run_id, call_id) is None:
                     # 用户拒绝过的相同写操作不再弹第二张卡，拒绝结果直接作为本次调用的结果。
                     if await rejected_same_write(run.run_id, spec.name, call["args"]):
                         messages.append(
@@ -663,6 +673,8 @@ async def execute_run(run: Run, redis) -> None:
                     evidence_tools=evidence_tools,
                     data={"name": spec.name, "call_id": call["id"], "attempt": run.attempts, "arguments": call["args"]},
                 )
+                if auth is None:
+                    raise CustomException(msg="工具执行缺少认证上下文，请重新创建任务", status_code=403)
                 result = await spec.handler(auth, spec.args_model.model_validate(call["args"], strict=True))
             evidence = result.get("evidence", [])
             tool_citations = []

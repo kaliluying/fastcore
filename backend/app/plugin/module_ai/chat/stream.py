@@ -2,7 +2,9 @@
 
 import asyncio
 import json
+from collections.abc import AsyncGenerator
 from contextlib import aclosing
+from typing import Any, cast
 
 import anyio
 from fastapi.responses import StreamingResponse
@@ -38,7 +40,9 @@ class ChatStreamResponse(StreamingResponse):
             await super().stream_response(send)
         finally:
             with anyio.CancelScope(shield=True):
-                await self.body_iterator.aclose()
+                aclose = getattr(self.body_iterator, "aclose", None)
+                if aclose is not None:
+                    await aclose()
 
 
 async def chat_events(auth, query):
@@ -48,7 +52,11 @@ async def chat_events(auth, query):
         try:
             async with async_db_session() as db:
                 current_auth = auth.model_copy(update={"db": db})
-                async with aclosing(ChatService(current_auth).chat_query(query, structured=True)) as events:
+                stream = cast(
+                    "AsyncGenerator[dict[str, Any], None]",
+                    ChatService(current_auth).chat_query(query, structured=True),
+                )
+                async with aclosing(stream) as events:
                     async for event in events:
                         await queue.put({**event, "request_id": query.request_id})
         except CustomException as exc:

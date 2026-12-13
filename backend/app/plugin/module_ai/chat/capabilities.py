@@ -97,7 +97,7 @@ async def check_model_capabilities(auth: Any, data: AiModelConfigUpdateSchema) -
                 )
                 if isinstance(exc, CustomException):
                     message = exc.msg
-                result = {"capability": name, "status": "failed", "message": message}
+                result: dict[str, Any] = {"capability": name, "status": "failed", "message": message}
             result["latency_ms"] = round((monotonic() - started) * 1000)
             results.append(result)
     return {"protocol": config.protocol, "model": config.model, "results": results}

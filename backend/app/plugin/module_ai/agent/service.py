@@ -97,7 +97,7 @@ async def create_run(auth: AuthSchema, data: AgentRunCreateSchema) -> dict:
         .select_from(Run)
         .where(Run.user_id == auth.user.id, Run.status.in_(("pending", "running", "awaiting_approval")))
     )
-    if active >= 3:
+    if (active or 0) >= 3:
         raise CustomException(msg="最多同时保留三个进行中的诊断任务，请等待或取消后重试", status_code=409)
     run = Run(
         run_id=uuid4().hex,

@@ -15,11 +15,11 @@ import os
 import re
 import stat
 import zlib
-from collections.abc import Iterator
+from collections.abc import Generator
 from contextlib import closing
 from datetime import datetime, timedelta
 from threading import Event
-from typing import TYPE_CHECKING, BinaryIO, Literal, get_args
+from typing import TYPE_CHECKING, BinaryIO, Literal, cast, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -149,7 +149,7 @@ class _SnapshotReader(io.RawIOBase):
         return len(chunk)
 
 
-def _read_snapshot(cancelled: Event) -> Iterator[tuple[str, tuple[int, int], int, BinaryIO]]:
+def _read_snapshot(cancelled: Event) -> Generator[tuple[str, tuple[int, int], int, BinaryIO], None, None]:
     if not all(hasattr(os, flag) for flag in ("O_NOFOLLOW", "O_NONBLOCK")) or os.open not in os.supports_dir_fd:
         raise OSError("Secure log access unavailable")
     flags = os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK | getattr(os, "O_BINARY", 0)
@@ -178,7 +178,7 @@ def _read_snapshot(cancelled: Event) -> Iterator[tuple[str, tuple[int, int], int
                 with io.BufferedReader(_SnapshotReader(file_fd, snapshot_stat.st_size, cancelled)) as buffer:
                     stream = gzip.GzipFile(fileobj=buffer) if filename.endswith(".gz") else buffer
                     with stream:
-                        yield filename, identity, snapshot_stat.st_size, stream
+                        yield filename, identity, snapshot_stat.st_size, cast("BinaryIO", stream)
                 if os.fstat(file_fd).st_size < snapshot_stat.st_size:
                     raise OSError("Log snapshot shortened")
             finally:

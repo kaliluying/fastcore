@@ -70,10 +70,11 @@ async def authorize_runtime_log_access(
     """复查在线会话、凭据指纹和当前超管资格。"""
     if getattr(getattr(auth, "user", None), "is_superuser", False) is not True:
         raise CustomException(msg="仅超级管理员可分析运行日志", status_code=403)
-    if not auth.db or not auth.redis or not getattr(auth, "session_id", None):
+    session_id = auth.session_id
+    if not auth.db or not auth.redis or not session_id:
         raise CustomException(msg="登录已失效，请重新登录后分析日志", status_code=401)
-    await (token_checker or _check_token_online)(auth.redis, auth.session_id)
-    raw_session = await auth.redis.get(f"{RedisInitKeyConfig.USER_SESSION.key}:{auth.session_id}")
+    await (token_checker or _check_token_online)(auth.redis, session_id)
+    raw_session = await auth.redis.get(f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}")
     if not raw_session:
         raise CustomException(msg="登录已失效，请重新登录后分析日志", status_code=401)
     try:
