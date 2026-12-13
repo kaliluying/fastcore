@@ -3,7 +3,7 @@ from __future__ import annotations
 import asyncio
 from functools import lru_cache
 from threading import Event, Lock
-from typing import Any
+from typing import Any, cast
 
 import anyio
 
@@ -59,7 +59,11 @@ class ChromaKnowledgeStore:
                     return
                 batch = slice(start, start + limit)
                 self.collection.upsert(
-                    ids=ids[batch], embeddings=embeddings[batch], documents=documents[batch], metadatas=metadatas[batch]
+                    ids=ids[batch],
+                    # chroma 的参数标注是不变型 OneOrMany，运行期接受普通 list
+                    embeddings=cast("Any", embeddings[batch]),
+                    documents=documents[batch],
+                    metadatas=cast("Any", metadatas[batch]),
                 )
 
         # 等待可独立于 Task.cancel 存活的线程 Future，避免停机同时取消多个任务时提前清理。
@@ -82,19 +86,26 @@ class ChromaKnowledgeStore:
     async def query(
         self, *, query_embedding: list[float], knowledge_base_ids: list[int], top_k: int = 5
     ) -> dict[str, Any]:
-        return await anyio.to_thread.run_sync(
-            lambda: self.collection.query(
-                query_embeddings=[query_embedding],
-                n_results=top_k,
-                where=self.build_where_filter(knowledge_base_ids),
-                include=["documents", "metadatas", "distances"],
-            )
+        # QueryResult/GetResult 都是 dict 子类，调用方按 dict 使用
+        return cast(
+            "dict[str, Any]",
+            await anyio.to_thread.run_sync(
+                lambda: self.collection.query(
+                    query_embeddings=[query_embedding],
+                    n_results=top_k,
+                    where=self.build_where_filter(knowledge_base_ids),
+                    include=["documents", "metadatas", "distances"],
+                )
+            ),
         )
 
     async def get_by_ids(self, ids: list[str]) -> dict[str, Any]:
         if not ids:
             return {"ids": [], "documents": [], "metadatas": []}
-        return await anyio.to_thread.run_sync(lambda: self.collection.get(ids=ids, include=["documents", "metadatas"]))
+        return cast(
+            "dict[str, Any]",
+            await anyio.to_thread.run_sync(lambda: self.collection.get(ids=ids, include=["documents", "metadatas"])),
+        )
 
     async def delete_document(self, document_id: int) -> None:
         await anyio.to_thread.run_sync(lambda: self.collection.delete(where={"document_id": document_id}))

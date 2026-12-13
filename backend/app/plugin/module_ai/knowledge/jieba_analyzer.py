@@ -85,15 +85,14 @@ class JiebaAnalyzer(Analyzer):
                 end_pos = pos + len(word)
                 pos = end_pos
 
-            # 创建Token
-            token = Token()
-            token.text = word.lower()  # 小写化
-            token.pos = start_pos
-            token.endpos = end_pos
-            token.startchar = start_pos
-            token.endchar = end_pos
-
-            yield token
+            # whoosh 的 Token 属性由 __init__ 的 **kwargs 写入
+            yield Token(
+                text=word.lower(),
+                pos=start_pos,
+                endpos=end_pos,
+                startchar=start_pos,
+                endchar=end_pos,
+            )
 
     def add_word(self, word: str, freq: int | None = None, tag: str | None = None):
         """添加自定义词。

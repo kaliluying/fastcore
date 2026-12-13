@@ -1,5 +1,6 @@
 from collections.abc import Sequence
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import delete, func, select
 
@@ -50,7 +51,7 @@ class KnowledgeBaseCRUD(CRUDBase[KnowledgeBaseModel, KnowledgeBaseCreateSchema, 
         return grouped
 
 
-class KnowledgeDocumentCRUD(CRUDBase[KnowledgeDocumentModel, dict, dict]):
+class KnowledgeDocumentCRUD(CRUDBase[KnowledgeDocumentModel, Any, Any]):
     def __init__(self, auth: AuthSchema) -> None:
         super().__init__(model=KnowledgeDocumentModel, auth=auth)
 
@@ -100,7 +101,7 @@ class KnowledgeDocumentCRUD(CRUDBase[KnowledgeDocumentModel, dict, dict]):
         return obj
 
 
-class KnowledgeChunkCRUD(CRUDBase[KnowledgeChunkModel, dict, dict]):
+class KnowledgeChunkCRUD(CRUDBase[KnowledgeChunkModel, Any, Any]):
     def __init__(self, auth: AuthSchema) -> None:
         super().__init__(model=KnowledgeChunkModel, auth=auth)
 
