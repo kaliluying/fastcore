@@ -322,6 +322,8 @@ export const systemZh = {
     loginDetailTitle: "登录日志详情",
   },
   online: {
+    title: "在线用户",
+    description: "查看当前在线会话与最近登录记录，必要时强制下线。",
     statsAria: "在线概览",
     onlineUsersTab: "在线用户",
     recentLoginsTab: "最近登录",
@@ -762,6 +764,8 @@ export const systemEn = {
     loginDetailTitle: "Login Log Details",
   },
   online: {
+    title: "Online Users",
+    description: "Inspect active sessions and recent logins, and force sign-out when needed.",
     statsAria: "Online Overview",
     onlineUsersTab: "Online Users",
     recentLoginsTab: "Recent Logins",

@@ -1,5 +1,11 @@
 <template>
   <div class="fa-full-height online-page">
+    <FaPageHeader
+      class="online-header"
+      :title="t('system.online.title')"
+      :description="t('system.online.description')"
+    />
+
     <section class="online-stats" :aria-label="t('system.online.statsAria')">
       <article v-for="card in statCards" :key="card.key" class="online-stat-card">
         <span class="online-stat-icon" :class="card.tone">
@@ -81,6 +87,7 @@
 import { computed, onMounted, ref, watch } from "vue";
 import { ElMessage } from "element-plus";
 import FaSvgIcon from "@/components/base/fa-svg-icon/index.vue";
+import FaPageHeader from "@/components/layouts/fa-page-header/index.vue";
 import OnlineAPI, { type OnlineOverview } from "@/api/module_system/online";
 import { confirmDelete } from "@/hooks/core/useConfirm";
 import OnlineWorldMap from "./components/OnlineWorldMap.vue";
@@ -197,6 +204,10 @@ async function handleClearAll(): Promise<void> {
   gap: 12px;
   height: 100%;
   min-height: 0;
+}
+
+.online-header {
+  flex: none;
 }
 
 .online-stats {
