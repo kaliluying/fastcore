@@ -86,6 +86,7 @@ async def preload_embedding_client() -> None:
 class EmbeddingClient(Protocol):
     async def embed_texts(self, texts: list[str]) -> list[list[float]]:
         """为每条输入文本返回一个嵌入向量。"""
+        ...
 
 
 class LocalFastEmbedEmbeddingClient:

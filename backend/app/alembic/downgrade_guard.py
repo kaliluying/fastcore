@@ -16,13 +16,16 @@ from alembic.script.revision import RevisionError
 AGENT_DATA_REVISION = "20261024_agent_runs"
 
 
-def crosses_agent_data_boundary(script: ScriptDirectory, heads: Sequence[str], target: str | None) -> bool:
+def crosses_agent_data_boundary(
+    script: ScriptDirectory, heads: Sequence[str], target: str | tuple[str, ...] | None
+) -> bool:
     """按目标版本判断降级是否会越过 Agent 数据边界；无法解析目标时交给 alembic 自己报错。"""
     if not heads:
         return False
     # 目标不是当前版本的祖先时就是升级，这里不拦截。
     try:
-        steps = script.iterate_revisions(heads, target or "base", select_for_downgrade=True)
+        upper = heads[0] if len(heads) == 1 else tuple(heads)
+        steps = script.iterate_revisions(upper, target or "base", select_for_downgrade=True)
         revisions = {step.revision for step in steps}
     except (util.CommandError, RevisionError):
         return False

@@ -1,8 +1,12 @@
 import logging
 import os
 import sys
+from typing import TYPE_CHECKING
 
 from loguru import logger
+
+if TYPE_CHECKING:
+    from loguru import Record
 
 from app.config.path_conf import LOG_DIR
 from app.core.request_context import get_correlation_id
@@ -18,7 +22,7 @@ def _get_log_level() -> str:
         return os.getenv("LOGGER_LEVEL", "INFO")
 
 
-def _context_patcher(record: dict) -> None:
+def _context_patcher(record: "Record") -> None:
     cid = get_correlation_id()
     record["extra"]["ctx"] = f" | cid={cid[:8]}" if cid else ""
 

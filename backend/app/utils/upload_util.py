@@ -4,6 +4,7 @@ import re
 import secrets
 from datetime import datetime
 from pathlib import Path
+from typing import Any, cast
 from urllib.parse import urljoin
 
 import aiofiles
@@ -320,7 +321,7 @@ class UploadUtil:
             # 在让出执行权前取得文件所有权，避免取消后遗留已打开的孤立文件。
             with filepath.open("xb") as raw_target:
                 created = True
-                target = aiofiles.threadpool.wrap(raw_target)
+                target = cast("Any", aiofiles.threadpool).wrap(raw_target)
                 while chunk := await file.read(1024 * 1024):
                     total += len(chunk)
                     if total > settings.MAX_FILE_SIZE:

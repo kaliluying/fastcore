@@ -12,6 +12,7 @@ import tempfile
 import zipfile
 from datetime import UTC, datetime
 from pathlib import Path, PurePosixPath
+from typing import Any, cast
 
 STORE_NAMES = {"knowledge", "upload", "chroma", "bm25"}
 DATABASE_FILES = {"sqlite": "database.db", "mysql": "database.sql", "postgresql": "database.sql"}
@@ -253,7 +254,7 @@ def verify_backup(archive: Path) -> dict:
             if not isinstance(expected, dict) or bundle.getinfo(name).file_size != expected.get("size"):
                 raise BackupError("备份文件长度不匹配")
             with bundle.open(name) as stream:
-                if hashlib.file_digest(stream, "sha256").hexdigest() != expected.get("sha256"):
+                if hashlib.file_digest(cast("Any", stream), "sha256").hexdigest() != expected.get("sha256"):
                     raise BackupError("备份校验失败")
         return manifest
 

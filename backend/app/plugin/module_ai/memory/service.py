@@ -149,11 +149,15 @@ class MemoryService:
             if action.action == "update":
                 if action.memory_id is None:
                     return 0
-                data = MemoryUpdateSchema(
-                    memory_type=action.memory_type or "fact",
-                    key=key,
-                    value=value,
-                    priority=action.priority,
+                # 用 model_validate 而不是关键字构造：只写入显式提供的字段，
+                # 避免 is_active=None 被当成待更新值（该列非空）。
+                data = MemoryUpdateSchema.model_validate(
+                    {
+                        "memory_type": action.memory_type or "fact",
+                        "key": key,
+                        "value": value,
+                        "priority": action.priority,
+                    }
                 )
                 if action.category is not None:
                     data.category = action.category

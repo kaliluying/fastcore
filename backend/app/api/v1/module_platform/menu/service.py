@@ -187,7 +187,7 @@ class MenuService:
             ):
                 raise CustomException(msg="更新失败，菜单标题重复")
 
-        new_menu = await MenuCRUD(self.auth).update(id=id, data=candidate)
+        new_menu = await MenuCRUD(self.auth).update(id=id, data=MenuUpdateSchema(**merged))
 
         if candidate.status != previous_status or candidate.parent_id != previous_parent_id:
             await self.set_available(data=BatchSetAvailable(ids=[id], status=candidate.status))

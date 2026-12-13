@@ -15,6 +15,7 @@ from .schema import MemoryExtractAction, MemoryExtractResult
 class ExtractionModel(Protocol):
     async def complete(self, prompt: str) -> str:
         """返回用于提取记忆的模型结果。"""
+        ...
 
 
 # ── 配置 ──

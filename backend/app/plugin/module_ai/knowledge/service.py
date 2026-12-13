@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from functools import partial
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 
 import anyio
 from sqlalchemy import func, select
@@ -89,7 +89,8 @@ class KnowledgeService:
             .group_by(KnowledgeDocumentModel.index_status)
         )
         doc_sql = await Permission(model=KnowledgeDocumentModel, auth=self.auth).filter_query(doc_sql)
-        counts = {status: int(total) for status, total in (await self.auth.db.execute(doc_sql)).all()}
+        rows = cast("list[tuple[Any, Any]]", (await self.auth.db.execute(doc_sql)).all())
+        counts = {status: int(total) for status, total in rows}
         return KnowledgeStatsSchema(
             knowledge_bases=int(knowledge_bases),
             documents=sum(counts.values()),

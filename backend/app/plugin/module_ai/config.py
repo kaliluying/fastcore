@@ -5,7 +5,7 @@ import ipaddress
 import os
 import socket
 from functools import lru_cache
-from typing import Literal
+from typing import Any, Literal, cast
 from urllib.parse import urlparse
 
 from pydantic import model_validator
@@ -66,7 +66,7 @@ def get_ai_plugin_settings() -> AiPluginSettings:
     """
     environment = os.getenv("ENVIRONMENT")
     env_file = ENV_DIR / f".env.{environment}" if environment else ENV_DIR / ".env"
-    return AiPluginSettings(_env_file=env_file)
+    return AiPluginSettings(**cast("Any", {"_env_file": env_file}))
 
 
 settings = get_ai_plugin_settings()

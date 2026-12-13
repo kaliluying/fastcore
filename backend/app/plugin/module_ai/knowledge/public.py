@@ -35,6 +35,7 @@ class KnowledgeSearch(Protocol):
         top_k: int | None = None,
     ) -> list[KnowledgeSearchResult]:
         """仅检索传入且已获授权的知识库。"""
+        ...
 
 
 async def accessible_knowledge_base_ids(auth: Any, ids: list[int]) -> list[int]:

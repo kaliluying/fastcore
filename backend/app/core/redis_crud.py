@@ -277,7 +277,7 @@ class RedisCURD:
             bool: 如果缓存存在则返回True,否则返回False
         """
         try:
-            return await self.redis.exists(f"{key}")
+            return bool(await self.redis.exists(f"{key}"))
         except Exception as e:
             logger.error(f"判断缓存是否存在失败: {e!s}")
             return False

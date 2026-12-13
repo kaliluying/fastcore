@@ -411,9 +411,10 @@ async def get_current_user(
         await enforce_session_max_lifetime(user_info, redis, session_id)
         await _try_sliding_refresh(redis, session_id)
 
-    user, permission_map, menu_ids = await _load_user_with_cached_permissions(
-        user_info.get("user_id"), db=db, redis=redis
-    )
+    user_id = user_info.get("user_id")
+    if not isinstance(user_id, int):
+        raise CustomException(msg="认证已失效", code=10401, status_code=401)
+    user, permission_map, menu_ids = await _load_user_with_cached_permissions(user_id, db=db, redis=redis)
     verify_session_credentials(user_info, user.id, user.password)
 
     # 设置请求上下文（仅在当前 request 对象上，业务方通过 request.state.ctx 读取）

@@ -5,10 +5,11 @@
 
 from __future__ import annotations
 
+import re
 from functools import lru_cache
 from pathlib import Path
 from threading import Lock
-from typing import Any
+from typing import Any, cast
 
 import anyio
 from whoosh import index
@@ -77,7 +78,7 @@ class BM25KnowledgeIndex:
         from whoosh.analysis import LowercaseFilter, RegexTokenizer
 
         logger.info("使用单字分词器")
-        tokenizer = RegexTokenizer(r"[一-龥]|[a-zA-Z]+|\d+")
+        tokenizer = RegexTokenizer(re.compile(r"[一-龥]|[a-zA-Z]+|\d+"))
         return tokenizer | LowercaseFilter()
 
     def _get_index(self):
@@ -167,9 +168,10 @@ class BM25KnowledgeIndex:
 
             with ix.searcher() as searcher:
                 # 使用QueryParser，传入分词器保持一致
-                from whoosh.qparser import OrGroup, QueryParser
+                from whoosh.qparser import AndGroup, OrGroup, QueryParser
 
-                parser = QueryParser("content", ix.schema, group=OrGroup)
+                # whoosh 里 OrGroup 同为 Group 的子类，桩文件把参数写死成 type[AndGroup]
+                parser = QueryParser("content", ix.schema, group=cast("type[AndGroup]", OrGroup))
 
                 # 尝试解析查询，如果失败则使用原始查询
                 try:

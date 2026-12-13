@@ -180,7 +180,7 @@ class OperationLogRoute(APIRoute):
                             and getattr(response, "body", None)
                         ):
                             try:
-                                response_payload = json.loads(response.body.decode())
+                                response_payload = json.loads(bytes(response.body).decode())
                             except (json.JSONDecodeError, UnicodeDecodeError):
                                 response_payload = {"message": "响应不是可解析的 JSON，已省略"}
                         record.update(

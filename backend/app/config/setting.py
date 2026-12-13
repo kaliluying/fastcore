@@ -1,7 +1,7 @@
 import os
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -349,7 +349,7 @@ class Settings(BaseSettings):
 def get_settings() -> Settings:
     env = os.getenv("ENVIRONMENT")
     env_file = ENV_DIR / f".env.{env}" if env else ENV_DIR / ".env"
-    return Settings(_env_file=env_file)
+    return Settings(**cast("Any", {"_env_file": env_file}))
 
 
 settings = get_settings()

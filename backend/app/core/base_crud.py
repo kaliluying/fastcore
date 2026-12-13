@@ -587,7 +587,7 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
         Returns:
             排序表达式列表
         """
-        columns: list[ColumnElement] = []
+        columns: list[Any] = []
         for item in order:
             for field, direction in item.items():
                 column = getattr(self.model, field)

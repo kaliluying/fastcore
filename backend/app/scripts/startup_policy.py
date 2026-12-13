@@ -37,7 +37,8 @@ async def validate_database_schema() -> None:
             if missing_columns:
                 raise RuntimeError(f"数据库表 {table.name} 缺少列 {', '.join(sorted(missing_columns))}；请检查部署迁移")
             indexes = {index["name"] for index in inspector.get_indexes(table.name)}
-            missing_indexes = {index.name for index in required_indexes if index.table is table} - indexes
+            required_names = {index.name for index in required_indexes if index.table is table and index.name}
+            missing_indexes = required_names - indexes
             if missing_indexes:
                 raise RuntimeError(
                     f"数据库表 {table.name} 缺少索引 {', '.join(sorted(missing_indexes))}；请检查部署迁移"

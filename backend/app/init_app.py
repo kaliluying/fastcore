@@ -156,7 +156,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[Any, Any]:
             console_start(
                 host=settings.SERVER_HOST,
                 port=settings.SERVER_PORT,
-                reload=settings.ENVIRONMENT,
+                reload=settings.ENVIRONMENT == EnvironmentEnum.DEV,
                 database_ready=True,
                 redis_ready=True,
                 limiter_ready=True,

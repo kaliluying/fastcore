@@ -1,5 +1,8 @@
 """知识库文档存储：本地磁盘与 S3 兼容对象存储。"""
 
+# boto3 属于可选的 oss 依赖组，未安装时由运行时提示
+# pyright: reportMissingImports=false
+
 from __future__ import annotations
 
 import io

@@ -88,16 +88,21 @@ def _register(source: str, entry: str) -> str:
     if len(assignments) != 1 or not isinstance(assignments[0].value, ast.Tuple):
         raise ValueError("INSTALLED_MODULES 必须是单次赋值的字面量元组；请手动整理后重试")
     value = assignments[0].value
-    if any(not isinstance(item, ast.Constant) or not isinstance(item.value, str) for item in value.elts):
-        raise ValueError("INSTALLED_MODULES 仅支持字符串入口，不执行动态配置")
-    if entry in [item.value for item in value.elts]:
+    entries: list[str] = []
+    for item in value.elts:
+        if not isinstance(item, ast.Constant) or not isinstance(item.value, str):
+            raise ValueError("INSTALLED_MODULES 仅支持字符串入口，不执行动态配置")
+        entries.append(item.value)
+    if entry in entries:
         raise ValueError(f"模块入口已注册: {entry}")
     lines = source.splitlines(keepends=True)
 
     def end_offset(node: ast.AST) -> int:
-        return sum(map(len, lines[: node.end_lineno - 1])) + len(
-            lines[node.end_lineno - 1].encode()[: node.end_col_offset].decode()
-        )
+        end_lineno = getattr(node, "end_lineno", None)
+        end_col_offset = getattr(node, "end_col_offset", None)
+        if end_lineno is None or end_col_offset is None:
+            raise ValueError("无法定位 INSTALLED_MODULES 节点位置")
+        return sum(map(len, lines[: end_lineno - 1])) + len(lines[end_lineno - 1].encode()[:end_col_offset].decode())
 
     end = end_offset(value) - 1
     line_start = source.rfind("\n", 0, end) + 1
