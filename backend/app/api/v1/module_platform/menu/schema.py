@@ -316,15 +316,15 @@ class MenuQueryParam(BaseQueryParam):
 
     def __post_init__(self) -> None:
         if self.name:
-            self.name = ("like", self.name)
+            self.set_condition("name", "like", self.name)
         if self.route_path:
-            self.route_path = ("like", self.route_path)
+            self.set_condition("route_path", "like", self.route_path)
         if self.component_path:
-            self.component_path = ("like", self.component_path)
+            self.set_condition("component_path", "like", self.component_path)
         if self.permission:
-            self.permission = ("like", self.permission)
+            self.set_condition("permission", "like", self.permission)
         if self.description:
-            self.description = ("like", self.description)
+            self.set_condition("description", "like", self.description)
         if self.status is not None:
             # status=0 是"启用"；显式判断 None，让 0/1 都归一为等值条件，与角色、日志查询参数一致。
-            self.status = ("eq", self.status)
+            self.set_condition("status", "eq", self.status)

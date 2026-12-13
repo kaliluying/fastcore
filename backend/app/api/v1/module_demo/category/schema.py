@@ -39,4 +39,4 @@ class CategoryQueryParam(BaseQueryParam):
 
     def __post_init__(self) -> None:
         if self.name:
-            self.name = ("like", self.name.strip())
+            self.set_condition("name", "like", self.name.strip())

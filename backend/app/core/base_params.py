@@ -1,9 +1,13 @@
 import json
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from fastapi import Query
 
 from app.core.validator import DateTimeStr
+
+if TYPE_CHECKING:
+    from app.core.base_crud import SearchOp
 
 
 @dataclass
@@ -30,6 +34,14 @@ class QueryParam:
 
     def __post_init__(self) -> None:
         pass
+
+    def set_condition(self, field: str, op: "SearchOp", value: object) -> None:
+        """把字段改写为 `(操作符, 值)`，由 `CRUDBase.build_conditions` 翻译成 SQL 条件。
+
+        字段注解表达的是入参类型（FastAPI 用同一份注解生成文档与校验），改写后运行期
+        存放的是条件元组；用 setattr 写入，避免让注解同时声称两种形状。
+        """
+        setattr(self, field, (op, value))
 
 
 def _unwrap_query_defaults(self: object) -> None:
@@ -79,10 +91,10 @@ class BaseQueryParam(QueryParam):
     def __post_init__(self) -> None:
         ct = self.created_time
         if isinstance(ct, list) and len(ct) == 2:
-            self.created_time = ("between", (ct[0], ct[1]))
+            self.set_condition("created_time", "between", (ct[0], ct[1]))
         ut = self.updated_time
         if isinstance(ut, list) and len(ut) == 2:
-            self.updated_time = ("between", (ut[0], ut[1]))
+            self.set_condition("updated_time", "between", (ut[0], ut[1]))
 
 
 @dataclass
@@ -94,6 +106,6 @@ class UserByQueryParam(QueryParam):
 
     def __post_init__(self) -> None:
         if isinstance(self.created_id, int):
-            self.created_id = ("eq", self.created_id)
+            self.set_condition("created_id", "eq", self.created_id)
         if isinstance(self.updated_id, int):
-            self.updated_id = ("eq", self.updated_id)
+            self.set_condition("updated_id", "eq", self.updated_id)

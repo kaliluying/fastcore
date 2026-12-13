@@ -155,12 +155,12 @@ class UserQueryParam(BaseQueryParam, UserByQueryParam):
     status: int | None = Query(None, description="是否可用")
 
     def __post_init__(self) -> None:
-        self.username = ("like", self.username)
-        self.name = ("like", self.name)
+        self.set_condition("username", "like", self.username)
+        self.set_condition("name", "like", self.name)
         if self.mobile:
-            self.mobile = ("like", self.mobile)
+            self.set_condition("mobile", "like", self.mobile)
         if self.email:
-            self.email = ("like", self.email)
+            self.set_condition("email", "like", self.email)
         if self.status is not None:
             # status=0 是"启用"；显式判断 None，让 0/1 都归一为等值条件，与角色、日志查询参数一致。
-            self.status = ("eq", self.status)
+            self.set_condition("status", "eq", self.status)

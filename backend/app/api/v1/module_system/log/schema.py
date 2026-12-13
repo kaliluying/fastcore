@@ -57,9 +57,9 @@ class LoginLogQueryParam(BaseQueryParam, UserByQueryParam):
 
     def __post_init__(self) -> None:
         if self.username:
-            self.username = ("like", self.username)
+            self.set_condition("username", "like", self.username)
         if isinstance(self.status, int):
-            self.status = ("eq", self.status)
+            self.set_condition("status", "eq", self.status)
 
 
 @dataclass
@@ -73,13 +73,13 @@ class OperationLogQueryParam(BaseQueryParam, UserByQueryParam):
 
     def __post_init__(self) -> None:
         if self.request_path:
-            self.request_path = ("like", self.request_path)
+            self.set_condition("request_path", "like", self.request_path)
         if self.request_method:
-            self.request_method = ("eq", self.request_method)
+            self.set_condition("request_method", "eq", self.request_method)
         if self.username:
-            self.username = ("like", self.username)
+            self.set_condition("username", "like", self.username)
         if isinstance(self.status, int):
-            self.status = ("eq", self.status)
+            self.set_condition("status", "eq", self.status)
 
 
 class OperationLogOutSchema(BaseSchema, UserBySchema):

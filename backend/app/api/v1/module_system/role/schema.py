@@ -76,8 +76,8 @@ class RoleQueryParam(BaseQueryParam, UserByQueryParam):
     status: int | None = Query(None, description="状态(0:启动 1:停用)")
 
     def __post_init__(self) -> None:
-        self.name = ("like", self.name)
+        self.set_condition("name", "like", self.name)
         if self.code:
-            self.code = ("like", self.code)
+            self.set_condition("code", "like", self.code)
         if self.status is not None:
-            self.status = ("eq", self.status)
+            self.set_condition("status", "eq", self.status)
