@@ -8,17 +8,19 @@ async def test_chat_adapter_converts_knowledge_hits_to_rag_documents():
             assert query == "第123条"
             assert knowledge_base_ids == [4]
             assert top_k is None
-            return [KnowledgeSearchResult(
-                chunk_id="chunk-1",
-                content="第123条的知识库内容",
-                metadata={
-                    "knowledge_base_id": 4,
-                    "document_id": 9,
-                    "chunk_index": 2,
-                    "file_name": "law.md",
-                },
-                score=8.5,
-            )]
+            return [
+                KnowledgeSearchResult(
+                    chunk_id="chunk-1",
+                    content="第123条的知识库内容",
+                    metadata={
+                        "knowledge_base_id": 4,
+                        "document_id": 9,
+                        "chunk_index": 2,
+                        "file_name": "law.md",
+                    },
+                    score=8.5,
+                )
+            ]
 
     retriever = KnowledgeBaseChatRetriever(
         mode="bm25",

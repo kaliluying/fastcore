@@ -24,19 +24,32 @@ class CategoryService:
             raise CustomException(msg="分类不存在或无权访问", status_code=404)
         return category
 
-    async def page(self, page_no: int, page_size: int, search: CategoryQueryParam, order_by: list[dict[str, str]]) -> PageResultSchema:
+    async def page(
+        self, page_no: int, page_size: int, search: CategoryQueryParam, order_by: list[dict[str, str]]
+    ) -> PageResultSchema:
         allowed_fields = {"id", "name", "order", "status", "created_time", "updated_time"}
-        if not isinstance(order_by, list) or not order_by or any(
-            not isinstance(item, dict) or len(item) != 1
-            or any(field not in allowed_fields or not isinstance(direction, str) or direction not in {"asc", "desc"} for field, direction in item.items())
-            for item in order_by
+        if (
+            not isinstance(order_by, list)
+            or not order_by
+            or any(
+                not isinstance(item, dict)
+                or len(item) != 1
+                or any(
+                    field not in allowed_fields or not isinstance(direction, str) or direction not in {"asc", "desc"}
+                    for field, direction in item.items()
+                )
+                for item in order_by
+            )
         ):
             raise CustomException(msg="排序字段或方向不合法", status_code=422)
         if not any("id" in item for item in order_by):
             order_by = [*order_by, {"id": "desc"}]
         return await self.crud.page(
-            offset=(page_no - 1) * page_size, limit=page_size,
-            order_by=order_by, search=vars(search), out_schema=CategoryOutSchema,
+            offset=(page_no - 1) * page_size,
+            limit=page_size,
+            order_by=order_by,
+            search=vars(search),
+            out_schema=CategoryOutSchema,
         )
 
     async def create(self, data: CategoryCreateSchema) -> CategoryOutSchema:

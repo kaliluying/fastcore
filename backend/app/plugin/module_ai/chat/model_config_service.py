@@ -69,7 +69,9 @@ def _environment_config() -> ChatModelRuntimeConfig:
         protocol="openai",
         # 环境文件属于部署配置；用户在数据库中编辑的配置值
         # 仍须通过下方包含 DNS 检查的校验器。
-        base_url=validate_model_base_url(settings.OPENAI_BASE_URL, resolve_dns=False) if settings.OPENAI_BASE_URL.strip() else "",
+        base_url=validate_model_base_url(settings.OPENAI_BASE_URL, resolve_dns=False)
+        if settings.OPENAI_BASE_URL.strip()
+        else "",
         model=settings.OPENAI_MODEL.strip(),
         api_key=settings.OPENAI_API_KEY.strip(),
     )
@@ -134,7 +136,12 @@ async def _find_record(auth: AuthSchema) -> AiModelConfigModel | None:
     db = getattr(auth, "db", None)
     if db is None or not hasattr(db, "execute"):
         return None
-    result = await db.execute(select(AiModelConfigModel).where(AiModelConfigModel.is_deleted.is_(False)).order_by(AiModelConfigModel.id.asc()).limit(1))
+    result = await db.execute(
+        select(AiModelConfigModel)
+        .where(AiModelConfigModel.is_deleted.is_(False))
+        .order_by(AiModelConfigModel.id.asc())
+        .limit(1)
+    )
     return result.scalars().first()
 
 
@@ -214,7 +221,10 @@ async def list_provider_models(auth: AuthSchema, data: AiModelListRequestSchema)
             raise CustomException(msg="API 地址不能包含查询参数或片段")
 
         api_key = data.openai_api_key
-        same_protocol = data.chat_protocol == current.protocol or {data.chat_protocol, current.protocol} <= {"openai", "openai_responses"}
+        same_protocol = data.chat_protocol == current.protocol or {data.chat_protocol, current.protocol} <= {
+            "openai",
+            "openai_responses",
+        }
         if not api_key and same_protocol and same_endpoint:
             api_key = current.api_key
         if not api_key or api_key == "your_api_key":
@@ -222,7 +232,11 @@ async def list_provider_models(auth: AuthSchema, data: AiModelListRequestSchema)
         effective_protocol = data.chat_protocol
 
     if effective_protocol == "anthropic":
-        url = f"{base_url.rstrip('/')}/models" if parsed.path.rstrip("/").endswith("/v1") else f"{base_url.rstrip('/')}/v1/models"
+        url = (
+            f"{base_url.rstrip('/')}/models"
+            if parsed.path.rstrip("/").endswith("/v1")
+            else f"{base_url.rstrip('/')}/v1/models"
+        )
         headers = {"x-api-key": api_key, "anthropic-version": "2023-06-01"}
     else:
         url = f"{base_url.rstrip('/')}/models"
@@ -241,7 +255,8 @@ async def list_provider_models(auth: AuthSchema, data: AiModelListRequestSchema)
                 if not isinstance(payload, dict) or not isinstance(payload.get("data"), list):
                     raise CustomException(msg="获取模型失败：服务端返回的数据格式不正确")
                 models.extend(
-                    item["id"] for item in payload["data"]
+                    item["id"]
+                    for item in payload["data"]
                     if isinstance(item, dict) and isinstance(item.get("id"), str) and item["id"].strip()
                 )
                 if effective_protocol != "anthropic" or not payload.get("has_more"):
@@ -277,7 +292,9 @@ async def update_model_config(
             protocol=data.chat_protocol,
             openai_base_url=base_url,
             openai_model=data.openai_model,
-            encrypted_api_key=_encrypt_api_key(data.openai_api_key or current.api_key) if (data.openai_api_key or current.api_key) else None,
+            encrypted_api_key=_encrypt_api_key(data.openai_api_key or current.api_key)
+            if (data.openai_api_key or current.api_key)
+            else None,
             created_id=getattr(getattr(auth, "user", None), "id", None),
         )
         auth.db.add(record)
@@ -301,7 +318,11 @@ async def update_embedding_model_config(
     data: AiEmbeddingModelConfigUpdateSchema,
 ) -> AiModelConfigOutSchema:
     record = await _find_record(auth)
-    current_embedding = _resolve_embedding_config(record) if (record is not None and record.embedding_provider is not None) else get_environment_embedding_config()
+    current_embedding = (
+        _resolve_embedding_config(record)
+        if (record is not None and record.embedding_provider is not None)
+        else get_environment_embedding_config()
+    )
     user_id = getattr(getattr(auth, "user", None), "id", None)
 
     if data.embedding_provider == "openai":

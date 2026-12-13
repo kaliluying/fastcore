@@ -25,6 +25,7 @@ RoleRouter = APIRouter(route_class=OperationLogRoute, prefix="/role", tags=["系
 
 _ROLE_NS = "role"
 
+
 @RoleRouter.get(
     "/list",
     summary="查询角色",
@@ -47,6 +48,7 @@ async def get_role_list_controller(
     )
     return SuccessResponse(data=result_dict, msg="查询角色成功")
 
+
 @RoleRouter.get(
     "/detail/{id}",
     summary="查询角色详情",
@@ -58,6 +60,7 @@ async def get_role_detail_controller(
 ) -> JSONResponse:
     result_dict = await RoleService(auth).detail(id=id)
     return SuccessResponse(data=result_dict, msg="获取角色详情成功")
+
 
 @RoleRouter.post(
     "/create",
@@ -71,6 +74,7 @@ async def create_role_controller(
     result_dict = await RoleService(auth).create(data=data)
     await cache_util.clear(namespace=_ROLE_NS)
     return SuccessResponse(data=result_dict, msg="创建角色成功")
+
 
 @RoleRouter.put(
     "/update/{id}",
@@ -86,6 +90,7 @@ async def update_role_controller(
     await cache_util.clear(namespace=_ROLE_NS)
     return SuccessResponse(data=result_dict, msg="修改角色成功")
 
+
 @RoleRouter.delete(
     "/delete",
     summary="删除角色",
@@ -98,6 +103,7 @@ async def delete_role_controller(
     await RoleService(auth).delete(ids=ids)
     await cache_util.clear(namespace=_ROLE_NS)
     return SuccessResponse(msg="删除角色成功")
+
 
 @RoleRouter.patch(
     "/status/batch",
@@ -112,6 +118,7 @@ async def batch_set_available_role_controller(
     await cache_util.clear(namespace=_ROLE_NS)
     return SuccessResponse(msg="批量修改角色状态成功")
 
+
 @RoleRouter.put(
     "/permission",
     summary="角色授权",
@@ -124,6 +131,7 @@ async def set_role_permission_controller(
     await RoleService(auth).set_permission(data=data)
     await cache_util.clear(namespace=_ROLE_NS)
     return SuccessResponse(msg="授权角色成功")
+
 
 @RoleRouter.get(
     "/export",

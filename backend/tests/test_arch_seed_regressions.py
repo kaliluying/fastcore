@@ -24,7 +24,9 @@ async def seed_database(monkeypatch, tmp_path):
     }
     try:
         async with engine.begin() as connection:
-            await connection.run_sync(lambda sync: MappedBase.metadata.create_all(sync, tables=[model.__table__ for model in models]))
+            await connection.run_sync(
+                lambda sync: MappedBase.metadata.create_all(sync, tables=[model.__table__ for model in models])
+            )
         sessions = async_sessionmaker(engine, expire_on_commit=False)
         monkeypatch.setattr(initialize, "async_db_session", sessions)
         monkeypatch.setattr(initialize, "create_tables", _noop)
@@ -68,5 +70,7 @@ async def test_new_seed_entities_receive_defaults_without_granting_existing_enti
     async with sessions() as session:
         writer = await session.scalar(select(UserModel.id).where(UserModel.username == "writer"))
         writer_role = await session.scalar(select(RoleModel.id).where(RoleModel.code == "WRITER"))
-        assert list(await session.execute(select(UserRolesModel.user_id, UserRolesModel.role_id))) == [(writer, writer_role)]
+        assert list(await session.execute(select(UserRolesModel.user_id, UserRolesModel.role_id))) == [
+            (writer, writer_role)
+        ]
         assert list(await session.scalars(select(RoleMenusModel.role_id))) == [writer_role]

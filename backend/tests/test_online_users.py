@@ -209,11 +209,13 @@ def test_password_change_revokes_sessions_when_user_index_is_missing(test_client
     )
     assert changed.status_code == 200, changed.text
     for access in (first_access, second_access):
-        assert test_client.get("/system/user/current/info", headers={"Authorization": f"Bearer {access}"}).status_code == 401
+        assert (
+            test_client.get("/system/user/current/info", headers={"Authorization": f"Bearer {access}"}).status_code
+            == 401
+        )
     # 会话键也要清掉，避免索引缺失时在线列表残留已失效会话。
     for sid in (first_sid, second_sid):
         assert not any(sid in str(key) for key in _mock_redis_store)
-
 
 
 def test_online_rbac_permissions(test_client: TestClient) -> None:
@@ -233,7 +235,12 @@ def test_online_rbac_permissions(test_client: TestClient) -> None:
     assert test_client.get("/system/online/list", headers=plain_headers).status_code == 403
     assert test_client.get("/system/online/overview", headers=plain_headers).status_code == 403
     assert test_client.get("/system/online/login-records", headers=plain_headers).status_code == 403
-    assert test_client.request("DELETE", "/system/online/delete", headers=plain_headers, json={"session_id": plain_sid}).status_code == 403
+    assert (
+        test_client.request(
+            "DELETE", "/system/online/delete", headers=plain_headers, json={"session_id": plain_sid}
+        ).status_code
+        == 403
+    )
     assert test_client.delete("/system/online/clear", headers=plain_headers).status_code == 403
     # 任意已登录用户可查看自己的在线会话
     current_resp = test_client.get("/system/online/current", headers=plain_headers)
@@ -262,7 +269,12 @@ def test_online_rbac_permissions(test_client: TestClient) -> None:
     records_data = records_resp.json()["data"]
     assert records_data["total"] >= 1
     assert all(reader_user in item["username"] for item in records_data["items"])
-    assert test_client.request("DELETE", "/system/online/delete", headers=reader_headers, json={"session_id": reader_sid}).status_code == 403
+    assert (
+        test_client.request(
+            "DELETE", "/system/online/delete", headers=reader_headers, json={"session_id": reader_sid}
+        ).status_code
+        == 403
+    )
     assert test_client.delete("/system/online/clear", headers=reader_headers).status_code == 403
 
 
@@ -278,4 +290,7 @@ def test_online_json_key_encoding_compatibility(test_client: TestClient) -> None
     assert "ipaddr" in decoded
     assert "os" in decoded
     assert "browser" in decoded
-    assert test_client.get("/system/online/current", headers={"Authorization": f"Bearer {admin_access}"}).status_code == 200
+    assert (
+        test_client.get("/system/online/current", headers={"Authorization": f"Bearer {admin_access}"}).status_code
+        == 200
+    )

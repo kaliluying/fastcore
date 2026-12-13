@@ -76,7 +76,13 @@ async def extract_chat_attachment(file: UploadFile) -> dict[str, Any]:
         raise CustomException(msg="附件解析失败，请检查文件内容；扫描版 PDF 需先转换为可复制文本") from exc
     if not text:
         raise CustomException(msg="附件没有可读取的正文，扫描版 PDF 需先转换为可复制文本")
-    return {"name": Path(file.filename or "document").name, "size": len(content), "type": suffix, "content": text[:16_000], "truncated": len(text) > 16_000}
+    return {
+        "name": Path(file.filename or "document").name,
+        "size": len(content),
+        "type": suffix,
+        "content": text[:16_000],
+        "truncated": len(text) > 16_000,
+    }
 
 
 __all__ = [

@@ -18,7 +18,11 @@ document_snapshot = test_document_processing.document_snapshot
 
 async def test_replacement_activates_file_and_chunks_together(processing):
     background = BackgroundTasks()
-    await processing.lifecycle.replace_document(processing.document_id, UploadFile(filename="replacement.txt", file=io.BytesIO("纠正后的正文".encode())), background)
+    await processing.lifecycle.replace_document(
+        processing.document_id,
+        UploadFile(filename="replacement.txt", file=io.BytesIO("纠正后的正文".encode())),
+        background,
+    )
     staged, chunks = await document_snapshot(processing)
     assert staged.pending_file and staged.file_name == "guide.txt"
     assert chunks[0].content == "原有内容"
@@ -37,7 +41,9 @@ async def test_replacement_activates_file_and_chunks_together(processing):
 async def test_failed_replacement_preserves_old_file_chunks_and_retry(processing):
     processing.embeddings.embed_texts.side_effect = RuntimeError("provider secret")
     background = BackgroundTasks()
-    await processing.lifecycle.replace_document(processing.document_id, UploadFile(filename="fixed.txt", file=io.BytesIO(b"new text")), background)
+    await processing.lifecycle.replace_document(
+        processing.document_id, UploadFile(filename="fixed.txt", file=io.BytesIO(b"new text")), background
+    )
     await background()
     document, chunks = await document_snapshot(processing)
     assert document.index_status == "failed" and document.pending_file
@@ -51,7 +57,9 @@ async def test_failed_replacement_preserves_old_file_chunks_and_retry(processing
 
 
 async def test_recovery_uses_persisted_pending_replacement(processing):
-    await processing.lifecycle.replace_document(processing.document_id, UploadFile(filename="fixed.txt", file=io.BytesIO(b"restart text")), BackgroundTasks())
+    await processing.lifecycle.replace_document(
+        processing.document_id, UploadFile(filename="fixed.txt", file=io.BytesIO(b"restart text")), BackgroundTasks()
+    )
     await service_module.KnowledgeDocumentLifecycle.recover_pending_documents()
     document, chunks = await document_snapshot(processing)
     assert document.index_status == "success" and document.pending_file is None
@@ -59,11 +67,17 @@ async def test_recovery_uses_persisted_pending_replacement(processing):
 
 
 async def test_conflicting_replace_does_not_leak_upload(processing):
-    await processing.db.execute(update(KnowledgeDocumentModel).where(KnowledgeDocumentModel.id == processing.document_id).values(index_status="indexing"))
+    await processing.db.execute(
+        update(KnowledgeDocumentModel)
+        .where(KnowledgeDocumentModel.id == processing.document_id)
+        .values(index_status="indexing")
+    )
     await processing.db.commit()
     before = set(processing.path.parent.iterdir())
     with pytest.raises(CustomException) as error:
-        await processing.lifecycle.replace_document(processing.document_id, UploadFile(filename="fixed.txt", file=io.BytesIO(b"text")), BackgroundTasks())
+        await processing.lifecycle.replace_document(
+            processing.document_id, UploadFile(filename="fixed.txt", file=io.BytesIO(b"text")), BackgroundTasks()
+        )
     assert error.value.status_code == 409
     assert set(processing.path.parent.iterdir()) == before
 
@@ -74,14 +88,22 @@ async def test_download_rejects_path_traversal_and_symlinks(processing, tmp_path
     link = tmp_path / "link.txt"
     link.symlink_to(outside)
     for path in ("../secret-document.txt", str(outside), link.name):
-        await processing.db.execute(update(KnowledgeDocumentModel).where(KnowledgeDocumentModel.id == processing.document_id).values(file_path=path))
+        await processing.db.execute(
+            update(KnowledgeDocumentModel)
+            .where(KnowledgeDocumentModel.id == processing.document_id)
+            .values(file_path=path)
+        )
         await processing.db.commit()
         with pytest.raises(CustomException, match="路径非法"):
             await processing.service.document_file(processing.document_id)
 
 
 async def test_download_and_chunks_require_access_before_reading(processing, monkeypatch):
-    monkeypatch.setattr(service_module.KnowledgeDocumentCRUD, "get_or_404", AsyncMock(side_effect=CustomException(msg="denied", status_code=403)))
+    monkeypatch.setattr(
+        service_module.KnowledgeDocumentCRUD,
+        "get_or_404",
+        AsyncMock(side_effect=CustomException(msg="denied", status_code=403)),
+    )
     for call in (
         processing.service.document_file(processing.document_id),
         processing.service.page_chunks(processing.document_id, page_no=1, page_size=10),
@@ -149,12 +171,16 @@ def test_ocr_cli_uses_bounded_page_and_available_languages(monkeypatch, tmp_path
 async def test_replacing_a_failed_pending_file_cleans_discarded_upload(processing):
     processing.embeddings.embed_texts.side_effect = RuntimeError("temporary")
     first = BackgroundTasks()
-    await processing.lifecycle.replace_document(processing.document_id, UploadFile(filename="first.txt", file=io.BytesIO(b"first")), first)
+    await processing.lifecycle.replace_document(
+        processing.document_id, UploadFile(filename="first.txt", file=io.BytesIO(b"first")), first
+    )
     await first()
     failed, _chunks = await document_snapshot(processing)
     discarded = processing.path.parent / failed.pending_file["file_path"]
     second = BackgroundTasks()
-    await processing.lifecycle.replace_document(processing.document_id, UploadFile(filename="second.txt", file=io.BytesIO(b"second")), second)
+    await processing.lifecycle.replace_document(
+        processing.document_id, UploadFile(filename="second.txt", file=io.BytesIO(b"second")), second
+    )
     processing.embeddings.embed_texts.side_effect = None
     await second()
     document, chunks = await document_snapshot(processing)
@@ -163,7 +189,9 @@ async def test_replacing_a_failed_pending_file_cleans_discarded_upload(processin
 
 
 async def test_final_commit_failure_retains_original_file_and_pending_replacement(processing, monkeypatch):
-    await processing.lifecycle.replace_document(processing.document_id, UploadFile(filename="fixed.txt", file=io.BytesIO(b"fixed")), BackgroundTasks())
+    await processing.lifecycle.replace_document(
+        processing.document_id, UploadFile(filename="fixed.txt", file=io.BytesIO(b"fixed")), BackgroundTasks()
+    )
     commit = processing.db.commit
     attempts = 0
 
@@ -186,7 +214,9 @@ async def test_final_commit_failure_retains_original_file_and_pending_replacemen
 async def test_deleting_failed_replacement_cleans_original_and_pending_files(processing):
     processing.embeddings.embed_texts.side_effect = RuntimeError("temporary")
     background = BackgroundTasks()
-    await processing.lifecycle.replace_document(processing.document_id, UploadFile(filename="pending.txt", file=io.BytesIO(b"pending")), background)
+    await processing.lifecycle.replace_document(
+        processing.document_id, UploadFile(filename="pending.txt", file=io.BytesIO(b"pending")), background
+    )
     await background()
     failed, _chunks = await document_snapshot(processing)
     pending_path = processing.path.parent / failed.pending_file["file_path"]

@@ -11,7 +11,6 @@ _DUMMY_SALT = bytes(_PBKDF2_SALT_LEN)
 
 
 class PwdUtil:
-
     @staticmethod
     def hash_password(password: str) -> str:
         salt = os.urandom(_PBKDF2_SALT_LEN)

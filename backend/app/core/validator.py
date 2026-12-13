@@ -51,7 +51,6 @@ Telephone = Annotated[
 ]
 
 
-
 def datetime_validator(value: str | datetime) -> datetime:
     """日期格式验证器。
 

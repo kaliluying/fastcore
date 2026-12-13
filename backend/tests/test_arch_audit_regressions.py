@@ -39,7 +39,9 @@ async def only_record(sessions):
         return records[0]
 
 
-@pytest.mark.parametrize("failure,status", [("permission", 403), ("validation", 422), ("business", 409), ("unhandled", 500)])
+@pytest.mark.parametrize(
+    "failure,status", [("permission", 403), ("validation", 422), ("business", 409), ("unhandled", 500)]
+)
 @pytest.mark.filterwarnings("error::starlette.exceptions.StarletteDeprecationWarning")
 async def test_failed_request_has_one_safe_operation_audit(audit_app, arch_sessions, failure, status):
     @audit_app.post("/failure")
@@ -48,7 +50,9 @@ async def test_failed_request_has_one_safe_operation_audit(audit_app, arch_sessi
             raise CustomException(msg="synthetic-private-detail", status_code=status)
         raise RuntimeError("synthetic-private-detail")
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=audit_app, raise_app_exceptions=False), base_url="http://test") as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=audit_app, raise_app_exceptions=False), base_url="http://test"
+    ) as client:
         response = await client.post("/failure", json="invalid" if failure == "validation" else 7)
     assert response.status_code == status
     if failure == "validation":
@@ -66,7 +70,9 @@ async def test_failed_request_has_one_safe_operation_audit(audit_app, arch_sessi
 
 @pytest.mark.parametrize("failure", ["background", "stream"])
 @pytest.mark.parametrize("omit_payload", [False, True])
-async def test_response_failure_still_audits_without_changing_sent_status(audit_app, arch_sessions, failure, omit_payload):
+async def test_response_failure_still_audits_without_changing_sent_status(
+    audit_app, arch_sessions, failure, omit_payload
+):
     async def fail_task():
         raise RuntimeError("synthetic-private-detail")
 
@@ -81,7 +87,9 @@ async def test_response_failure_still_audits_without_changing_sent_status(audit_
         tasks.add_task(fail_task)
         return {"private_content": "synthetic-private-detail"}
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=audit_app, raise_app_exceptions=False), base_url="http://test") as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=audit_app, raise_app_exceptions=False), base_url="http://test"
+    ) as client:
         response = await client.post("/response", json={"content": "synthetic-private-detail"})
     assert response.status_code == 200
     record = await only_record(arch_sessions)
@@ -91,12 +99,25 @@ async def test_response_failure_still_audits_without_changing_sent_status(audit_
     assert json.loads(record.response_json)["error_type"] == "RuntimeError"
 
 
-@pytest.mark.parametrize("failure,status", [
-    (RuntimeError("synthetic-private-detail"), 500),
-    (IntegrityError("synthetic statement", {}, ValueError("synthetic-private-detail")), 409),
-    (OperationalError("synthetic statement", {}, ConnectionError("synthetic-private-detail: connection lost"), connection_invalidated=True), 503),
-])
-async def test_commit_failure_is_audited_as_failure_after_rollback(audit_app, arch_sessions, monkeypatch, failure, status):
+@pytest.mark.parametrize(
+    "failure,status",
+    [
+        (RuntimeError("synthetic-private-detail"), 500),
+        (IntegrityError("synthetic statement", {}, ValueError("synthetic-private-detail")), 409),
+        (
+            OperationalError(
+                "synthetic statement",
+                {},
+                ConnectionError("synthetic-private-detail: connection lost"),
+                connection_invalidated=True,
+            ),
+            503,
+        ),
+    ],
+)
+async def test_commit_failure_is_audited_as_failure_after_rollback(
+    audit_app, arch_sessions, monkeypatch, failure, status
+):
     @asynccontextmanager
     async def failing_transaction():
         async with arch_sessions() as db:
@@ -111,7 +132,9 @@ async def test_commit_failure_is_audited_as_failure_after_rollback(audit_app, ar
         await db.flush()
         return {"success": True, "private_content": "SYNTHETIC_RESPONSE"}
 
-    async with httpx.AsyncClient(transport=httpx.ASGITransport(app=audit_app, raise_app_exceptions=False), base_url="http://test") as client:
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=audit_app, raise_app_exceptions=False), base_url="http://test"
+    ) as client:
         response = await client.post("/commit", json={"content": "SYNTHETIC_REQUEST"})
     assert response.status_code == status
     record = await only_record(arch_sessions)

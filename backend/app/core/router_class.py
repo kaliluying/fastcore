@@ -50,7 +50,9 @@ def _redact_sensitive_values(value: Any, key: str | None = None) -> Any:
     ):
         return "***"
     if isinstance(value, dict):
-        return {str(item_key): _redact_sensitive_values(item_value, str(item_key)) for item_key, item_value in value.items()}
+        return {
+            str(item_key): _redact_sensitive_values(item_value, str(item_key)) for item_key, item_value in value.items()
+        }
     if isinstance(value, list):
         return [_redact_sensitive_values(item) for item in value]
     return value
@@ -72,6 +74,7 @@ def _serialize_log_value(value: Any) -> str:
 async def _write_operation_log_async(log_data: dict) -> None:
     from app.api.v1.module_system.log.schema import OperationLogCreateSchema
     from app.api.v1.module_system.log.service import OperationLogService
+
     try:
         async with async_db_session() as _session:
             async with _session.begin():
@@ -121,9 +124,12 @@ class OperationLogRoute(APIRoute):
             # 路由已准备成功响应后，依赖收尾时的事务提交仍可能失败。
             if failure_type is not None or record["response_code"] >= 400:
                 record["request_payload"] = _serialize_log_value({"omitted": True})
-                record["response_json"] = _serialize_log_value({
-                    "omitted": True, **({"error_type": failure_type} if failure_type else {}),
-                })
+                record["response_json"] = _serialize_log_value(
+                    {
+                        "omitted": True,
+                        **({"error_type": failure_type} if failure_type else {}),
+                    }
+                )
             ctx = getattr(request.state, "ctx", None)
             current_user_id = ctx.user_id if ctx else None
             record.update(
@@ -168,12 +174,19 @@ class OperationLogRoute(APIRoute):
                         if request.path_params:
                             oper_param["path_params"] = dict(request.path_params)
 
-                        if response is not None and "application/json" in response.headers.get("Content-Type", "") and getattr(response, "body", None):
+                        if (
+                            response is not None
+                            and "application/json" in response.headers.get("Content-Type", "")
+                            and getattr(response, "body", None)
+                        ):
                             try:
                                 response_payload = json.loads(response.body.decode())
                             except (json.JSONDecodeError, UnicodeDecodeError):
                                 response_payload = {"message": "响应不是可解析的 JSON，已省略"}
-                        record.update(request_payload=_serialize_log_value(oper_param), response_json=_serialize_log_value(response_payload))
+                        record.update(
+                            request_payload=_serialize_log_value(oper_param),
+                            response_json=_serialize_log_value(response_payload),
+                        )
                 except Exception:
                     logger.warning("操作日志采集异常: {}", request.url.path, exc_info=True)
 

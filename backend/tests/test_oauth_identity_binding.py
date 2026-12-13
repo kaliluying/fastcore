@@ -46,7 +46,9 @@ async def add_user(db, username="internal", **bindings):
 
 
 async def resolve(db, provider, subject):
-    return await oauth_service.ensure_oauth_user(db=db, provider=provider, unique_id=subject, display_name="Untrusted display name")
+    return await oauth_service.ensure_oauth_user(
+        db=db, provider=provider, unique_id=subject, display_name="Untrusted display name"
+    )
 
 
 @pytest.mark.parametrize("provider", PROVIDERS)
@@ -96,7 +98,9 @@ async def test_binding_is_scoped_to_provider(binding_db, provider, field):
 async def test_python_exact_match_overrides_case_insensitive_sql(binding_db, provider):
     field = PROVIDERS[provider]
     user = await add_user(binding_db, **{field: "CaseSensitive"})
-    assert (await binding_db.scalars(select(UserModel).where(getattr(UserModel, field) == "casesensitive"))).one().id == user.id
+    assert (
+        await binding_db.scalars(select(UserModel).where(getattr(UserModel, field) == "casesensitive"))
+    ).one().id == user.id
     with pytest.raises(CustomException, match="未绑定"):
         await resolve(binding_db, provider, "casesensitive")
     exact = await add_user(binding_db, "exact", **{field: "casesensitive"})
@@ -153,7 +157,11 @@ async def test_recycled_login_cannot_take_over_numeric_binding(binding_db, monke
 @pytest.mark.parametrize("provider", ["github", "gitee"])
 @pytest.mark.parametrize("subject", [None, "", "123", True, False, 0, -1, 1.5, [], {}, 10**32])
 async def test_invalid_numeric_profile_subject_is_rejected(monkeypatch, provider, subject):
-    monkeypatch.setattr(oauth_service, "_http_fetch", AsyncMock(return_value={"id": subject, "login": "recycled", "email": "fixture@example.invalid"}))
+    monkeypatch.setattr(
+        oauth_service,
+        "_http_fetch",
+        AsyncMock(return_value={"id": subject, "login": "recycled", "email": "fixture@example.invalid"}),
+    )
     with pytest.raises(CustomException, match="标识"):
         await getattr(oauth_service, f"fetch_{provider}_profile")("fixture")
 
@@ -207,7 +215,13 @@ async def test_qq_uses_exact_token_openid(monkeypatch, ret):
 async def test_non_object_profile_is_rejected(monkeypatch, provider, profile):
     monkeypatch.setattr(oauth_service, "_http_fetch", AsyncMock(return_value=profile))
     fetch = getattr(oauth_service, f"fetch_{provider}_profile")
-    args = ("fixture",) if provider in {"github", "gitee"} else ("fixture", "open") if provider == "wechat" else ("fixture", "app", "open")
+    args = (
+        ("fixture",)
+        if provider in {"github", "gitee"}
+        else ("fixture", "open")
+        if provider == "wechat"
+        else ("fixture", "app", "open")
+    )
     with pytest.raises(CustomException, match="格式错误"):
         await fetch(*args)
 
@@ -215,7 +229,11 @@ async def test_non_object_profile_is_rejected(monkeypatch, provider, profile):
 @pytest.mark.parametrize("provider", ["wechat", "qq"])
 @pytest.mark.parametrize("subject", [None, "", 123, "x" * 33])
 async def test_invalid_openid_in_token_response_is_rejected(monkeypatch, provider, subject):
-    responses = [{"access_token": "fixture", "openid": subject}] if provider == "wechat" else ["access_token=fixture", {"openid": subject}]
+    responses = (
+        [{"access_token": "fixture", "openid": subject}]
+        if provider == "wechat"
+        else ["access_token=fixture", {"openid": subject}]
+    )
     monkeypatch.setattr(oauth_service, "_http_fetch", AsyncMock(side_effect=responses))
     with pytest.raises(CustomException):
         if provider == "wechat":
@@ -225,20 +243,35 @@ async def test_invalid_openid_in_token_response_is_rejected(monkeypatch, provide
 
 
 @pytest.mark.parametrize("provider,field", PROVIDERS.items())
-async def test_callback_resolves_real_binding_and_mints_session_for_internal_user(binding_db, monkeypatch, provider, field):
+async def test_callback_resolves_real_binding_and_mints_session_for_internal_user(
+    binding_db, monkeypatch, provider, field
+):
     subject = "123"
     user = await add_user(binding_db, **{field: subject})
     redis = FakeRedis()
     monkeypatch.setattr(oauth_service, "_callback_url", lambda *_: "https://fixture.invalid/callback")
     monkeypatch.setattr(oauth_service, "_require_credentials", lambda *_: ("fixture", "fixture"))
-    monkeypatch.setattr(oauth_service, f"exchange_{provider}_token", AsyncMock(return_value="fixture" if provider in {"github", "gitee"} else ("fixture", subject)))
-    profile = {"id": 123, "login": "recycled", "email": "fixture@example.invalid"} if provider in {"github", "gitee"} else {"openid": subject, "ret": 0}
+    monkeypatch.setattr(
+        oauth_service,
+        f"exchange_{provider}_token",
+        AsyncMock(return_value="fixture" if provider in {"github", "gitee"} else ("fixture", subject)),
+    )
+    profile = (
+        {"id": 123, "login": "recycled", "email": "fixture@example.invalid"}
+        if provider in {"github", "gitee"}
+        else {"openid": subject, "ret": 0}
+    )
     monkeypatch.setattr(oauth_service, "_http_fetch", AsyncMock(return_value=profile))
     request = SimpleNamespace(headers={}, client=SimpleNamespace(host="127.0.0.1"), state=SimpleNamespace())
 
     async def callback(state):
-        await RedisCURD(redis).set(oauth_service.STATE_PREFIX + state, {"provider": provider, "frontend_redirect": "https://fixture.invalid/login"})
-        return await oauth_service.complete_oauth_login(request=request, redis=redis, db=binding_db, provider=provider, code="fixture", state=state)
+        await RedisCURD(redis).set(
+            oauth_service.STATE_PREFIX + state,
+            {"provider": provider, "frontend_redirect": "https://fixture.invalid/login"},
+        )
+        return await oauth_service.complete_oauth_login(
+            request=request, redis=redis, db=binding_db, provider=provider, code="fixture", state=state
+        )
 
     token, frontend = await callback("bound")
     assert frontend == "https://fixture.invalid/login"

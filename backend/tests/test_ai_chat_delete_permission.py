@@ -23,7 +23,9 @@ def test_chat_delete_requires_session_delete_permission() -> None:
 async def test_chat_delete_does_not_report_success_when_flush_fails():
     result = Mock()
     result.scalars.return_value.all.return_value = [SimpleNamespace(is_deleted=False)]
-    db = SimpleNamespace(execute=AsyncMock(return_value=result), flush=AsyncMock(side_effect=SQLAlchemyError("write failed")))
+    db = SimpleNamespace(
+        execute=AsyncMock(return_value=result), flush=AsyncMock(side_effect=SQLAlchemyError("write failed"))
+    )
     auth = SimpleNamespace(db=db, user=SimpleNamespace(id=1))
     with pytest.raises(SQLAlchemyError, match="write failed"):
         await delete_session_controller(["fixture-session"], auth)

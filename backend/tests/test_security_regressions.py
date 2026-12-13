@@ -213,7 +213,9 @@ async def test_upload_collision_preserves_existing_destination(tmp_path, monkeyp
         elif entrypoint == "upload":
             await UploadUtil.upload_file(upload, "https://example.test", upload_type="resource")
         else:
-            await knowledge_service.KnowledgeDocumentLifecycle(SimpleNamespace())._save_upload_file(upload, upload_owner="kb-1")
+            await knowledge_service.KnowledgeDocumentLifecycle(SimpleNamespace())._save_upload_file(
+                upload, upload_owner="kb-1"
+            )
 
     assert destination.is_symlink() == symlink
     assert destination.read_bytes() == b"existing content"
@@ -365,19 +367,23 @@ def test_captcha_endpoint_returns_a_login_challenge(test_client: TestClient) -> 
         (1, {}, 2, ["second"], 2),
     ],
 )
-async def test_crud_page_skips_empty_data_queries_and_preserves_scope(tmp_path, offset, search, total, values, query_count):
+async def test_crud_page_skips_empty_data_queries_and_preserves_scope(
+    tmp_path, offset, search, total, values, query_count
+):
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'page.db'}")
     try:
         async with engine.begin() as connection:
             await connection.run_sync(PermissionRecord.__table__.create)
         sessions = async_sessionmaker(engine, expire_on_commit=False)
         async with sessions() as db:
-            db.add_all([
-                PermissionRecord(created_id=1, value="first"),
-                PermissionRecord(created_id=2, value="foreign"),
-                PermissionRecord(created_id=1, value="deleted", is_deleted=True),
-                PermissionRecord(created_id=1, value="second"),
-            ])
+            db.add_all(
+                [
+                    PermissionRecord(created_id=1, value="first"),
+                    PermissionRecord(created_id=2, value="foreign"),
+                    PermissionRecord(created_id=1, value="deleted", is_deleted=True),
+                    PermissionRecord(created_id=1, value="second"),
+                ]
+            )
             await db.commit()
             auth = _auth_for(1)
             auth.db = db

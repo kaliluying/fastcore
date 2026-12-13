@@ -62,16 +62,29 @@ if os.environ.get("UX_E2E_LOG_ANALYSIS") == "1":
     logger.error("LOG-E2E-DIAG-42 backend index timeout api_key=SYNTHETIC-LOG-SECRET-42 | cid=abcde042")
     for index in range(70):
         logger.info("FULL-LOG-E2E context-{} | cid=fulle042", index)
-    logger.error("FULL-LOG-E2E Traceback\n{}ValueError: FULL-ROOT-CAUSE api_key=SYNTHETIC-LOG-SECRET-42 | cid=fulle042", "  worker frame\n" * 1000)
+    logger.error(
+        "FULL-LOG-E2E Traceback\n{}ValueError: FULL-ROOT-CAUSE api_key=SYNTHETIC-LOG-SECRET-42 | cid=fulle042",
+        "  worker frame\n" * 1000,
+    )
     archive_time = datetime.now() - timedelta(days=2)
     archive_name = f"fastcore.{archive_time:%Y-%m-%d_%H-%M-%S_%f}.log.gz"
     with gzip.open(path_conf.LOG_DIR / archive_name, "wt", encoding="utf-8") as archive:
-        archive.write(f"{archive_time:%Y-%m-%d %H:%M:%S.%f}"[:23] + " | ERROR    | app.worker:run:42 - FULL-LOG-E2E ARCHIVE-ROOT api_key=SYNTHETIC-LOG-SECRET-42 | cid=fulle042\n")
+        archive.write(
+            f"{archive_time:%Y-%m-%d %H:%M:%S.%f}"[:23]
+            + " | ERROR    | app.worker:run:42 - FULL-LOG-E2E ARCHIVE-ROOT api_key=SYNTHETIC-LOG-SECRET-42 | cid=fulle042\n"
+        )
 
 FEATURES = os.environ.get("UX_E2E_FEATURES") == "1"
 
 observations = {"model_calls": 0, "attachment_in_prompt": False, "cancelled_calls": 0, "failed_calls": 0}
-observations.update({"log_model_calls": 0, "log_evidence_in_prompt": False, "log_secret_in_prompt": False, "log_tool_schema_received": False})
+observations.update(
+    {
+        "log_model_calls": 0,
+        "log_evidence_in_prompt": False,
+        "log_secret_in_prompt": False,
+        "log_tool_schema_received": False,
+    }
+)
 observations.update({"complete_log_evidence": False, "archive_evidence": False})
 observations.update({"feature_provider_calls": 0, "feature_provider_events": []})
 
@@ -89,13 +102,21 @@ class LocalToolModel:
     async def ainvoke(self, messages):
         if FEATURES:
             observations["feature_provider_calls"] += 1
-            observations["feature_provider_events"].append({"operation": "tools" if self.tool_name else "complete", "model": self.config.model})
+            observations["feature_provider_events"].append(
+                {"operation": "tools" if self.tool_name else "complete", "model": self.config.model}
+            )
             if self.config.model == "unsupported-e2e-model":
                 raise RuntimeError("Synthetic unsupported model for capability failure acceptance")
             if self.tool_name == "capability_probe":
-                return AIMessage(content="", tool_calls=[{"name": "capability_probe", "id": "local-probe", "args": {"value": "probe-ok"}}], usage_metadata={"input_tokens": 2, "output_tokens": 3, "total_tokens": 5})
+                return AIMessage(
+                    content="",
+                    tool_calls=[{"name": "capability_probe", "id": "local-probe", "args": {"value": "probe-ok"}}],
+                    usage_metadata={"input_tokens": 2, "output_tokens": 3, "total_tokens": 5},
+                )
             if len(messages) == 1:
-                return AIMessage(content="probe-ok", usage_metadata={"input_tokens": 2, "output_tokens": 3, "total_tokens": 5})
+                return AIMessage(
+                    content="probe-ok", usage_metadata={"input_tokens": 2, "output_tokens": 3, "total_tokens": 5}
+                )
         if len(messages) > 1 and "工具不支持测试" in messages[1].content:
             raise NotImplementedError("Synthetic unsupported tool interface")
         if isinstance(messages[-1], ToolMessage):
@@ -106,20 +127,58 @@ class LocalToolModel:
             if "完整日志验收" in messages[1].content:
                 results = [json.loads(message.content) for message in messages if isinstance(message, ToolMessage)]
                 observations["complete_log_evidence"] |= any(len(result["entries"]) >= 70 for result in results)
-                observations["archive_evidence"] |= any("ARCHIVE-ROOT" in entry["message"] for result in results for entry in result["entries"])
+                observations["archive_evidence"] |= any(
+                    "ARCHIVE-ROOT" in entry["message"] for result in results for entry in result["entries"]
+                )
                 if len(results) < 4:
-                    return AIMessage(content="", tool_calls=[{"name": "query_runtime_logs", "id": f"local-full-{len(results) + 1}", "args": {"minutes": 4320, "keyword": "full-log-e2e", "correlation_id": "fulle042"}}])
+                    return AIMessage(
+                        content="",
+                        tool_calls=[
+                            {
+                                "name": "query_runtime_logs",
+                                "id": f"local-full-{len(results) + 1}",
+                                "args": {"minutes": 4320, "keyword": "full-log-e2e", "correlation_id": "fulle042"},
+                            }
+                        ],
+                    )
                 assert all(not result["truncated"] for result in results)
                 assert any("FULL-ROOT-CAUSE" in entry["message"] for result in results for entry in result["entries"])
-                return AIMessage(content="完整日志验收：已取得70条 INFO 上下文、完整异常堆栈和轮转归档，经过四次查询；只读分析，没有执行修复 [1]。")
+                return AIMessage(
+                    content="完整日志验收：已取得70条 INFO 上下文、完整异常堆栈和轮转归档，经过四次查询；只读分析，没有执行修复 [1]。"
+                )
             if sum(isinstance(message, ToolMessage) for message in messages) == 1 and "两次查询" in messages[1].content:
-                return AIMessage(content="", tool_calls=[{"name": "query_runtime_logs", "id": "local-log-second", "args": {"minutes": 15, "levels": ["ERROR"], "keyword": "LOG-E2E-DIAG-42", "correlation_id": "abcde042"}}])
+                return AIMessage(
+                    content="",
+                    tool_calls=[
+                        {
+                            "name": "query_runtime_logs",
+                            "id": "local-log-second",
+                            "args": {
+                                "minutes": 15,
+                                "levels": ["ERROR"],
+                                "keyword": "LOG-E2E-DIAG-42",
+                                "correlation_id": "abcde042",
+                            },
+                        }
+                    ],
+                )
             return AIMessage(content="已证实：后台索引出现 timeout [1]。可能原因仍需排查连接与资源；没有执行修复。")
         if "完整日志验收" in messages[1].content:
-            return AIMessage(content="", tool_calls=[
-                {"name": "query_runtime_logs", "id": "local-full-info", "args": {"minutes": 4320, "levels": ["INFO"], "keyword": "full-log-e2e"}},
-                {"name": "query_runtime_logs", "id": "local-full-error", "args": {"minutes": 4320, "levels": ["ERROR"], "keyword": "full-log-e2e"}},
-            ])
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "query_runtime_logs",
+                        "id": "local-full-info",
+                        "args": {"minutes": 4320, "levels": ["INFO"], "keyword": "full-log-e2e"},
+                    },
+                    {
+                        "name": "query_runtime_logs",
+                        "id": "local-full-error",
+                        "args": {"minutes": 4320, "levels": ["ERROR"], "keyword": "full-log-e2e"},
+                    },
+                ],
+            )
         if "LOG-E2E-DIAG-42" in messages[-1].content:
             minutes = 60
             if "上次只读查询条件" in messages[-1].content:
@@ -134,7 +193,12 @@ class LocalToolModel:
                     {
                         "name": "query_runtime_logs",
                         "id": "local-log-call",
-                        "args": {"minutes": minutes, "levels": ["ERROR"], "keyword": "LOG-E2E-DIAG-42", "correlation_id": "abcde042"},
+                        "args": {
+                            "minutes": minutes,
+                            "levels": ["ERROR"],
+                            "keyword": "LOG-E2E-DIAG-42",
+                            "correlation_id": "abcde042",
+                        },
                     }
                 ],
             )
@@ -161,7 +225,9 @@ async def local_stream(prompt):
         observations["failed_calls"] += 1
         raise RuntimeError("Synthetic model failure for browser recovery acceptance")
     observations["attachment_in_prompt"] |= "UX-E2E-ORCHID-42" in prompt
-    answer = "隔离验收回答：" + ("附件事实 UX-E2E-ORCHID-42 已进入真实 RAG 上下文。" if "UX-E2E-ORCHID-42" in prompt else "本地模型正在回复。")
+    answer = "隔离验收回答：" + (
+        "附件事实 UX-E2E-ORCHID-42 已进入真实 RAG 上下文。" if "UX-E2E-ORCHID-42" in prompt else "本地模型正在回复。"
+    )
     try:
         for chunk in answer:
             await asyncio.sleep(0.04 if "停止测试" not in prompt else 0.4)
@@ -252,19 +318,49 @@ async def evidence():
     async with async_db_session() as database:
         sessions = (await database.execute(select(ChatSessionModel))).scalars().all()
         runs = [run for session in sessions for run in (session.runs or [])]
-        citations = [citation for run in runs for message in run.get("messages", []) for citation in message.get("citations", [])]
-        ai_audits = (await database.execute(select(OperationLogModel).where(OperationLogModel.request_path.endswith("/ai/chat/ai-chat")))).scalars().all()
-        usage_rows = (await database.scalars(select(AiUsageRecordModel).order_by(AiUsageRecordModel.id))).all() if FEATURES else []
+        citations = [
+            citation for run in runs for message in run.get("messages", []) for citation in message.get("citations", [])
+        ]
+        ai_audits = (
+            (
+                await database.execute(
+                    select(OperationLogModel).where(OperationLogModel.request_path.endswith("/ai/chat/ai-chat"))
+                )
+            )
+            .scalars()
+            .all()
+        )
+        usage_rows = (
+            (await database.scalars(select(AiUsageRecordModel).order_by(AiUsageRecordModel.id))).all()
+            if FEATURES
+            else []
+        )
     return {
         **observations,
-        "feature_usage_ledger": [{"id": row.id, "user_id": row.user_id, "model": row.model, "purpose": row.purpose, "status": row.status, "input_tokens": row.input_tokens, "output_tokens": row.output_tokens, "total_tokens": row.total_tokens} for row in usage_rows],
+        "feature_usage_ledger": [
+            {
+                "id": row.id,
+                "user_id": row.user_id,
+                "model": row.model,
+                "purpose": row.purpose,
+                "status": row.status,
+                "input_tokens": row.input_tokens,
+                "output_tokens": row.output_tokens,
+                "total_tokens": row.total_tokens,
+            }
+            for row in usage_rows
+        ],
         "database": async_engine.url.database,
         "artifacts": str(ARTIFACTS),
         "sessions": len(sessions),
         "persisted_runs": len(runs),
         "persisted_citations": len(citations),
         "ai_audits": len(ai_audits),
-        "ai_audit_payloads_omitted": bool(ai_audits) and all(json.loads(row.request_payload) == {"omitted": True} and json.loads(row.response_json) == {"omitted": True} for row in ai_audits),
+        "ai_audit_payloads_omitted": bool(ai_audits)
+        and all(
+            json.loads(row.request_payload) == {"omitted": True} and json.loads(row.response_json) == {"omitted": True}
+            for row in ai_audits
+        ),
         "citation_titles": [citation.get("title") for citation in citations],
         "boundary": "real HTTP/SSE/auth/SQLite/RagChatChain; in-memory Redis; deterministic local model; attachment retrieval; no provider or embedding requests",
     }

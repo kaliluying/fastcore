@@ -144,16 +144,22 @@ async def download_document_controller(
     )
 
 
-@KnowledgeRouter.get("/document/{id}/chunks", summary="Read full document chunks", response_model=ResponseSchema[dict[str, Any]])
+@KnowledgeRouter.get(
+    "/document/{id}/chunks", summary="Read full document chunks", response_model=ResponseSchema[dict[str, Any]]
+)
 async def list_document_chunks_controller(
     id: Annotated[int, Path(ge=1)],
     page: Annotated[PaginationQueryParam, Depends()],
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_ai:document:query"]))],
 ) -> JSONResponse:
-    return SuccessResponse(data=await KnowledgeService(auth).page_chunks(id, page_no=page.page_no, page_size=page.page_size))
+    return SuccessResponse(
+        data=await KnowledgeService(auth).page_chunks(id, page_no=page.page_no, page_size=page.page_size)
+    )
 
 
-@KnowledgeRouter.get("/document/{id}/content", summary="Read document text for correction", response_model=ResponseSchema[str])
+@KnowledgeRouter.get(
+    "/document/{id}/content", summary="Read document text for correction", response_model=ResponseSchema[str]
+)
 async def get_document_content_controller(
     id: Annotated[int, Path(ge=1)],
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_ai:document:query"]))],
@@ -161,7 +167,11 @@ async def get_document_content_controller(
     return SuccessResponse(data=await KnowledgeService(auth).document_content(id))
 
 
-@KnowledgeRouter.put("/document/{id}/content", summary="Correct document text and rebuild indexes", response_model=ResponseSchema[KnowledgeDocumentOutSchema])
+@KnowledgeRouter.put(
+    "/document/{id}/content",
+    summary="Correct document text and rebuild indexes",
+    response_model=ResponseSchema[KnowledgeDocumentOutSchema],
+)
 async def update_document_content_controller(
     id: Annotated[int, Path(ge=1)],
     data: DocumentContentUpdateSchema,
@@ -172,7 +182,11 @@ async def update_document_content_controller(
     return SuccessResponse(data=result, msg="纠错已接收，索引完成后生效；原文件将转换为 TXT")
 
 
-@KnowledgeRouter.post("/document/{id}/replace", summary="Replace document after new indexes are ready", response_model=ResponseSchema[KnowledgeDocumentOutSchema])
+@KnowledgeRouter.post(
+    "/document/{id}/replace",
+    summary="Replace document after new indexes are ready",
+    response_model=ResponseSchema[KnowledgeDocumentOutSchema],
+)
 async def replace_document_controller(
     id: Annotated[int, Path(ge=1)],
     file: UploadFile,

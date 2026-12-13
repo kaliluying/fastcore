@@ -39,7 +39,9 @@ async def validate_database_schema() -> None:
             indexes = {index["name"] for index in inspector.get_indexes(table.name)}
             missing_indexes = {index.name for index in required_indexes if index.table is table} - indexes
             if missing_indexes:
-                raise RuntimeError(f"数据库表 {table.name} 缺少索引 {', '.join(sorted(missing_indexes))}；请检查部署迁移")
+                raise RuntimeError(
+                    f"数据库表 {table.name} 缺少索引 {', '.join(sorted(missing_indexes))}；请检查部署迁移"
+                )
 
     async with async_engine.connect() as connection:
         await connection.run_sync(check_schema)

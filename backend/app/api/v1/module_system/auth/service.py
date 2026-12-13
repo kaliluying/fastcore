@@ -1,4 +1,3 @@
-﻿
 import asyncio
 import hashlib
 import json
@@ -174,7 +173,9 @@ async def _bump_counter(redis: Redis, key: str, lock_key: str) -> int:
 async def _record_login_failure(redis: Redis, username: str, request_ip: str) -> int:
     """同时递增账号锁和账号加 IP 的锁。换 IP 不能把账号计数清零。"""
     account_count = await _bump_counter(redis, _login_account_failure_key(username), _login_account_lock_key(username))
-    ip_count = await _bump_counter(redis, _login_failure_key(username, request_ip), _login_lock_key(username, request_ip))
+    ip_count = await _bump_counter(
+        redis, _login_failure_key(username, request_ip), _login_lock_key(username, request_ip)
+    )
     return max(account_count, ip_count)
 
 
@@ -230,7 +231,9 @@ class LoginService:
         if captcha_required:
             if not login_form.captcha_key or not login_form.captcha:
                 await _record_login_failure(redis, _login_username, request_ip)
-                raise CustomException(msg="验证码不能为空", status_code=429 if failure_count + 1 >= settings.LOGIN_MAX_FAILURES else 400)
+                raise CustomException(
+                    msg="验证码不能为空", status_code=429 if failure_count + 1 >= settings.LOGIN_MAX_FAILURES else 400
+                )
             try:
                 await CaptchaService.check_captcha(
                     redis=redis,
@@ -422,9 +425,7 @@ class LoginService:
             raise CustomException(msg="非法凭证，请传入刷新令牌")
 
         session_id = token_payload.sub
-        session_info = await RedisCURD(redis).get(
-            f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}"
-        )
+        session_info = await RedisCURD(redis).get(f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}")
         if not session_info:
             raise CustomException(msg="会话已过期，请重新登录")
 

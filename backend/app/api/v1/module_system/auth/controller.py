@@ -1,4 +1,4 @@
-﻿import json
+import json
 import secrets
 from typing import Annotated
 
@@ -195,8 +195,6 @@ async def auto_login_controller(
     response = SuccessResponse(data=_mask_refresh_for_web(request, login_token), msg="登录成功")
     set_refresh_cookie(response, refresh_token, remember=True)
     return response
-
-
 
 
 @AuthRouter.get(

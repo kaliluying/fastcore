@@ -12,7 +12,14 @@ def menu_id(test_client: TestClient, auth_headers: dict):
     response = test_client.post(
         "/platform/menu/create",
         headers=auth_headers,
-        json={"name": "test menu", "type": 1, "order": 1, "route_name": "ApiTestMenu", "route_path": "/api-test-menu", "redirect": "/api-test-menu/child"},
+        json={
+            "name": "test menu",
+            "type": 1,
+            "order": 1,
+            "route_name": "ApiTestMenu",
+            "route_path": "/api-test-menu",
+            "redirect": "/api-test-menu/child",
+        },
     )
     assert response.status_code == 200
     identifier = response.json()["data"]["id"]
@@ -32,7 +39,9 @@ class TestMenu:
         assert response.json()["data"]["name"] == "test menu"
 
     def test_menu_update(self, test_client: TestClient, auth_headers: dict, menu_id: int) -> None:
-        assert_route(test_client, "PUT", f"/platform/menu/update/{menu_id}", auth=auth_headers, json={"name": "updated menu"})
+        assert_route(
+            test_client, "PUT", f"/platform/menu/update/{menu_id}", auth=auth_headers, json={"name": "updated menu"}
+        )
         response = test_client.get(f"/platform/menu/detail/{menu_id}", headers=auth_headers)
         assert response.status_code == 200
         assert response.json()["data"]["name"] == "updated menu"

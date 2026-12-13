@@ -16,27 +16,44 @@ class ExtractionModel(Protocol):
     async def complete(self, prompt: str) -> str:
         """返回用于提取记忆的模型结果。"""
 
+
 # ── 配置 ──
 
 DEFAULT_CONFIDENCE_THRESHOLD = 0.6  # 低于此阈值的提取结果自动丢弃
 MAX_EXISTING_MEMORIES_IN_PROMPT = 20  # 注入到 Prompt 中的已有记忆数量上限
 
-AUTO_MEMORY_KEYS = frozenset({
-    "用户身份", "用户姓名", "用户所在地", "工作职责", "职责", "项目背景", "技术栈",
-    "回答风格", "回答语言与风格", "偏好", "业务规则", "style", "job",
-})
+AUTO_MEMORY_KEYS = frozenset(
+    {
+        "用户身份",
+        "用户姓名",
+        "用户所在地",
+        "工作职责",
+        "职责",
+        "项目背景",
+        "技术栈",
+        "回答风格",
+        "回答语言与风格",
+        "偏好",
+        "业务规则",
+        "style",
+        "job",
+    }
+)
 _USER_STATEMENT = re.compile(
     r"^(?:(?:请)?记住|以后|今后|从今以后|我是|我叫|我的|我负责|我喜欢|我习惯|"
     r"我们(?:的)?(?:项目|团队)|i (?:am|work|prefer)\b|my (?:name|role|job)\b|"
-    r"(?:please )?remember\b|always\b|from now on\b)", re.IGNORECASE,
+    r"(?:please )?remember\b|always\b|from now on\b)",
+    re.IGNORECASE,
 )
 _DELETE_REQUEST = re.compile(
-    r"^(?:(?:请)?(?:忘记|删除|不要再记住)|forget\b|delete\b|stop remembering\b)", re.IGNORECASE,
+    r"^(?:(?:请)?(?:忘记|删除|不要再记住)|forget\b|delete\b|stop remembering\b)",
+    re.IGNORECASE,
 )
 _REFERENCE_CONTEXT = re.compile(
     r"""```|["'「『“”」』‘’]|(?:^|\n)\s*>|"""
     r"(?:总结|翻译|摘录|引用|文档内容|以下内容|下面内容)|"
-    r"\b(?:summarize|translate|quoted|document)\b", re.IGNORECASE,
+    r"\b(?:summarize|translate|quoted|document)\b",
+    re.IGNORECASE,
 )
 _TEMPORARY_REQUIREMENT = re.compile(
     r"本次|本轮|这次|此次|这轮|"
@@ -71,6 +88,7 @@ def _supported_by_user(action: MemoryExtractAction, user_message: str) -> bool:
             return bool(_DELETE_REQUEST.match(clause))
         return not _DELETE_REQUEST.match(clause) and (action.value or "").strip() in quote
     return False
+
 
 # ── 提取 Prompt ──
 
@@ -204,7 +222,7 @@ def _parse_extract_result(raw: str) -> MemoryExtractResult:
         end = text.rfind("}")
         if start != -1 and end > start:
             try:
-                data = json.loads(text[start:end + 1])
+                data = json.loads(text[start : end + 1])
             except json.JSONDecodeError as exc:
                 raise ValueError("无法解析记忆提取结果") from exc
         else:
@@ -218,12 +236,18 @@ def _parse_extract_result(raw: str) -> MemoryExtractResult:
 class MemoryExtractor:
     """提取并校验记忆动作，不访问会话、数据库或全局模型配置。"""
 
-    def __init__(self, confidence_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD, *, chat_model: ExtractionModel) -> None:
+    def __init__(
+        self, confidence_threshold: float = DEFAULT_CONFIDENCE_THRESHOLD, *, chat_model: ExtractionModel
+    ) -> None:
         self.confidence_threshold = confidence_threshold
         self.llm = chat_model
 
     async def extract_actions(
-        self, *, user_message: str, assistant_response: str, existing_memories: list[dict[str, Any]],
+        self,
+        *,
+        user_message: str,
+        assistant_response: str,
+        existing_memories: list[dict[str, Any]],
     ) -> list[MemoryExtractAction]:
         """调用模型，不持有数据库资源。"""
         prompt = _build_extract_prompt(user_message, assistant_response, existing_memories)
@@ -235,12 +259,17 @@ class MemoryExtractor:
         for action in actions:
             if action.action not in {"create", "update", "delete", "skip"}:
                 raise ValueError("记忆提取包含未知操作")
-            if action.action in {"create", "update"} and (not (action.key or "").strip() or not (action.value or "").strip()):
+            if action.action in {"create", "update"} and (
+                not (action.key or "").strip() or not (action.value or "").strip()
+            ):
                 raise ValueError("记忆提取缺少 key/value")
             if action.action == "delete" and (action.memory_id is None or action.memory_id <= 0):
                 raise ValueError("记忆删除缺少有效 ID")
         return [
-            action for action in actions
-            if action.action != "skip" and action.confidence >= self.confidence_threshold
-            and action.is_long_term and _supported_by_user(action, user_message)
+            action
+            for action in actions
+            if action.action != "skip"
+            and action.confidence >= self.confidence_threshold
+            and action.is_long_term
+            and _supported_by_user(action, user_message)
         ]

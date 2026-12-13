@@ -66,7 +66,12 @@ def _unlink_upload(root: Path, name: str, expected: os.stat_result) -> None:
             current = os.stat(name, dir_fd=fd, follow_symlinks=False)
         except FileNotFoundError:
             return
-        if stat.S_ISREG(current.st_mode) and (current.st_dev, current.st_ino, current.st_mtime_ns, current.st_size) == (expected.st_dev, expected.st_ino, expected.st_mtime_ns, expected.st_size):
+        if stat.S_ISREG(current.st_mode) and (current.st_dev, current.st_ino, current.st_mtime_ns, current.st_size) == (
+            expected.st_dev,
+            expected.st_ino,
+            expected.st_mtime_ns,
+            expected.st_size,
+        ):
             os.unlink(name, dir_fd=fd)
     finally:
         os.close(fd)
@@ -82,7 +87,9 @@ async def recover_orphan_uploads(root: Path) -> None:
                 dialect = db.get_bind().dialect.name
                 if dialect == "sqlite":
                     # SQLite 忽略 FOR UPDATE；使用写事务作为上传隔离屏障。
-                    locked = await db.execute(update(model).where(model.id == owner_id).values(updated_time=model.updated_time))
+                    locked = await db.execute(
+                        update(model).where(model.id == owner_id).values(updated_time=model.updated_time)
+                    )
                     if locked.rowcount != 1:
                         continue
                 elif dialect in ("mysql", "postgresql"):
@@ -97,7 +104,15 @@ async def recover_orphan_uploads(root: Path) -> None:
                 else:
                     continue
                 # 获取隔离屏障后才首次读取快照，并包含已软删除的文档。
-                rows = (await db.execute(select(KnowledgeDocumentModel.file_path, KnowledgeDocumentModel.pending_file, KnowledgeDocumentModel.file_cleanup_paths))).all()
+                rows = (
+                    await db.execute(
+                        select(
+                            KnowledgeDocumentModel.file_path,
+                            KnowledgeDocumentModel.pending_file,
+                            KnowledgeDocumentModel.file_cleanup_paths,
+                        )
+                    )
+                ).all()
                 references = await anyio.to_thread.run_sync(_referenced_paths, root.resolve(), rows)
                 for name, info in files:
                     if name in references:

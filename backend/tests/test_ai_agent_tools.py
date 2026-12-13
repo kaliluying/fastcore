@@ -26,19 +26,25 @@ from app.plugin.module_ai.knowledge.public import KnowledgeSearchResult
 
 
 def patch_registry(monkeypatch):
-    monkeypatch.setattr(tools, "get_ai_tools", lambda: {
-        "query_runtime_logs": tool_spec(tools.query_logs),
-        "search_knowledge": tool_spec(tools.search_knowledge),
-    })
+    monkeypatch.setattr(
+        tools,
+        "get_ai_tools",
+        lambda: {
+            "query_runtime_logs": tool_spec(tools.query_logs),
+            "search_knowledge": tool_spec(tools.search_knowledge),
+        },
+    )
 
 
 @pytest.fixture
 def auth(monkeypatch):
     user = SimpleNamespace(id=7, is_superuser=False, roles=[], password="fixture-password")
-    session_info = json.dumps({
-        "user_id": user.id,
-        "credential_fingerprint": credential_fingerprint(user.id, user.password),
-    })
+    session_info = json.dumps(
+        {
+            "user_id": user.id,
+            "credential_fingerprint": credential_fingerprint(user.id, user.password),
+        }
+    )
     auth = AuthSchema.model_construct(
         user=user,
         db=SimpleNamespace(scalar=AsyncMock(return_value=7), rollback=AsyncMock()),
@@ -146,8 +152,10 @@ async def test_invalid_arguments_never_reach_the_reader(auth, monkeypatch, name,
 
 @pytest.mark.parametrize(
     ("name", "arguments", "key"),
-    [("search_knowledge", {"query": "recovery password=fixture-secret"}, "query"),
-     ("query_runtime_logs", {"keyword": "timeout token=fixture-secret"}, "keyword")],
+    [
+        ("search_knowledge", {"query": "recovery password=fixture-secret"}, "query"),
+        ("query_runtime_logs", {"keyword": "timeout token=fixture-secret"}, "keyword"),
+    ],
 )
 def test_sync_validation_redacts_before_checkpoint_and_does_not_mutate_input(auth, name, arguments, key):
     spec = tools.available_tools(scope(), auth)[name]
@@ -174,13 +182,20 @@ async def test_write_arguments_are_kept_verbatim_for_execution(auth, monkeypatch
     class WriteArgs(BaseModel):
         name: str
 
-    read = AIToolSpec(name="demo_category_create", description="d", permission="module_demo:category:create",
-                      args_model=WriteArgs, handler=AsyncMock())
+    read = AIToolSpec(
+        name="demo_category_create",
+        description="d",
+        permission="module_demo:category:create",
+        args_model=WriteArgs,
+        handler=AsyncMock(),
+    )
     write = replace(read, write=True, preview=AsyncMock())
     assert tools.sanitized_arguments(read, tools.validate_tool_arguments(read, {"name": "token=fixture-secret"})) == {
-        "name": "token=[REDACTED]"}
+        "name": "token=[REDACTED]"
+    }
     assert tools.sanitized_arguments(write, tools.validate_tool_arguments(write, {"name": "token=fixture-secret"})) == {
-        "name": "token=fixture-secret"}
+        "name": "token=fixture-secret"
+    }
 
 
 @pytest.mark.parametrize("scenario", ["no-user", "no-db", "no-permission", "foreign-base"])
@@ -208,7 +223,11 @@ async def test_knowledge_uses_selected_scope_configuration_and_bounded_redacted_
         KnowledgeSearchResult(
             chunk_id=f"chunk-{index}",
             content=content,
-            metadata={"knowledge_base_id": 4, "file_name": "token=fixture-secret\n" + "文档" * 200, "private": "fixture-secret"},
+            metadata={
+                "knowledge_base_id": 4,
+                "file_name": "token=fixture-secret\n" + "文档" * 200,
+                "private": "fixture-secret",
+            },
         )
         for index in range(10)
     ]
@@ -257,7 +276,11 @@ async def test_knowledge_revoked_during_search_never_returns_evidence(auth, monk
 
 async def test_knowledge_drops_unselected_hits_and_keeps_empty_result_notice(auth, monkeypatch):
     monkeypatch.setattr(tools, "accessible_knowledge_base_ids", AsyncMock(return_value=[4]))
-    search = AsyncMock(return_value=[KnowledgeSearchResult(chunk_id="foreign", content="must-not-return", metadata={"knowledge_base_id": 99})])
+    search = AsyncMock(
+        return_value=[
+            KnowledgeSearchResult(chunk_id="foreign", content="must-not-return", metadata={"knowledge_base_id": 99})
+        ]
+    )
     monkeypatch.setattr(tools, "KnowledgeRetriever", lambda **_kwargs: SimpleNamespace(search=search))
     result = await execute(auth, "search_knowledge", {"query": "故障", "top_k": 1})
     assert_bounded_result(result, 1)
@@ -271,7 +294,9 @@ async def test_log_tool_reads_temporary_file_with_bounded_redacted_evidence(auth
     monkeypatch.setattr(runtime_logs, "logger", SimpleNamespace(info=Mock()))
     current = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:23]
     content = "password=fixture-secret person@example.test 192.0.2.10\n" + "Traceback frame\n" * 300
-    (tmp_path / "fastcore.log").write_text("".join(f"{current} | ERROR    | app.worker:run:1 - {content}\n" for _ in range(30)), encoding="utf-8")
+    (tmp_path / "fastcore.log").write_text(
+        "".join(f"{current} | ERROR    | app.worker:run:1 - {content}\n" for _ in range(30)), encoding="utf-8"
+    )
     result = await execute(auth, "query_runtime_logs")
     assert_bounded_result(result, tools.MAX_LOG_ENTRIES)
     assert len(result["evidence"]) == tools.MAX_LOG_ENTRIES
@@ -281,7 +306,9 @@ async def test_log_tool_reads_temporary_file_with_bounded_redacted_evidence(auth
     assert auth.redis.exists.await_count == 2
 
 
-@pytest.mark.parametrize("scenario", ["ordinary", "offline", "no-session", "revoked", "revoked-after-read", "offline-after-read"])
+@pytest.mark.parametrize(
+    "scenario", ["ordinary", "offline", "no-session", "revoked", "revoked-after-read", "offline-after-read"]
+)
 async def test_public_log_authorization_rejects_before_or_after_read(auth, monkeypatch, scenario):
     auth.user.is_superuser = scenario != "ordinary"
     reader = AsyncMock(return_value={"entries": [], "matched_count": 0})
@@ -373,11 +400,20 @@ async def test_prepare_model_loads_validates_and_uses_cache_without_request(auth
 
 @pytest.mark.parametrize(
     ("api_key", "model", "base_url", "invalid_url"),
-    [("", "m", "https://model.example.test", False), ("your_api_key", "m", "https://model.example.test", False),
-     ("k", "", "https://model.example.test", False), ("k", "m", "", False), ("k", "m", "http://localhost", True)],
+    [
+        ("", "m", "https://model.example.test", False),
+        ("your_api_key", "m", "https://model.example.test", False),
+        ("k", "", "https://model.example.test", False),
+        ("k", "m", "", False),
+        ("k", "m", "http://localhost", True),
+    ],
 )
 async def test_prepare_model_rejects_invalid_configuration(auth, monkeypatch, api_key, model, base_url, invalid_url):
-    monkeypatch.setattr(public, "load_runtime_chat_model_config", AsyncMock(return_value=ChatModelRuntimeConfig("openai", base_url, model, api_key)))
+    monkeypatch.setattr(
+        public,
+        "load_runtime_chat_model_config",
+        AsyncMock(return_value=ChatModelRuntimeConfig("openai", base_url, model, api_key)),
+    )
     validator = AsyncMock(side_effect=ValueError("unsafe") if invalid_url else None)
     cached = Mock()
     monkeypatch.setattr(public, "async_validate_model_base_url", validator)
@@ -396,25 +432,51 @@ async def test_real_bm25_and_database_scope_recheck_without_external_transaction
         async with engine.begin() as connection:
             await connection.run_sync(MappedBase.metadata.create_all)
         async with sessions() as db:
-            db.add_all([
-                UserModel(id=7, username="tool-owner", name="owner", password="unused"),
-                UserModel(id=8, username="tool-other", name="other", password="unused"),
-                KnowledgeBaseModel(id=4, name="selected", created_id=7),
-                KnowledgeBaseModel(id=99, name="foreign", created_id=8),
-                KnowledgeDocumentModel(id=9, knowledge_base_id=4, file_name="guide.md", file_type=".md", created_id=7),
-                KnowledgeChunkModel(id=10, knowledge_base_id=4, document_id=9, chunk_index=0, content="recovery password=fixture-secret", chroma_id="tool-chunk", created_id=7),
-            ])
+            db.add_all(
+                [
+                    UserModel(id=7, username="tool-owner", name="owner", password="unused"),
+                    UserModel(id=8, username="tool-other", name="other", password="unused"),
+                    KnowledgeBaseModel(id=4, name="selected", created_id=7),
+                    KnowledgeBaseModel(id=99, name="foreign", created_id=8),
+                    KnowledgeDocumentModel(
+                        id=9, knowledge_base_id=4, file_name="guide.md", file_type=".md", created_id=7
+                    ),
+                    KnowledgeChunkModel(
+                        id=10,
+                        knowledge_base_id=4,
+                        document_id=9,
+                        chunk_index=0,
+                        content="recovery password=fixture-secret",
+                        chroma_id="tool-chunk",
+                        created_id=7,
+                    ),
+                ]
+            )
             await db.commit()
         # 身份使用独立会话加载并脱离，不受工具事务 rollback 的过期影响。
         async with sessions() as identity_db:
             user = await identity_db.scalar(select(UserModel).where(UserModel.id == 7))
         index = BM25KnowledgeIndex(index_dir=str(tmp_path / "bm25"), tokenizer="char")
-        await index.add_chunks([{"id": "tool-chunk", "knowledge_base_id": 4, "document_id": 9, "content": "recovery password=fixture-secret", "file_name": "guide.md"}])
+        await index.add_chunks(
+            [
+                {
+                    "id": "tool-chunk",
+                    "knowledge_base_id": 4,
+                    "document_id": 9,
+                    "content": "recovery password=fixture-secret",
+                    "file_name": "guide.md",
+                }
+            ]
+        )
         patch_registry(monkeypatch)
         monkeypatch.setattr(tools.settings, "RETRIEVAL_MODE", "bm25")
         monkeypatch.setattr(retrieval, "async_db_session", sessions)
         monkeypatch.setattr(retrieval.KnowledgeRetriever, "_get_bm25_index", lambda _self: index)
-        monkeypatch.setattr(retrieval.KnowledgeRetriever, "_get_embedding_client", lambda _self: pytest.fail("BM25 must not load embeddings"))
+        monkeypatch.setattr(
+            retrieval.KnowledgeRetriever,
+            "_get_embedding_client",
+            lambda _self: pytest.fail("BM25 must not load embeddings"),
+        )
         original_search = index.search
         revoke = False
         async with sessions() as db:
@@ -425,7 +487,9 @@ async def test_real_bm25_and_database_scope_recheck_without_external_transaction
                 hits = await original_search(**kwargs)
                 if revoke:
                     async with sessions() as writer:
-                        await writer.execute(update(KnowledgeBaseModel).where(KnowledgeBaseModel.id == 4).values(created_id=8))
+                        await writer.execute(
+                            update(KnowledgeBaseModel).where(KnowledgeBaseModel.id == 4).values(created_id=8)
+                        )
                         await writer.commit()
                 return hits
 
@@ -480,7 +544,8 @@ async def test_category_query_returns_bounded_evidence(monkeypatch):
 
     monkeypatch.setattr(category_tools, "CategoryService", Service)
     result = await category_tools.query_categories(
-        AuthSchema.model_construct(), category_tools.CategoryQueryToolSchema(page_size=50))
+        AuthSchema.model_construct(), category_tools.CategoryQueryToolSchema(page_size=50)
+    )
     # 运行器只把 evidence/citations 写入模型可读的工具消息，查询结果不能只放在 data 里。
     assert set(result) == {"summary", "evidence", "citations"}
     assert len(result["evidence"]) == len(result["citations"]) == 20
@@ -494,7 +559,11 @@ async def test_update_preview_revision_tracks_business_fields(monkeypatch):
     from app.api.v1.module_demo.category import ai_tools as category_tools
 
     current = SimpleNamespace(
-        id=3, name="旧名称", order=1, status=0, description="旧说明",
+        id=3,
+        name="旧名称",
+        order=1,
+        status=0,
+        description="旧说明",
         updated_time=datetime(2026, 1, 1, 0, 0, 0),
     )
 
@@ -506,8 +575,7 @@ async def test_update_preview_revision_tracks_business_fields(monkeypatch):
             return current
 
     monkeypatch.setattr(category_tools, "CategoryService", Service)
-    data = category_tools.CategoryUpdateToolSchema(
-        id=3, name="新名称", order=1, status=0, description="旧说明")
+    data = category_tools.CategoryUpdateToolSchema(id=3, name="新名称", order=1, status=0, description="旧说明")
     first = await category_tools.preview_update(AuthSchema.model_construct(), data)
     # 同一秒内 updated_time 不变，但业务字段变化必须改变 revision。
     current.name = "并发修改"
@@ -533,18 +601,21 @@ async def test_batch_delete_preview_keeps_revision_short_and_deduplicates(monkey
 
     monkeypatch.setattr(category_tools, "CategoryService", Service)
     preview = await category_tools.preview_delete(
-        AuthSchema.model_construct(), category_tools.CategoryDeleteToolSchema(ids=list(range(1, 21))))
+        AuthSchema.model_construct(), category_tools.CategoryDeleteToolSchema(ids=list(range(1, 21)))
+    )
     # 20 条记录的完整时间戳拼接会超过审批表 revision 的 255 字符上限，摘要必须定长。
     assert len(preview["affected_ids"]) == 20
     assert len(preview["revision"]) <= 255
     duplicate = await category_tools.preview_delete(
-        AuthSchema.model_construct(), category_tools.CategoryDeleteToolSchema(ids=[1, 1, 2]))
+        AuthSchema.model_construct(), category_tools.CategoryDeleteToolSchema(ids=[1, 1, 2])
+    )
     # 重复 ID 不能让预览虚报条数。
     assert duplicate["affected_ids"] == [1, 2]
     # 同一秒内业务字段变化也必须改变 revision，否则旧预览会删除已变化的记录。
     records[1].name = "并发改名"
     changed = await category_tools.preview_delete(
-        AuthSchema.model_construct(), category_tools.CategoryDeleteToolSchema(ids=[1, 2]))
+        AuthSchema.model_construct(), category_tools.CategoryDeleteToolSchema(ids=[1, 2])
+    )
     assert changed["revision"] != duplicate["revision"]
 
 
@@ -562,7 +633,8 @@ async def test_delete_execution_reports_deduplicated_ids(monkeypatch):
 
     monkeypatch.setattr(category_tools, "CategoryService", Service)
     result = await category_tools.delete_categories(
-        AuthSchema.model_construct(), category_tools.CategoryDeleteToolSchema(ids=[1, 1, 2]))
+        AuthSchema.model_construct(), category_tools.CategoryDeleteToolSchema(ids=[1, 1, 2])
+    )
     assert deleted == [[1, 2]]
     assert result["summary"] == "已软删除 2 个分类。"
     assert result["data"]["deleted_ids"] == [1, 2]

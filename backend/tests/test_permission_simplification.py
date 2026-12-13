@@ -122,8 +122,14 @@ async def test_load_user_from_db_preserves_role_relationships():
 @pytest.mark.parametrize("empty_menus", [False, True])
 async def test_current_info_returns_flat_permissions_from_enabled_role_menus(monkeypatch, is_superuser, empty_menus):
     root_menu = _menu(
-        id=9, name="系统管理", type=1, permission=None, component_path=None,
-        route_name="System", route_path="/system", redirect="/system/user",
+        id=9,
+        name="系统管理",
+        type=1,
+        permission=None,
+        component_path=None,
+        route_name="System",
+        route_path="/system",
+        redirect="/system/user",
     )
     page_menu = _menu(
         id=10,
@@ -181,10 +187,14 @@ async def test_current_info_returns_flat_permissions_from_enabled_role_menus(mon
 
     result = await user_service.UserService(AuthSchema(user=current_user)).current_info()
 
-    expected_permissions = [] if empty_menus else [
-        "module_system:user:create",
-        "module_system:user:query",
-    ]
+    expected_permissions = (
+        []
+        if empty_menus
+        else [
+            "module_system:user:create",
+            "module_system:user:query",
+        ]
+    )
     assert result.permissions == (["*:*:*"] if is_superuser else expected_permissions)
     payload = result.model_dump(mode="json", warnings="error")
     if empty_menus:

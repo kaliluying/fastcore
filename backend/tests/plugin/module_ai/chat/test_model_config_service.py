@@ -74,11 +74,15 @@ async def test_update_model_config_encrypts_key_and_keeps_vector_settings_read_o
     ("protocol", "saved_protocol"),
     [("openai", "openai"), ("openai_responses", "openai"), ("openai", "openai_responses")],
 )
-async def test_list_openai_models_reuses_saved_key_for_same_endpoint(monkeypatch, protocol: str, saved_protocol: str) -> None:
+async def test_list_openai_models_reuses_saved_key_for_same_endpoint(
+    monkeypatch, protocol: str, saved_protocol: str
+) -> None:
     monkeypatch.setattr(model_config_service.settings, "MODEL_ALLOWED_HOSTS", ["api.example.test"])
 
     async def load_config(_auth):
-        return model_config_service.ChatModelRuntimeConfig(saved_protocol, "https://api.example.test/v1", "old", "saved-key")
+        return model_config_service.ChatModelRuntimeConfig(
+            saved_protocol, "https://api.example.test/v1", "old", "saved-key"
+        )
 
     monkeypatch.setattr(model_config_service, "load_runtime_chat_model_config", load_config)
     requests = []
@@ -103,11 +107,15 @@ async def test_list_openai_models_reuses_saved_key_for_same_endpoint(monkeypatch
         AiModelListRequestSchema(chat_protocol=protocol, openai_base_url="https://api.example.test/v1"),
     )
     assert result == ["model-a", "model-b"]
-    assert requests == [("https://api.example.test/v1/models", {"headers": {"Authorization": "Bearer saved-key"}, "params": None})]
+    assert requests == [
+        ("https://api.example.test/v1/models", {"headers": {"Authorization": "Bearer saved-key"}, "params": None})
+    ]
 
 
 async def test_list_models_requires_new_key_for_changed_endpoint(monkeypatch) -> None:
-    monkeypatch.setattr(model_config_service.settings, "MODEL_ALLOWED_HOSTS", ["api.example.test", "other.example.test"])
+    monkeypatch.setattr(
+        model_config_service.settings, "MODEL_ALLOWED_HOSTS", ["api.example.test", "other.example.test"]
+    )
 
     async def load_config(_auth):
         return model_config_service.ChatModelRuntimeConfig("openai", "https://api.example.test/v1", "old", "saved-key")
@@ -121,7 +129,9 @@ async def test_list_models_requires_new_key_for_changed_endpoint(monkeypatch) ->
 
 
 async def test_list_models_uses_entered_key_for_changed_endpoint(monkeypatch) -> None:
-    monkeypatch.setattr(model_config_service.settings, "MODEL_ALLOWED_HOSTS", ["api.example.test", "other.example.test"])
+    monkeypatch.setattr(
+        model_config_service.settings, "MODEL_ALLOWED_HOSTS", ["api.example.test", "other.example.test"]
+    )
 
     async def load_config(_auth):
         return model_config_service.ChatModelRuntimeConfig("openai", "https://api.example.test/v1", "old", "saved-key")
@@ -146,7 +156,9 @@ async def test_list_models_uses_entered_key_for_changed_endpoint(monkeypatch) ->
     monkeypatch.setattr(model_config_service.httpx, "AsyncClient", FakeClient)
     result = await model_config_service.list_provider_models(
         SimpleNamespace(),
-        AiModelListRequestSchema(chat_protocol="openai_responses", openai_base_url="https://other.example.test/v1", openai_api_key="new-key"),
+        AiModelListRequestSchema(
+            chat_protocol="openai_responses", openai_base_url="https://other.example.test/v1", openai_api_key="new-key"
+        ),
     )
     assert result == ["new-model"]
     assert requests[0][1]["headers"] == {"Authorization": "Bearer new-key"}
@@ -168,7 +180,11 @@ async def test_save_responses_protocol_reuses_same_endpoint_key_with_intercepted
     auth = SimpleNamespace(db=db, user=SimpleNamespace(id=7))
     result = await model_config_service.update_model_config(
         auth,
-        AiModelConfigUpdateSchema(chat_protocol="openai_responses", openai_base_url="https://api.example.test/v1", openai_model="response-model"),
+        AiModelConfigUpdateSchema(
+            chat_protocol="openai_responses",
+            openai_base_url="https://api.example.test/v1",
+            openai_model="response-model",
+        ),
     )
     assert result.chat_protocol == "openai_responses"
     assert result.openai_model == "response-model"
@@ -177,7 +193,9 @@ async def test_save_responses_protocol_reuses_same_endpoint_key_with_intercepted
 
 async def test_save_changed_endpoint_requires_fresh_key(monkeypatch) -> None:
     monkeypatch.setattr(model_config_service, "_active_config", None)
-    monkeypatch.setattr(model_config_service.settings, "MODEL_ALLOWED_HOSTS", ["api.example.test", "other.example.test"])
+    monkeypatch.setattr(
+        model_config_service.settings, "MODEL_ALLOWED_HOSTS", ["api.example.test", "other.example.test"]
+    )
     monkeypatch.setattr(model_config_service.settings, "OPENAI_BASE_URL", "https://api.example.test/v1")
     monkeypatch.setattr(model_config_service.settings, "OPENAI_API_KEY", "saved-key")
 
@@ -185,7 +203,9 @@ async def test_save_changed_endpoint_requires_fresh_key(monkeypatch) -> None:
     with pytest.raises(CustomException, match="API Key"):
         await model_config_service.update_model_config(
             SimpleNamespace(db=db, user=SimpleNamespace(id=7)),
-            AiModelConfigUpdateSchema(chat_protocol="openai", openai_base_url="https://other.example.test/v1", openai_model="other-model"),
+            AiModelConfigUpdateSchema(
+                chat_protocol="openai", openai_base_url="https://other.example.test/v1", openai_model="other-model"
+            ),
         )
     assert db.record is None
 
@@ -226,7 +246,9 @@ async def test_list_models_accepts_configured_endpoint_with_local_dns_intercepti
     with pytest.raises(ValueError, match="内网"):
         await model_config_service.list_provider_models(
             SimpleNamespace(),
-            AiModelListRequestSchema(chat_protocol="openai", openai_base_url="https://other.example.test/v1", openai_api_key="new-key"),
+            AiModelListRequestSchema(
+                chat_protocol="openai", openai_base_url="https://other.example.test/v1", openai_api_key="new-key"
+            ),
         )
 
 
@@ -234,7 +256,9 @@ async def test_list_anthropic_models_follows_pages(monkeypatch) -> None:
     monkeypatch.setattr(model_config_service.settings, "MODEL_ALLOWED_HOSTS", ["api.anthropic.test"])
 
     async def load_config(_auth):
-        return model_config_service.ChatModelRuntimeConfig("anthropic", "https://api.anthropic.test", "old", "saved-key")
+        return model_config_service.ChatModelRuntimeConfig(
+            "anthropic", "https://api.anthropic.test", "old", "saved-key"
+        )
 
     monkeypatch.setattr(model_config_service, "load_runtime_chat_model_config", load_config)
     requests = []
@@ -253,7 +277,8 @@ async def test_list_anthropic_models_follows_pages(monkeypatch) -> None:
             requests.append((url, kwargs))
             payload = (
                 {"data": [{"id": "claude-b"}], "has_more": True, "last_id": "claude-b"}
-                if len(requests) == 1 else {"data": [{"id": "claude-a"}], "has_more": False}
+                if len(requests) == 1
+                else {"data": [{"id": "claude-a"}], "has_more": False}
             )
             return SimpleNamespace(status_code=200, json=lambda: payload)
 
@@ -454,7 +479,9 @@ async def test_list_embedding_models_uses_embedding_credentials_only(monkeypatch
                 api_key="embed-key",
             )
         )
-        return model_config_service.ChatModelRuntimeConfig("openai", "https://chat.example.test/v1", "chat-model", "chat-key")
+        return model_config_service.ChatModelRuntimeConfig(
+            "openai", "https://chat.example.test/v1", "chat-model", "chat-key"
+        )
 
     monkeypatch.setattr(model_config_service, "load_runtime_chat_model_config", load_config)
     requests = []
@@ -484,7 +511,9 @@ async def test_list_embedding_models_uses_embedding_credentials_only(monkeypatch
             ),
         )
         assert models == ["text-embedding-3-large"]
-        assert requests == [("https://embed.example.test/v1/models", {"headers": {"Authorization": "Bearer embed-key"}, "params": None})]
+        assert requests == [
+            ("https://embed.example.test/v1/models", {"headers": {"Authorization": "Bearer embed-key"}, "params": None})
+        ]
 
         # 向量 scope 不得复用对话接口的密钥。
         with pytest.raises(CustomException, match="API Key"):
@@ -645,5 +674,3 @@ async def test_check_embedding_model_remote_local_and_security(monkeypatch) -> N
         assert dns_threads and all(tid != loop_thread for tid in dns_threads)
     finally:
         embedding.set_active_embedding_config(None)
-
-

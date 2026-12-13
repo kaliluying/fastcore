@@ -1,4 +1,4 @@
-﻿import re
+import re
 from dataclasses import dataclass
 from typing import Literal
 from urllib.parse import urlparse
@@ -12,6 +12,8 @@ from app.core.validator import StatusInt, menu_request_validator
 
 _PERMISSION_PATTERN = re.compile(r"^[a-z][a-z0-9_]*(?::[a-z][a-z0-9_]*){2}$")
 _ROUTE_NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]*$")
+
+
 def _permission_value(value: str | None) -> str | None:
     """校验权限标识：module:resource:action，不支持通配符。"""
     if value is None:
@@ -67,7 +69,8 @@ def _validate_external_url(value: str) -> str:
         or not parsed.hostname
         or parsed.username is not None
         or parsed.password is not None
-        or port is not None and not 1 <= port <= 65535
+        or port is not None
+        and not 1 <= port <= 65535
         or any(character.isspace() or ord(character) < 32 for character in url)
         or "\\" in url
     ):
@@ -100,7 +103,6 @@ class MenuCreateSchema(BaseModel):
     active_path: str | None = Field(default=None, max_length=200, description="激活菜单路径")
     show_badge: bool = Field(default=False, description="是否显示红点角标")
     show_text_badge: str | None = Field(default=None, max_length=20, description="文字角标内容")
-
 
     @field_validator("permission")
     @classmethod
@@ -210,7 +212,6 @@ class MenuUpdateSchema(BaseModel):
     show_badge: bool | None = Field(default=None, description="是否显示红点角标")
     show_text_badge: str | None = Field(default=None, max_length=20, description="文字角标内容")
     parent_name: str | None = Field(default=None, max_length=50, description="父菜单名称")
-
 
     @field_validator("permission")
     @classmethod

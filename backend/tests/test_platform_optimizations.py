@@ -87,11 +87,14 @@ def test_permission_cache_hit_and_invalidation(test_client: TestClient) -> None:
             event.remove(async_engine.sync_engine, "before_cursor_execute", _capture_sql)
 
         # 角色权限变更后主动失效全部权限缓存，下一次请求重新查库并生效新权限
-        assert test_client.put(
-            "/system/role/permission",
-            headers=admin_headers,
-            json={"role_ids": [role_id], "menu_ids": [], "data_scope": 1},
-        ).status_code == 200
+        assert (
+            test_client.put(
+                "/system/role/permission",
+                headers=admin_headers,
+                json={"role_ids": [role_id], "menu_ids": [], "data_scope": 1},
+            ).status_code
+            == 200
+        )
         assert f"{permission_cache._PREFIX}{user_id}" not in _mock_redis_store
         assert test_client.get("/system/online/list", headers=user_headers).status_code == 403
         assert load_flags == [True, False, True]
@@ -120,7 +123,10 @@ async def test_ip_local_util_offline_and_fallback(monkeypatch, tmp_path) -> None
     assert IpLocalUtil.is_private_ip("192.168.1.10") is True
     assert IpLocalUtil.is_private_ip("8.8.8.8") is False
     assert ip_local_util._format_region("中国|广东省|深圳市|电信|CN") == "广东省 深圳市 电信"
-    assert ip_local_util._format_region("United States|California|0|Google LLC|US") == "United States California Google LLC"
+    assert (
+        ip_local_util._format_region("United States|California|0|Google LLC|US")
+        == "United States California Google LLC"
+    )
 
     # 离线库文件缺失时安全降级为「未知」
     monkeypatch.setattr(settings, "IP_LOCATION_ENABLE", True)
@@ -135,7 +141,9 @@ async def test_ip_local_util_offline_and_fallback(monkeypatch, tmp_path) -> None
 
     # 存在模拟 searcher 时离线格式化返回结果
     monkeypatch.setattr(settings, "IP_LOCATION_ENABLE", True)
-    monkeypatch.setattr(ip_local_util, "_get_searcher", lambda: SimpleNamespace(search=lambda _ip: "中国|浙江省|杭州市|阿里云|CN"))
+    monkeypatch.setattr(
+        ip_local_util, "_get_searcher", lambda: SimpleNamespace(search=lambda _ip: "中国|浙江省|杭州市|阿里云|CN")
+    )
     assert await IpLocalUtil.get_ip_location("1.2.3.4") == "浙江省 杭州市 阿里云"
     ip_local_util._reset_searcher()
 
@@ -172,7 +180,9 @@ def test_web_httponly_cookie_login_refresh_and_logout(test_client: TestClient) -
         headers={"Authorization": f"Bearer {refresh_data['access_token']}"},
     )
     assert logout_resp.status_code == 200
-    assert f"{settings.REFRESH_COOKIE_NAME}=\"\"" in logout_resp.headers.get("set-cookie", "") or "Max-Age=0" in logout_resp.headers.get("set-cookie", "")
+    assert f'{settings.REFRESH_COOKIE_NAME}=""' in logout_resp.headers.get(
+        "set-cookie", ""
+    ) or "Max-Age=0" in logout_resp.headers.get("set-cookie", "")
     test_client.cookies.clear()
 
     # remember=False 时下发无 Max-Age 的会话 Cookie，刷新后仍保持会话 Cookie；remember=True 则带 Max-Age
@@ -201,16 +211,23 @@ def test_session_max_lifetime_enforced(test_client: TestClient) -> None:
 
     session_key = f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}"
     session_obj = json.loads(_mock_redis_store[session_key])
-    session_obj["created_at"] = (datetime.now(UTC) - timedelta(seconds=settings.SESSION_MAX_LIFETIME_SECONDS + 60)).isoformat()
+    session_obj["created_at"] = (
+        datetime.now(UTC) - timedelta(seconds=settings.SESSION_MAX_LIFETIME_SECONDS + 60)
+    ).isoformat()
     _mock_redis_store[session_key] = json.dumps(session_obj)
 
-    assert test_client.get("/system/user/current/info", headers={"Authorization": f"Bearer {access_token}"}).status_code == 401
+    assert (
+        test_client.get("/system/user/current/info", headers={"Authorization": f"Bearer {access_token}"}).status_code
+        == 401
+    )
     # 即使拿 refresh_token 也无法继续续期
     login_data_2 = _login(test_client).json()["data"]
     sid_2 = decode_access_token(login_data_2["access_token"]).sub
     skey_2 = f"{RedisInitKeyConfig.USER_SESSION.key}:{sid_2}"
     obj_2 = json.loads(_mock_redis_store[skey_2])
-    obj_2["created_at"] = (datetime.now(UTC) - timedelta(seconds=settings.SESSION_MAX_LIFETIME_SECONDS + 60)).isoformat()
+    obj_2["created_at"] = (
+        datetime.now(UTC) - timedelta(seconds=settings.SESSION_MAX_LIFETIME_SECONDS + 60)
+    ).isoformat()
     _mock_redis_store[skey_2] = json.dumps(obj_2)
     refresh_resp = test_client.post("/system/auth/token/refresh", json={"refresh_token": login_data_2["refresh_token"]})
     assert refresh_resp.status_code == 401
@@ -236,8 +253,18 @@ def test_user_disable_password_reset_and_self_device_revoke(test_client: TestCli
 
     # 设备 A 只能下线自己的设备 B，不能下线管理员会话
     admin_sid = decode_access_token(admin_headers["Authorization"].split(" ")[1]).sub
-    assert test_client.request("DELETE", "/system/online/current", headers=headers_a, json={"session_id": admin_sid}).status_code == 404
-    assert test_client.request("DELETE", "/system/online/current", headers=headers_a, json={"session_id": sid_b}).status_code == 200
+    assert (
+        test_client.request(
+            "DELETE", "/system/online/current", headers=headers_a, json={"session_id": admin_sid}
+        ).status_code
+        == 404
+    )
+    assert (
+        test_client.request(
+            "DELETE", "/system/online/current", headers=headers_a, json={"session_id": sid_b}
+        ).status_code
+        == 200
+    )
     assert test_client.get("/system/user/current/info", headers=headers_b).status_code == 401
 
     # 停用用户会立即清理其全部在线会话
@@ -251,7 +278,12 @@ def test_user_disable_password_reset_and_self_device_revoke(test_client: TestCli
         return await original_scan(redis)
 
     with patch.object(session_store, "scan_session_keys", side_effect=tracking_scan):
-        assert test_client.patch("/system/user/status/batch", headers=admin_headers, json={"ids": [user_id], "status": 1}).status_code == 200
+        assert (
+            test_client.patch(
+                "/system/user/status/batch", headers=admin_headers, json={"ids": [user_id], "status": 1}
+            ).status_code
+            == 200
+        )
     assert scanned == []
     assert test_client.get("/system/user/current/info", headers=headers_a).status_code == 401
     assert f"{RedisInitKeyConfig.USER_SESSION.key}:{sid_a}" not in _mock_redis_store
@@ -267,7 +299,9 @@ def test_unloaded_audit_relations_do_not_trigger_sql_or_noload() -> None:
 
 
 @pytest.mark.asyncio
-async def test_rollback_does_not_revoke_redis_session_and_stale_clear_count_is_accurate(test_client: TestClient) -> None:
+async def test_rollback_does_not_revoke_redis_session_and_stale_clear_count_is_accurate(
+    test_client: TestClient,
+) -> None:
     admin_access = _login(test_client).json()["data"]["access_token"]
     admin_sid = decode_access_token(admin_access).sub
     admin_headers = {"Authorization": f"Bearer {admin_access}"}
@@ -291,7 +325,9 @@ async def test_rollback_does_not_revoke_redis_session_and_stale_clear_count_is_a
         json={"session_id": admin_sid},
     )
     assert self_revoke.status_code == 200
-    assert "Max-Age=0" in self_revoke.headers.get("set-cookie", "") or f"{settings.REFRESH_COOKIE_NAME}=\"\"" in self_revoke.headers.get("set-cookie", "")
+    assert "Max-Age=0" in self_revoke.headers.get(
+        "set-cookie", ""
+    ) or f'{settings.REFRESH_COOKIE_NAME}=""' in self_revoke.headers.get("set-cookie", "")
 
     # 存在已过期索引条目时，clear_online 不将其计入 cleared_count
     fresh_access = _login(test_client).json()["data"]["access_token"]
@@ -368,7 +404,9 @@ async def test_web_oauth_and_auto_login_preserve_remembered_cookie_on_refresh(te
     with (
         patch.object(oauth_service, "_require_credentials", return_value=("cid", "csec")),
         patch.object(oauth_service, "exchange_github_token", new=AsyncMock(return_value="gh-access")),
-        patch.object(oauth_service, "fetch_github_profile", new=AsyncMock(return_value=(github_login, "GH User", None))),
+        patch.object(
+            oauth_service, "fetch_github_profile", new=AsyncMock(return_value=(github_login, "GH User", None))
+        ),
     ):
         callback_resp = test_client.get(
             "/system/auth/oauth/github/callback",

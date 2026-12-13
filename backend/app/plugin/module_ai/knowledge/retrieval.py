@@ -80,7 +80,9 @@ class KnowledgeRetriever:
         return (await self._filter_persisted_results(results, ids))[:limit]
 
     @staticmethod
-    async def _filter_persisted_results(results: list[KnowledgeSearchResult], knowledge_base_ids: list[int]) -> list[KnowledgeSearchResult]:
+    async def _filter_persisted_results(
+        results: list[KnowledgeSearchResult], knowledge_base_ids: list[int]
+    ) -> list[KnowledgeSearchResult]:
         if not results:
             return []
         async with async_db_session() as db:
@@ -196,7 +198,9 @@ class KnowledgeRetriever:
         adjusted_alpha = self.query_analyzer.adjust_alpha(self.base_alpha, query)
         if adjusted_alpha != self.base_alpha:
             analysis = self.query_analyzer.analyze(query)
-            logger.info(f"查询类型识别: {analysis.query_type} (置信度={analysis.confidence:.2f}), alpha调整: {self.base_alpha:.2f} → {adjusted_alpha:.2f}")
+            logger.info(
+                f"查询类型识别: {analysis.query_type} (置信度={analysis.confidence:.2f}), alpha调整: {self.base_alpha:.2f} → {adjusted_alpha:.2f}"
+            )
         return adjusted_alpha
 
     async def _vector_search(
@@ -251,7 +255,9 @@ class KnowledgeRetriever:
 
         sorted_chunks = sorted(scores.items(), key=lambda item: item[1], reverse=True)
         fused_ids = [chunk_id for chunk_id, _ in sorted_chunks]
-        logger.debug(f"RRF融合: 向量={len(vector_results)} BM25={len(bm25_results)} 去重后={len(fused_ids)} alpha={alpha:.2f}")
+        logger.debug(
+            f"RRF融合: 向量={len(vector_results)} BM25={len(bm25_results)} 去重后={len(fused_ids)} alpha={alpha:.2f}"
+        )
         return fused_ids
 
     @classmethod

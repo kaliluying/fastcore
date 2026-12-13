@@ -114,7 +114,9 @@ def validate_model_base_url(value: str, *, resolve_dns: bool = True) -> str:
         return normalized
 
     try:
-        addresses = {ipaddress.ip_address(result[4][0]) for result in socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)}
+        addresses = {
+            ipaddress.ip_address(result[4][0]) for result in socket.getaddrinfo(hostname, None, type=socket.SOCK_STREAM)
+        }
     except (OSError, ValueError) as exc:
         raise ValueError("API 地址主机无法解析") from exc
     if not addresses or any(_is_blocked_address(item) for item in addresses):
@@ -131,4 +133,12 @@ async def async_validate_model_base_url(value: str, *, resolve_dns: bool = True)
 
 def _is_blocked_address(address: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
     """判断模型端点解析后的地址是否为非公网地址。"""
-    return bool(address.is_private or address.is_loopback or address.is_link_local or address.is_reserved or address.is_multicast or address.is_unspecified or not address.is_global)
+    return bool(
+        address.is_private
+        or address.is_loopback
+        or address.is_link_local
+        or address.is_reserved
+        or address.is_multicast
+        or address.is_unspecified
+        or not address.is_global
+    )

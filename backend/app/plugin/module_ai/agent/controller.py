@@ -33,7 +33,9 @@ async def get_agent_run(run_id: str, auth: AgentAuth, after_seq: Annotated[int, 
 
 @AgentRouter.get("/capabilities", summary="当前账号可用的 AI 工具")
 async def agent_capabilities(auth: AgentAuth):
-    return SuccessResponse(data={"write_tools": sorted(name for name, spec in permitted_tools(auth).items() if spec.write)})
+    return SuccessResponse(
+        data={"write_tools": sorted(name for name, spec in permitted_tools(auth).items() if spec.write)}
+    )
 
 
 @AgentRouter.post("/runs/{run_id}/approvals/{approval_id}", summary="批准或拒绝写操作")

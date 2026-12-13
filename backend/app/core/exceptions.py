@@ -54,8 +54,12 @@ def handle_exception(app: FastAPI) -> None:
     async def custom_exception_handler(request: Request, exc: CustomException) -> JSONResponse:
         logger.error(
             "[自定义异常] {} {} | source={} | code={} | msg={} | data={}",
-            request.method, request.url.path,
-            _tb_source(exc), exc.code, exc.msg, exc.data,
+            request.method,
+            request.url.path,
+            _tb_source(exc),
+            exc.code,
+            exc.msg,
+            exc.data,
         )
         return ErrorResponse(msg=exc.msg, code=exc.code, status_code=exc.status_code)
 
@@ -63,7 +67,10 @@ def handle_exception(app: FastAPI) -> None:
     async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:
         logger.error(
             "[HTTP异常] {} {} | status_code={} | detail={}",
-            request.method, request.url.path, exc.status_code, exc.detail,
+            request.method,
+            request.url.path,
+            exc.status_code,
+            exc.detail,
         )
         return ErrorResponse(msg=exc.detail, status_code=exc.status_code)
 
@@ -78,7 +85,10 @@ def handle_exception(app: FastAPI) -> None:
             msg = msg[11:].lstrip(" ,")
         logger.error(
             "[参数验证异常] {} {} | msg={} | errors={}",
-            request.method, request.url.path, msg, exc.errors(),
+            request.method,
+            request.url.path,
+            msg,
+            exc.errors(),
         )
         return ErrorResponse(msg=str(msg), status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
 
@@ -86,7 +96,9 @@ def handle_exception(app: FastAPI) -> None:
     async def response_validation_handler(request: Request, exc: ResponseValidationError) -> JSONResponse:
         logger.error(
             "[响应验证异常] {} {} | errors={}",
-            request.method, request.url.path, exc.errors(),
+            request.method,
+            request.url.path,
+            exc.errors(),
         )
         return ErrorResponse(msg="服务器响应格式错误", status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)
 
@@ -95,7 +107,10 @@ def handle_exception(app: FastAPI) -> None:
         exc_type = type(exc).__name__
         logger.error(
             "[数据库异常] %s %s | type=%s | detail=%s",
-            request.method, request.url.path, exc_type, exc,
+            request.method,
+            request.url.path,
+            exc_type,
+            exc,
         )
 
         if isinstance(exc, IntegrityError):
@@ -118,12 +133,14 @@ def handle_exception(app: FastAPI) -> None:
         logger.error("[值异常] {} {} | msg={}", request.method, request.url.path, exc)
         return ErrorResponse(msg="请求参数或配置不合法", status_code=status.HTTP_400_BAD_REQUEST)
 
-
     @app.exception_handler(Exception)
     async def all_exception_handler(request: Request, exc: Exception) -> JSONResponse:
         exc_type = type(exc).__name__
         logger.error(
             "[未捕获异常] {} {} | type={} | detail={}",
-            request.method, request.url.path, exc_type, exc,
+            request.method,
+            request.url.path,
+            exc_type,
+            exc,
         )
         return ErrorResponse(msg="服务器内部错误", status_code=status.HTTP_500_INTERNAL_SERVER_ERROR)

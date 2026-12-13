@@ -334,7 +334,11 @@ async def fetch_qq_profile(access_token: str, app_id: str, openid: str) -> tuple
 
 def _validate_oauth_subject(subject: Any) -> str:
     """绑定字段容量固定，不清洗、截断或强制转换外部身份。"""
-    if not isinstance(subject, str) or not 1 <= len(subject) <= 32 or any(c.isspace() or not c.isprintable() for c in subject):
+    if (
+        not isinstance(subject, str)
+        or not 1 <= len(subject) <= 32
+        or any(c.isspace() or not c.isprintable() for c in subject)
+    ):
         raise CustomException(msg="OAuth 用户标识无效")
     return subject
 

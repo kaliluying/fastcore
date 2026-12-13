@@ -25,7 +25,8 @@ def verify_session_credentials(session_info: dict, user_id: int, password_hash: 
     fingerprint = session_info.get("credential_fingerprint")
     # Sessions from before this check must reauthenticate rather than acquire a new binding.
     if not isinstance(fingerprint, str) or not hmac.compare_digest(
-        fingerprint, credential_fingerprint(user_id, password_hash),
+        fingerprint,
+        credential_fingerprint(user_id, password_hash),
     ):
         raise CustomException(msg="登录凭证已变更，请重新登录", code=10401, status_code=401)
 

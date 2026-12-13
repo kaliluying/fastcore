@@ -58,8 +58,9 @@ class ChromaKnowledgeStore:
                 if stop.is_set():
                     return
                 batch = slice(start, start + limit)
-                self.collection.upsert(ids=ids[batch], embeddings=embeddings[batch],
-                                       documents=documents[batch], metadatas=metadatas[batch])
+                self.collection.upsert(
+                    ids=ids[batch], embeddings=embeddings[batch], documents=documents[batch], metadatas=metadatas[batch]
+                )
 
         # 等待可独立于 Task.cancel 存活的线程 Future，避免停机同时取消多个任务时提前清理。
         writer = asyncio.get_running_loop().run_in_executor(None, upsert)
@@ -78,7 +79,9 @@ class ChromaKnowledgeStore:
                 writer.exception()
             raise
 
-    async def query(self, *, query_embedding: list[float], knowledge_base_ids: list[int], top_k: int = 5) -> dict[str, Any]:
+    async def query(
+        self, *, query_embedding: list[float], knowledge_base_ids: list[int], top_k: int = 5
+    ) -> dict[str, Any]:
         return await anyio.to_thread.run_sync(
             lambda: self.collection.query(
                 query_embeddings=[query_embedding],
@@ -104,7 +107,7 @@ class ChromaKnowledgeStore:
         def delete() -> None:
             limit = self.client.get_max_batch_size()
             for start in range(0, len(ids), limit):
-                self.collection.delete(ids=ids[start:start + limit])
+                self.collection.delete(ids=ids[start : start + limit])
 
         await anyio.to_thread.run_sync(delete)
 

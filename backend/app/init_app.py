@@ -175,7 +175,12 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[Any, Any]:
         if limiter_attempted:
             cleanups.append(("请求限流器", FastAPILimiter.close))
         if events_attempted and getattr(app.state, "redis", None) is not None:
-            cleanups.append(("全局事件", lambda: import_modules_async(modules=settings.EVENT_LIST, desc="全局事件", app=app, status=False)))
+            cleanups.append(
+                (
+                    "全局事件",
+                    lambda: import_modules_async(modules=settings.EVENT_LIST, desc="全局事件", app=app, status=False),
+                )
+            )
         cleanups.append(("数据库引擎", async_engine.dispose))
         errors: list[BaseException] = []
         for name, cleanup in cleanups:

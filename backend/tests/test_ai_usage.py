@@ -19,12 +19,14 @@ CONFIG = ChatModelRuntimeConfig("openai", "https://fixture.invalid/v1", "fixture
 
 async def test_atomic_daily_allowance_and_independent_durable_ledger(usage_storage):
     await usage.set_quota(1, 3)
+
     async def attempt():
         try:
             return await usage.reserve_call(CONFIG, "tools")
         except CustomException as exc:
             assert exc.status_code == 429
             return None
+
     ids = await asyncio.gather(*[attempt() for _ in range(20)])
     assert len([value for value in ids if value]) == 3
     summary = await usage.usage_summary(1, usage.usage_day())
@@ -42,8 +44,10 @@ async def test_zero_quota_and_missing_identity_never_reach_provider(usage_storag
     called = []
     model = object.__new__(rag.LangChainChatModel)
     model.config = CONFIG
+
     async def invoke(*args):
         called.append(args)
+
     model.llm = SimpleNamespace(ainvoke=invoke)
     await usage.set_quota(1, 0)
     with pytest.raises(CustomException, match="额度"):
@@ -63,12 +67,15 @@ async def test_success_failure_cancellation_stream_and_tools_each_count(usage_st
             if messages[0].content == "cancel":
                 raise asyncio.CancelledError
             return AIMessage(content="ok", usage_metadata={"input_tokens": 2, "output_tokens": 3, "total_tokens": 5})
+
         async def astream(self, _messages):
             yield AIMessageChunk(content="one")
             yield AIMessageChunk(content="two")
             yield AIMessageChunk(content="", usage_metadata={"input_tokens": 4, "output_tokens": 6, "total_tokens": 10})
+
         def bind_tools(self, tools):
             return self
+
     model = object.__new__(rag.LangChainChatModel)
     model.config, model.llm = CONFIG, Client()
     assert await model.complete("ok") == "ok"
@@ -86,7 +93,16 @@ async def test_success_failure_cancellation_stream_and_tools_each_count(usage_st
         assert await model.complete("extract") == "ok"
     async with usage_storage() as db:
         rows = list((await db.scalars(select(AiUsageRecordModel).order_by(AiUsageRecordModel.id))).all())
-    assert [row.status for row in rows] == ["succeeded", "failed", "cancelled", "succeeded", "succeeded", "succeeded", "cancelled", "succeeded"]
+    assert [row.status for row in rows] == [
+        "succeeded",
+        "failed",
+        "cancelled",
+        "succeeded",
+        "succeeded",
+        "succeeded",
+        "cancelled",
+        "succeeded",
+    ]
     assert rows[3].total_tokens == 10
     assert rows[1].total_tokens is None and rows[6].total_tokens is None
     assert rows[-1].purpose == "memory"
@@ -97,7 +113,9 @@ async def test_final_write_failure_retains_pending_without_failing_answer(usage_
     original = usage.async_db_session
     async with usage.provider_call(CONFIG, "chat") as outcome:
         outcome["response"] = AIMessage(content="answer")
-        monkeypatch.setattr(usage, "async_db_session", lambda: (_ for _ in ()).throw(RuntimeError("synthetic storage failure")))
+        monkeypatch.setattr(
+            usage, "async_db_session", lambda: (_ for _ in ()).throw(RuntimeError("synthetic storage failure"))
+        )
     monkeypatch.setattr(usage, "async_db_session", original)
     summary = await usage.usage_summary(1, usage.usage_day())
     assert summary["calls"] == 1 and summary["items"][0]["status"] == "pending"
@@ -113,7 +131,9 @@ async def test_tool_stream_accounts_usage_and_closes_on_consumer_cancel(usage_st
         async def astream(self, messages):
             try:
                 yield AIMessageChunk(content="公开摘要\n")
-                yield AIMessageChunk(content="", usage_metadata={"input_tokens": 4, "output_tokens": 6, "total_tokens": 10})
+                yield AIMessageChunk(
+                    content="", usage_metadata={"input_tokens": 4, "output_tokens": 6, "total_tokens": 10}
+                )
             finally:
                 closed.append(True)
 
@@ -126,7 +146,8 @@ async def test_tool_stream_accounts_usage_and_closes_on_consumer_cancel(usage_st
     async with usage_storage() as db:
         rows = list((await db.scalars(select(AiUsageRecordModel).order_by(AiUsageRecordModel.id))).all())
     assert [(item.status, item.total_tokens, item.purpose) for item in rows] == [
-        ("succeeded", 10, "tools"), ("cancelled", None, "tools"),
+        ("succeeded", 10, "tools"),
+        ("cancelled", None, "tools"),
     ]
     assert closed == [True, True]
     await usage.set_quota(1, 2)
@@ -135,12 +156,15 @@ async def test_tool_stream_accounts_usage_and_closes_on_consumer_cancel(usage_st
     assert closed == [True, True]
 
 
-@pytest.mark.parametrize("metadata,expected", [
-    ({"token_usage": {"prompt_tokens": 3, "completion_tokens": 5, "total_tokens": 8}}, (3, 5, 8)),
-    ({"usage": {"input_tokens": 4, "output_tokens": 6}}, (4, 6, None)),
-    ({"usage": {"input_tokens": False, "output_tokens": -1, "total_tokens": "3"}}, (None, None, None)),
-    ({}, (None, None, None)),
-])
+@pytest.mark.parametrize(
+    "metadata,expected",
+    [
+        ({"token_usage": {"prompt_tokens": 3, "completion_tokens": 5, "total_tokens": 8}}, (3, 5, 8)),
+        ({"usage": {"input_tokens": 4, "output_tokens": 6}}, (4, 6, None)),
+        ({"usage": {"input_tokens": False, "output_tokens": -1, "total_tokens": "3"}}, (None, None, None)),
+        ({}, (None, None, None)),
+    ],
+)
 def test_provider_token_metadata_only_uses_reported_numbers(metadata, expected):
     assert tuple(usage.provider_tokens(SimpleNamespace(response_metadata=metadata)).values()) == expected
 
@@ -157,6 +181,7 @@ def test_usage_migration_existing_database_is_idempotent_and_keeps_quota(monkeyp
     import sqlalchemy as sa
     from alembic.migration import MigrationContext
     from alembic.operations import Operations
+
     migration = import_module("app.alembic.versions.20261011_ai_usage")
     engine = sa.create_engine("sqlite:///:memory:")
     with engine.begin() as connection:

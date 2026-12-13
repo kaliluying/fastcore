@@ -37,7 +37,12 @@ async def test_context_is_shared_private_expiring_and_filters_only():
 
 
 async def collect(auth, **kwargs):
-    return [event async for event in service.ChatService(auth).chat_query(ChatQuerySchema(message="缩小到15分钟", **kwargs), structured=True)]
+    return [
+        event
+        async for event in service.ChatService(auth).chat_query(
+            ChatQuerySchema(message="缩小到15分钟", **kwargs), structured=True
+        )
+    ]
 
 
 async def test_immediate_followup_is_not_blocked_by_local_cooldown(log_chat):
@@ -52,7 +57,9 @@ async def test_immediate_followup_is_not_blocked_by_local_cooldown(log_chat):
 async def test_followup_uses_only_previous_filters_and_reads_fresh_logs(log_chat, monkeypatch):
     auth, _ = log_chat
     owner = (auth.user.id, auth.session_id)
-    token = await service.log_query_contexts.put(auth.redis, owner, RuntimeLogQuerySchema(minutes=60, keyword="LOG-ACCEPTANCE-42", correlation_id="abcd1234"))
+    token = await service.log_query_contexts.put(
+        auth.redis, owner, RuntimeLogQuerySchema(minutes=60, keyword="LOG-ACCEPTANCE-42", correlation_id="abcd1234")
+    )
     initial_messages = []
 
     class Model:
@@ -61,7 +68,16 @@ async def test_followup_uses_only_previous_filters_and_reads_fresh_logs(log_chat
                 assert "[REDACTED]" in messages[-1].content
                 return AIMessage(content="本轮证据 [1]")
             initial_messages.extend(messages)
-            return AIMessage(content="", tool_calls=[{"name": "query_runtime_logs", "id": "followup", "args": {"minutes": 15, "keyword": "LOG-ACCEPTANCE-42", "correlation_id": "abcd1234"}}])
+            return AIMessage(
+                content="",
+                tool_calls=[
+                    {
+                        "name": "query_runtime_logs",
+                        "id": "followup",
+                        "args": {"minutes": 15, "keyword": "LOG-ACCEPTANCE-42", "correlation_id": "abcd1234"},
+                    }
+                ],
+            )
 
     monkeypatch.setattr(rag, "get_cached_chat_model", Model)
     persistence = Mock(side_effect=AssertionError("Followup must remain ephemeral"))
@@ -102,7 +118,11 @@ async def test_invalid_followup_never_routes_or_reads(log_chat, monkeypatch, sce
 @pytest.mark.parametrize("with_context", [False, True])
 async def test_tool_failure_falls_back_only_without_log_context(log_chat, monkeypatch, with_context):
     auth, _ = log_chat
-    token = await service.log_query_contexts.put(auth.redis, (auth.user.id, auth.session_id), RuntimeLogQuerySchema()) if with_context else None
+    token = (
+        await service.log_query_contexts.put(auth.redis, (auth.user.id, auth.session_id), RuntimeLogQuerySchema())
+        if with_context
+        else None
+    )
     model = SimpleNamespace(request_tools=AsyncMock(side_effect=NotImplementedError("private-provider-secret")))
     monkeypatch.setattr(rag, "get_cached_chat_model", lambda: model)
     persistence = Mock(side_effect=AssertionError("Degraded answers must not persist"))

@@ -18,6 +18,7 @@ class RedisInitKeyConfig(Enum):
     USER_SESSION = {"key": "user_session", "remark": "用户会话信息"}
     ONLINE_SESSIONS = {"key": "online_sessions", "remark": "在线会话索引"}
     CAPTCHA_CODES = {"key": "captcha_codes", "remark": "图片验证码"}
+
     @property
     def key(self) -> str:
         """获取 Redis 键名。

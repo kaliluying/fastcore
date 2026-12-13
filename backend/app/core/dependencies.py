@@ -92,9 +92,7 @@ async def _decode_token_info(token: str, redis: Redis) -> tuple[dict, str]:
         raise CustomException(msg="非法凭证", code=10401, status_code=401)
 
     session_id = payload.sub
-    raw = await RedisCURD(redis).get(
-        f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}"
-    )
+    raw = await RedisCURD(redis).get(f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}")
     if not raw:
         raise CustomException(msg="认证已失效", code=10401, status_code=401)
 
@@ -112,9 +110,7 @@ async def _check_token_online(redis: Redis, session_id: str) -> None:
         redis: Redis 连接
         session_id: 会话 ID
     """
-    online_ok = await RedisCURD(redis).exists(
-        key=f"{RedisInitKeyConfig.ACCESS_TOKEN.key}:{session_id}"
-    )
+    online_ok = await RedisCURD(redis).exists(key=f"{RedisInitKeyConfig.ACCESS_TOKEN.key}:{session_id}")
     if not online_ok:
         raise CustomException(msg="认证已失效", code=10401, status_code=401)
 
@@ -129,9 +125,7 @@ async def _try_sliding_refresh(redis: Redis, session_id: str) -> None:
     if not settings.TOKEN_SLIDING_EXPIRE:
         return
 
-    ttl = await RedisCURD(redis).ttl(
-        key=f"{RedisInitKeyConfig.ACCESS_TOKEN.key}:{session_id}"
-    )
+    ttl = await RedisCURD(redis).ttl(key=f"{RedisInitKeyConfig.ACCESS_TOKEN.key}:{session_id}")
     if ttl > 0 and ttl < settings.ACCESS_TOKEN_EXPIRE_SECONDS // 2:
         await RedisCURD(redis).expire(
             key=f"{RedisInitKeyConfig.ACCESS_TOKEN.key}:{session_id}",
@@ -254,11 +248,19 @@ async def _load_authenticated_user(user_id: int, db: AsyncSession | None = None,
     if not isinstance(user_id, int) or isinstance(user_id, bool) or user_id <= 0:
         raise CustomException(msg="认证已失效", code=10401, status_code=401)
     if db is not None:
-        user = await _load_user_from_db(db, user_id=user_id) if load_menus else await _load_user_from_db(db, user_id=user_id, load_menus=False)
+        user = (
+            await _load_user_from_db(db, user_id=user_id)
+            if load_menus
+            else await _load_user_from_db(db, user_id=user_id, load_menus=False)
+        )
         db.expunge_all()
         return user
     async with async_db_session() as auth_db:
-        return await _load_user_from_db(auth_db, user_id=user_id) if load_menus else await _load_user_from_db(auth_db, user_id=user_id, load_menus=False)
+        return (
+            await _load_user_from_db(auth_db, user_id=user_id)
+            if load_menus
+            else await _load_user_from_db(auth_db, user_id=user_id, load_menus=False)
+        )
 
 
 async def _load_user_with_cached_permissions(
@@ -283,7 +285,6 @@ async def _load_user_with_cached_permissions(
     return user, permission_map, menu_ids
 
 
-
 _PASSWORD_CHANGE_ALLOW = {
     ("PUT", "/system/user/password/change"),
     ("POST", "/system/auth/logout"),
@@ -300,7 +301,7 @@ def _enforce_password_change(request: Request, user) -> None:
     path = request.url.path
     marker = "/system/"
     if marker in path:
-        path = path[path.index(marker):]
+        path = path[path.index(marker) :]
     if (request.method.upper(), path) in _PASSWORD_CHANGE_ALLOW:
         return
     raise CustomException(msg="请先修改密码", code=10403, status_code=403)
@@ -410,7 +411,9 @@ async def get_current_user(
         await enforce_session_max_lifetime(user_info, redis, session_id)
         await _try_sliding_refresh(redis, session_id)
 
-    user, permission_map, menu_ids = await _load_user_with_cached_permissions(user_info.get("user_id"), db=db, redis=redis)
+    user, permission_map, menu_ids = await _load_user_with_cached_permissions(
+        user_info.get("user_id"), db=db, redis=redis
+    )
     verify_session_credentials(user_info, user.id, user.password)
 
     # 设置请求上下文（仅在当前 request 对象上，业务方通过 request.state.ctx 读取）
@@ -511,7 +514,11 @@ class AuthPermission:
             raise CustomException(msg="无权限操作", code=10403, status_code=403)
 
         # 收集角色菜单权限；若已显式传入 permission_map 或已由认证阶段填充 menu_ids，则不再访问可能未加载的 role.menus。
-        role_perms = auth.permission_map if (auth.permission_map or auth.menu_ids is not None) else _build_permission_map(auth.user)
+        role_perms = (
+            auth.permission_map
+            if (auth.permission_map or auth.menu_ids is not None)
+            else _build_permission_map(auth.user)
+        )
 
         if not role_perms:
             raise CustomException(msg="无权限操作", code=10403, status_code=403)

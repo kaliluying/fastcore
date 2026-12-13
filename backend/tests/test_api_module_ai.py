@@ -27,10 +27,7 @@ class TestKnowledgeStats:
         }
         assert all(isinstance(value, int) and value >= 0 for value in stats.values())
         assert (
-            stats["indexed_documents"]
-            + stats["processing_documents"]
-            + stats["failed_documents"]
-            <= stats["documents"]
+            stats["indexed_documents"] + stats["processing_documents"] + stats["failed_documents"] <= stats["documents"]
         )
 
     def test_knowledge_stats_requires_auth(self, ai_client: TestClient) -> None:
@@ -47,7 +44,16 @@ class TestAiChat:
         assert created["title"] == "测试会话"
         session_id = created["session_id"]
         assert created["runs"] == created["messages"] == []
-        for field in ("agent_id", "team_id", "workflow_id", "agent_data", "team_data", "workflow_data", "metadata", "summary"):
+        for field in (
+            "agent_id",
+            "team_id",
+            "workflow_id",
+            "agent_data",
+            "team_data",
+            "workflow_data",
+            "metadata",
+            "summary",
+        ):
             assert created[field] is None
         try:
             listing = ai_client.get("/ai/chat/list", headers=auth_headers)
@@ -57,7 +63,9 @@ class TestAiChat:
             detail = ai_client.get(f"/ai/chat/detail/{session_id}", headers=auth_headers)
             assert detail.status_code == 200
             assert detail.json()["data"] == created
-            assert_route(ai_client, "PUT", f"/ai/chat/update/{session_id}", auth=auth_headers, json={"title": " 更新会话 "})
+            assert_route(
+                ai_client, "PUT", f"/ai/chat/update/{session_id}", auth=auth_headers, json={"title": " 更新会话 "}
+            )
             updated = ai_client.get(f"/ai/chat/detail/{session_id}", headers=auth_headers)
             assert updated.status_code == 200
             assert updated.json()["data"]["title"] == "更新会话"
@@ -65,7 +73,9 @@ class TestAiChat:
             assert_route(ai_client, "DELETE", "/ai/chat/delete", auth=auth_headers, json=[session_id])
 
     @pytest.mark.parametrize("title", ["", "   ", " " + "字" * 200])
-    def test_create_and_update_reject_invalid_titles(self, ai_client: TestClient, auth_headers: dict, title: str) -> None:
+    def test_create_and_update_reject_invalid_titles(
+        self, ai_client: TestClient, auth_headers: dict, title: str
+    ) -> None:
         for method, path in [("POST", "/ai/chat/create"), ("PUT", "/ai/chat/update/unused")]:
             assert_route(ai_client, method, path, auth=auth_headers, json={"title": title}, expected_status=422)
 

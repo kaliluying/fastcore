@@ -43,7 +43,12 @@ def module_name(path: Path) -> str:
 
 
 def file_imports(path: Path, *, top_level_only: bool = False):
-    return imports(path.read_text(encoding="utf-8-sig"), module_name(path), package=path.name == "__init__.py", top_level_only=top_level_only)
+    return imports(
+        path.read_text(encoding="utf-8-sig"),
+        module_name(path),
+        package=path.name == "__init__.py",
+        top_level_only=top_level_only,
+    )
 
 
 def test_explicit_top_level_app_imports_are_acyclic():
@@ -71,7 +76,10 @@ def test_ai_submodules_use_public_interfaces_in_one_direction(source):
             sibling = target.removeprefix(f"{AI}.").split(".")[0]
             if sibling not in AI_DEPENDENCIES or sibling == source:
                 continue
-            if not any(target == f"{AI}.{allowed}" or target.startswith(f"{AI}.{allowed}.") for allowed in AI_DEPENDENCIES[source]):
+            if not any(
+                target == f"{AI}.{allowed}" or target.startswith(f"{AI}.{allowed}.")
+                for allowed in AI_DEPENDENCIES[source]
+            ):
                 violations.append(f"{path.relative_to(APP)}:{line} -> {target}")
     assert not violations, "\n".join(violations)
 
@@ -87,14 +95,17 @@ def test_common_infrastructure_does_not_import_business_modules():
     assert not violations, "\n".join(violations)
 
 
-@pytest.mark.parametrize("statement", [
-    "from app.plugin.module_ai.chat.model import ChatSessionModel",
-    "from ..chat.model import ChatSessionModel",
-    "from ..chat import model",
-    "from .. import chat",
-    "import app.plugin.module_ai.chat.model as chat_model",
-    "def load():\n    from ..chat import model",
-])
+@pytest.mark.parametrize(
+    "statement",
+    [
+        "from app.plugin.module_ai.chat.model import ChatSessionModel",
+        "from ..chat.model import ChatSessionModel",
+        "from ..chat import model",
+        "from .. import chat",
+        "import app.plugin.module_ai.chat.model as chat_model",
+        "def load():\n    from ..chat import model",
+    ],
+)
 def test_import_check_resolves_absolute_relative_and_local_imports(statement):
     targets = {target for target, _ in imports(statement, f"{AI}.memory.worker")}
     assert any(target == f"{AI}.chat" or target.startswith(f"{AI}.chat.") for target in targets)

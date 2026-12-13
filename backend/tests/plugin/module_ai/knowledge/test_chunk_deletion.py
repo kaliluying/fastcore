@@ -16,7 +16,9 @@ async def test_delete_chunks_preserves_other_generations_and_documents(backend, 
         monkeypatch.setenv("ANONYMIZED_TELEMETRY", "False")
         store = ChromaKnowledgeStore(persist_dir=str(tmp_path / "chroma"))
         await store.upsert_chunks(
-            ids=ids, embeddings=[[0.5, 0.5]] * 3, documents=["共同标记"] * 3,
+            ids=ids,
+            embeddings=[[0.5, 0.5]] * 3,
+            documents=["共同标记"] * 3,
             metadatas=[{"knowledge_base_id": 1, "document_id": document_id} for document_id in [1, 1, 2]],
         )
 
@@ -24,10 +26,12 @@ async def test_delete_chunks_preserves_other_generations_and_documents(backend, 
             return set((await store.get_by_ids(ids))["ids"])
     else:
         store = BM25KnowledgeIndex(index_dir=str(tmp_path / "bm25"), tokenizer="char")
-        await store.add_chunks([
-            {"id": chunk_id, "content": "共同标记", "knowledge_base_id": 1, "document_id": document_id}
-            for chunk_id, document_id in zip(ids, [1, 1, 2], strict=True)
-        ])
+        await store.add_chunks(
+            [
+                {"id": chunk_id, "content": "共同标记", "knowledge_base_id": 1, "document_id": document_id}
+                for chunk_id, document_id in zip(ids, [1, 1, 2], strict=True)
+            ]
+        )
 
         async def remaining_ids():
             return {hit["chunk_id"] for hit in await store.search(query="共同标记", knowledge_base_ids=[1])}
@@ -49,8 +53,7 @@ async def test_chroma_splits_upsert_and_cleanup_at_client_limit(tmp_path, monkey
     delete = Mock(wraps=store.collection.delete)
     monkeypatch.setattr(store.collection, "upsert", upsert)
     monkeypatch.setattr(store.collection, "delete", delete)
-    await store.upsert_chunks(ids=ids, embeddings=[[1.0, 0.0]] * 3, documents=texts,
-                              metadatas=[{"document_id": 1}] * 3)
+    await store.upsert_chunks(ids=ids, embeddings=[[1.0, 0.0]] * 3, documents=texts, metadatas=[{"document_id": 1}] * 3)
     assert [call.kwargs["ids"] for call in upsert.call_args_list] == [ids[:2], ids[2:]]
     assert (await store.get_by_ids(ids))["documents"] == texts
     await store.delete_chunks(ids)
@@ -74,9 +77,14 @@ async def test_cancelled_chroma_upsert_joins_worker_before_cleanup(tmp_path, mon
 
     monkeypatch.setattr(store.collection, "upsert", pause_second_batch)
     existing_tasks = asyncio.all_tasks()
-    write = asyncio.create_task(store.upsert_chunks(
-        ids=ids, embeddings=[[1.0, 0.0]] * 2, documents=ids, metadatas=[{"document_id": 1}] * 2,
-    ))
+    write = asyncio.create_task(
+        store.upsert_chunks(
+            ids=ids,
+            embeddings=[[1.0, 0.0]] * 2,
+            documents=ids,
+            metadatas=[{"document_id": 1}] * 2,
+        )
+    )
     try:
         await asyncio.wait_for(entered.wait(), timeout=5)
         write.cancel()

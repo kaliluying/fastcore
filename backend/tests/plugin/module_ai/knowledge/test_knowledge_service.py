@@ -48,7 +48,9 @@ def test_knowledge_base_output_exposes_index_status_counts():
         failed_document_count=1,
     )
 
-    assert data.model_dump(include={"document_count", "indexed_document_count", "indexing_document_count", "failed_document_count"}) == {
+    assert data.model_dump(
+        include={"document_count", "indexed_document_count", "indexing_document_count", "failed_document_count"}
+    ) == {
         "document_count": 4,
         "indexed_document_count": 2,
         "indexing_document_count": 1,
@@ -249,7 +251,11 @@ async def test_bm25_retrieval_test_skips_vector_dependencies(monkeypatch):
             ]
 
     monkeypatch.setattr(service_module.settings, "RETRIEVAL_MODE", "bm25")
-    monkeypatch.setattr(service_module.KnowledgeRetriever, "_filter_persisted_results", AsyncMock(side_effect=lambda results, _ids: results))
+    monkeypatch.setattr(
+        service_module.KnowledgeRetriever,
+        "_filter_persisted_results",
+        AsyncMock(side_effect=lambda results, _ids: results),
+    )
     result = await KnowledgeService(
         AuthSchema(),
         store=VectorDependency(),
@@ -344,7 +350,11 @@ async def test_hybrid_retrieval_response_uses_knowledge_search_results(monkeypat
     monkeypatch.setattr(service_module.settings, "HYBRID_ALPHA", 0.5)
     monkeypatch.setattr(service_module.settings, "RETRIEVAL_CANDIDATE_MULTIPLIER", 4)
     monkeypatch.setattr(service_module.settings, "RETRIEVAL_AUTO_ADJUST_ALPHA", False)
-    monkeypatch.setattr(service_module.KnowledgeRetriever, "_filter_persisted_results", AsyncMock(side_effect=lambda results, _ids: results))
+    monkeypatch.setattr(
+        service_module.KnowledgeRetriever,
+        "_filter_persisted_results",
+        AsyncMock(side_effect=lambda results, _ids: results),
+    )
     result = await KnowledgeService(
         AuthSchema(),
         store=ChromaStore(),

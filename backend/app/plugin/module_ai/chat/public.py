@@ -44,19 +44,29 @@ async def prepare_tool_model(auth: AuthSchema) -> ToolChatModel:
         if auth.db is not None:
             await auth.db.rollback()
     if not config.api_key.strip() or config.api_key.strip() == "your_api_key":
-        raise CustomException(msg="AI 服务未配置有效 API Key，请先在模型配置中填写。", data={"error_code": "model_config_invalid"})
+        raise CustomException(
+            msg="AI 服务未配置有效 API Key，请先在模型配置中填写。", data={"error_code": "model_config_invalid"}
+        )
     if not config.model.strip():
-        raise CustomException(msg="AI 服务未配置对话模型，请先在模型配置中填写模型名称。", data={"error_code": "model_config_invalid"})
+        raise CustomException(
+            msg="AI 服务未配置对话模型，请先在模型配置中填写模型名称。", data={"error_code": "model_config_invalid"}
+        )
     if not config.base_url.strip():
-        raise CustomException(msg="AI 服务未配置接口地址，请先在模型配置中填写。", data={"error_code": "model_config_invalid"})
+        raise CustomException(
+            msg="AI 服务未配置接口地址，请先在模型配置中填写。", data={"error_code": "model_config_invalid"}
+        )
     try:
         await async_validate_model_base_url(config.base_url.strip())
     except ValueError:
-        raise CustomException(msg="AI 服务接口地址不符合安全策略，请检查主机白名单配置。", data={"error_code": "model_config_invalid"}) from None
+        raise CustomException(
+            msg="AI 服务接口地址不符合安全策略，请检查主机白名单配置。", data={"error_code": "model_config_invalid"}
+        ) from None
     return rag.get_cached_chat_model()
 
 
-async def authorize_runtime_log_access(auth: AuthSchema, *, token_checker: Callable[[Any, str], Awaitable[None]] | None = None) -> None:
+async def authorize_runtime_log_access(
+    auth: AuthSchema, *, token_checker: Callable[[Any, str], Awaitable[None]] | None = None
+) -> None:
     """复查在线会话、凭据指纹和当前超管资格。"""
     if getattr(getattr(auth, "user", None), "is_superuser", False) is not True:
         raise CustomException(msg="仅超级管理员可分析运行日志", status_code=403)
@@ -77,7 +87,14 @@ async def authorize_runtime_log_access(auth: AuthSchema, *, token_checker: Calla
     current_user = await _load_authenticated_user(auth.user.id)
     verify_session_credentials(session_info, current_user.id, current_user.password)
     try:
-        allowed = await auth.db.scalar(select(UserModel.id).where(UserModel.id == current_user.id, UserModel.is_superuser.is_(True), UserModel.is_deleted.is_(False), UserModel.status == 0))
+        allowed = await auth.db.scalar(
+            select(UserModel.id).where(
+                UserModel.id == current_user.id,
+                UserModel.is_superuser.is_(True),
+                UserModel.is_deleted.is_(False),
+                UserModel.status == 0,
+            )
+        )
     finally:
         await auth.db.rollback()
     if allowed is None:
@@ -87,9 +104,13 @@ async def authorize_runtime_log_access(auth: AuthSchema, *, token_checker: Calla
 async def query_runtime_logs(auth: AuthSchema, filters: RuntimeLogQuerySchema | dict) -> dict:
     """严格校验参数并在读取前后重新授权，撤权后的结果不得返回。"""
     try:
-        query = RuntimeLogQuerySchema.model_validate(filters.model_dump() if isinstance(filters, RuntimeLogQuerySchema) else filters, strict=True)
+        query = RuntimeLogQuerySchema.model_validate(
+            filters.model_dump() if isinstance(filters, RuntimeLogQuerySchema) else filters, strict=True
+        )
     except ValidationError:
-        raise CustomException(msg="日志工具参数不符合安全范围", status_code=422, data={"error_code": "invalid_tool_args"}) from None
+        raise CustomException(
+            msg="日志工具参数不符合安全范围", status_code=422, data={"error_code": "invalid_tool_args"}
+        ) from None
     query.keyword = redact_log_text(query.keyword)
     await authorize_runtime_log_access(auth)
     result = await _query_runtime_logs(auth, query)
@@ -109,4 +130,8 @@ async def get_saved_answer(auth: AuthSchema, *, session_id: str, run_id: str) ->
     question = next((message for message in messages if message.get("role") == "user"), {})
     if not answer:
         raise CustomException(msg="该记录没有可评价的回答", status_code=422)
-    return {"question": question.get("content", ""), "answer": answer.get("content", ""), "citations": answer.get("citations", [])}
+    return {
+        "question": question.get("content", ""),
+        "answer": answer.get("content", ""),
+        "citations": answer.get("citations", []),
+    }

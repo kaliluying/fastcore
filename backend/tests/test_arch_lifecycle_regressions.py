@@ -110,7 +110,8 @@ async def test_all_module_shutdown_hooks_run_after_a_hook_fails(monkeypatch):
             raise RuntimeError("synthetic hook failure")
 
     monkeypatch.setattr(
-        modules, "get_modules",
+        modules,
+        "get_modules",
         lambda: (
             modules.ModuleSpec(name="one", shutdown_hooks=("one:stop",)),
             modules.ModuleSpec(name="two", shutdown_hooks=("two:fail", "two:stop")),
@@ -170,7 +171,11 @@ async def test_migration_child_does_not_reacquire_lock_or_reseed(monkeypatch):
 
     seed = AsyncMock(side_effect=AssertionError("migration must not replay seeds"))
     monkeypatch.setattr(InitializeData, "init_db", seed)
-    monkeypatch.setattr(startup_policy, "validate_database_schema", AsyncMock(side_effect=AssertionError("migration must not bootstrap")))
+    monkeypatch.setattr(
+        startup_policy,
+        "validate_database_schema",
+        AsyncMock(side_effect=AssertionError("migration must not bootstrap")),
+    )
     await startup_policy._bootstrap(migrate_only=True)
     upgrade.assert_awaited_once()
     seed.assert_not_awaited()
@@ -187,7 +192,9 @@ async def test_health_probes_bypass_business_limits_and_report_redis_failure(mon
     monkeypatch.setattr(init_app.RateLimiter, "__call__", limited)
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'health.db'}")
     monkeypatch.setattr(health, "async_db_session", async_sessionmaker(engine))
-    redis = SimpleNamespace(ping=AsyncMock(side_effect=None if redis_available else ConnectionError("synthetic Redis outage")))
+    redis = SimpleNamespace(
+        ping=AsyncMock(side_effect=None if redis_available else ConnectionError("synthetic Redis outage"))
+    )
     app = FastAPI()
     app.state.redis = redis
     init_app.register_routers(app)

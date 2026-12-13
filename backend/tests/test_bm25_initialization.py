@@ -60,7 +60,9 @@ def test_concurrent_first_initialization_preserves_both_commits(tmp_path):
     first_missing = ctx.Event()
     contender_progress = ctx.Event()
     first = ctx.Process(target=_initialize_and_commit, args=(str(tmp_path), "first", first_missing, contender_progress))
-    second = ctx.Process(target=_initialize_and_commit, args=(str(tmp_path), "second", first_missing, contender_progress))
+    second = ctx.Process(
+        target=_initialize_and_commit, args=(str(tmp_path), "second", first_missing, contender_progress)
+    )
     started = []
     try:
         first.start()

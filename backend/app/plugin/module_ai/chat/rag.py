@@ -64,7 +64,9 @@ class ToolChatModel(ChatModel, Protocol):
     async def request_tools(self, messages: list[BaseMessage], tools: list[dict[str, Any]]) -> AIMessage:
         """返回文本和结构化工具调用，同时保留服务商消息。"""
 
-    def stream_tools(self, messages: list[BaseMessage], tools: list[dict[str, Any]]) -> AsyncGenerator[AIMessageChunk, None]:
+    def stream_tools(
+        self, messages: list[BaseMessage], tools: list[dict[str, Any]]
+    ) -> AsyncGenerator[AIMessageChunk, None]:
         """逐块返回公开文本及工具协议；调用方负责归并和过滤。"""
 
 
@@ -207,7 +209,9 @@ class RagPromptBuilder:
         if profile_text:
             prompt_parts.append("\n【个人中心信息——仅作为用户自述背景参考】\n")
             prompt_parts.append(profile_text)
-            prompt_parts.append("\n请把这些信息作为背景线索使用；如果与用户本轮描述或材料内容矛盾，请提示用户核对，不要直接替用户下最终结论。\n")
+            prompt_parts.append(
+                "\n请把这些信息作为背景线索使用；如果与用户本轮描述或材料内容矛盾，请提示用户核对，不要直接替用户下最终结论。\n"
+            )
 
         # ── 长期记忆：用户偏好/事实/工作规则 ──
         if memories:
@@ -296,7 +300,11 @@ class RagPromptBuilder:
                     header += f"\n    关键词: {keywords}"
             else:
                 # 回退时将全部元数据展示为扁平的 key=value 键值对。
-                flat = ", ".join(f"{key}={value}" for key, value in meta.items() if key not in ("distance", "chunk_index", "document_id", "knowledge_base_id"))
+                flat = ", ".join(
+                    f"{key}={value}"
+                    for key, value in meta.items()
+                    if key not in ("distance", "chunk_index", "document_id", "knowledge_base_id")
+                )
                 header = f"[{index}]" + (f" ({flat})" if flat else "")
 
             lines.append(f"{header}\n{_clip(doc.content, MAX_DOCUMENT_CHARS)}")
@@ -348,7 +356,9 @@ class LangChainChatModel:
             async with aclosing(self.llm.astream([HumanMessage(content=prompt)])) as chunks:
                 async for chunk in chunks:
                     previous = outcome["response"]
-                    outcome["response"] = previous + chunk if previous is not None and hasattr(previous, "__add__") else chunk
+                    outcome["response"] = (
+                        previous + chunk if previous is not None and hasattr(previous, "__add__") else chunk
+                    )
                     text = content_to_text(chunk.content)
                     if text:
                         yield text
@@ -359,7 +369,9 @@ class LangChainChatModel:
             outcome["response"] = response
             return response
 
-    async def stream_tools(self, messages: list[BaseMessage], tools: list[dict[str, Any]]) -> AsyncGenerator[AIMessageChunk, None]:
+    async def stream_tools(
+        self, messages: list[BaseMessage], tools: list[dict[str, Any]]
+    ) -> AsyncGenerator[AIMessageChunk, None]:
         async with provider_call(self.config, "tools") as outcome:
             async with aclosing(self.llm.bind_tools(tools).astream(messages)) as chunks:
                 async for chunk in chunks:
@@ -491,7 +503,11 @@ class RagChatChain:
                 "id": str(index + 1),
                 "title": str(document.metadata.get("file_name") or document.metadata.get("name") or "知识片段"),
                 "snippet": _clip(document.content, MAX_DOCUMENT_CHARS),
-                **{key: document.metadata[key] for key in ("knowledge_base_id", "document_id", "chunk_index") if key in document.metadata},
+                **{
+                    key: document.metadata[key]
+                    for key in ("knowledge_base_id", "document_id", "chunk_index")
+                    if key in document.metadata
+                },
             }
             for index, document in enumerate(documents)
         ]
@@ -563,7 +579,11 @@ class RagChatChain:
 def _extract_user_profile(user: Any | None) -> dict[str, Any]:
     if user is None:
         return {}
-    return {field_name: value for field_name in ("name", "mobile", "email", "description") if (value := getattr(user, field_name, None)) not in (None, "")}
+    return {
+        field_name: value
+        for field_name in ("name", "mobile", "email", "description")
+        if (value := getattr(user, field_name, None)) not in (None, "")
+    }
 
 
 def create_rag_chain(db: Any | None = None, auth: Any | None = None) -> RagChatChain:
@@ -586,7 +606,9 @@ def create_rag_chain(db: Any | None = None, auth: Any | None = None) -> RagChatC
         alpha=0.0 if search_mode == "bm25" else settings.HYBRID_ALPHA,
         top_k=settings.RETRIEVAL_TOP_K,
         candidate_multiplier=settings.RETRIEVAL_CANDIDATE_MULTIPLIER,
-        auto_adjust_alpha=(getattr(settings, "RETRIEVAL_AUTO_ADJUST_ALPHA", True) if search_mode == "hybrid" else False),
+        auto_adjust_alpha=(
+            getattr(settings, "RETRIEVAL_AUTO_ADJUST_ALPHA", True) if search_mode == "hybrid" else False
+        ),
     )
     if search_mode == "hybrid":
         logger.info(f"使用混合检索模式: alpha={settings.HYBRID_ALPHA}, auto_adjust={retriever.auto_adjust_alpha}")

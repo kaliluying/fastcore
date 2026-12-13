@@ -33,7 +33,9 @@ def recovery_sessions(processing, monkeypatch):
 
 async def set_document(processing, **values):
     async with processing.sessions() as db:
-        await db.execute(update(KnowledgeDocumentModel).where(KnowledgeDocumentModel.id == processing.document_id).values(**values))
+        await db.execute(
+            update(KnowledgeDocumentModel).where(KnowledgeDocumentModel.id == processing.document_id).values(**values)
+        )
         await db.commit()
 
 
@@ -92,7 +94,9 @@ async def test_old_run_cannot_write_or_overwrite_new_generation(processing):
         processing.embeddings.embed_texts.side_effect = None
         await set_document(processing, index_lease_until=datetime.now() - timedelta(seconds=1))
         async with processing.sessions() as db:
-            await KnowledgeDocumentLifecycle(AuthSchema(db=db, check_data_scope=False)).index_document(processing.document_id, automatic=True)
+            await KnowledgeDocumentLifecycle(AuthSchema(db=db, check_data_scope=False)).index_document(
+                processing.document_id, automatic=True
+            )
         return [[0.5, 0.5]]
 
     processing.embeddings.embed_texts.side_effect = expire_and_replace
@@ -131,7 +135,9 @@ async def test_retry_backoff_is_persistent_and_bounded(processing):
 
 
 async def test_exhausted_crashed_run_does_not_remain_indexing(processing):
-    await set_document(processing, index_status="indexing", index_attempts=3, index_token="dead", index_lease_until=None)
+    await set_document(
+        processing, index_status="indexing", index_attempts=3, index_token="dead", index_lease_until=None
+    )
     await recovery.recover_document_indexes()
     document, _chunks = await document_snapshot(processing)
     assert document.index_status == "failed" and document.index_token is None
@@ -179,7 +185,9 @@ async def test_deletion_race_rejects_claim_before_external_cleanup(processing, m
 
     async def competing_index():
         async with processing.sessions() as db:
-            await KnowledgeDocumentLifecycle(AuthSchema(db=db, check_data_scope=False)).index_document(processing.document_id)
+            await KnowledgeDocumentLifecycle(AuthSchema(db=db, check_data_scope=False)).index_document(
+                processing.document_id
+            )
 
     async def stale_list(crud, **kwargs):
         nonlocal index_task
@@ -267,13 +275,18 @@ async def test_retrieval_hides_uncommitted_deleted_and_foreign_chunks(processing
 
 
 @pytest.mark.parametrize("mode", ["vector", "hybrid"])
-@pytest.mark.parametrize("staged, requests, expected", [
-    (0, [4], ["old-chunk"]),
-    (2, [4], ["old-chunk"]),
-    (4, [4, 8], ["old-chunk"]),
-    (24, [4, 8, 16], []),
-])
-async def test_vector_retrieval_expands_only_when_unpublished_chunks_exhaust_candidates(processing, mode, staged, requests, expected):
+@pytest.mark.parametrize(
+    "staged, requests, expected",
+    [
+        (0, [4], ["old-chunk"]),
+        (2, [4], ["old-chunk"]),
+        (4, [4, 8], ["old-chunk"]),
+        (24, [4, 8, 16], []),
+    ],
+)
+async def test_vector_retrieval_expands_only_when_unpublished_chunks_exhaust_candidates(
+    processing, mode, staged, requests, expected
+):
     ranked = [f"unpublished-{index}" for index in range(staged)] + ["old-chunk"]
 
     async def query(*, query_embedding, knowledge_base_ids, top_k):
@@ -284,8 +297,13 @@ async def test_vector_retrieval_expands_only_when_unpublished_chunks_exhaust_can
     store = SimpleNamespace(query=AsyncMock(side_effect=query))
     bm25 = SimpleNamespace(search=AsyncMock(return_value=[]))
     retriever = KnowledgeRetriever(
-        mode=mode, chroma_store=store, embedding_client=processing.embeddings, bm25_index=bm25,
-        top_k=1, alpha=0.5, auto_adjust_alpha=False,
+        mode=mode,
+        chroma_store=store,
+        embedding_client=processing.embeddings,
+        bm25_index=bm25,
+        top_k=1,
+        alpha=0.5,
+        auto_adjust_alpha=False,
     )
     results = await retriever.search(query="证据", knowledge_base_ids=[processing.base_id])
     assert [result.chunk_id for result in results] == expected
@@ -309,9 +327,13 @@ async def test_vector_expansion_failure_retains_only_active_candidates(processin
 
     store = SimpleNamespace(query=AsyncMock(side_effect=query))
     retriever = KnowledgeRetriever(
-        mode=mode, chroma_store=store, embedding_client=processing.embeddings,
+        mode=mode,
+        chroma_store=store,
+        embedding_client=processing.embeddings,
         bm25_index=SimpleNamespace(search=AsyncMock(return_value=[])),
-        top_k=2, alpha=0.5, auto_adjust_alpha=False,
+        top_k=2,
+        alpha=0.5,
+        auto_adjust_alpha=False,
     )
     results = await retriever.search(query="证据", knowledge_base_ids=[processing.base_id])
     assert [item.chunk_id for item in results] == ([] if delete_during_expansion else ["old-chunk"])
@@ -321,20 +343,38 @@ async def test_vector_expansion_failure_retains_only_active_candidates(processin
 
 @pytest.mark.parametrize("publish_between_checks", [False, True], ids=["fusion-before-truncation", "generation-switch"])
 async def test_hybrid_keeps_bounded_candidates_until_final_sql_filter(processing, monkeypatch, publish_between_checks):
-    ranked = ["old-chunk", "new-chunk"] if publish_between_checks else [f"unpublished-{i}" for i in range(4)] + ["old-chunk"]
+    ranked = (
+        ["old-chunk", "new-chunk"] if publish_between_checks else [f"unpublished-{i}" for i in range(4)] + ["old-chunk"]
+    )
 
     async def query(*, query_embedding, knowledge_base_ids, top_k):
         ids = ranked[:top_k]
         return {"ids": [ids], "documents": [ids]}
 
-    bm25 = SimpleNamespace(search=AsyncMock(return_value=[
-        {"chunk_id": f"unpublished-{i}", "content": "关键词", "score": 1.0,
-         "knowledge_base_id": processing.base_id, "document_id": processing.document_id}
-        for i in range(0 if publish_between_checks else 4)
-    ]))
+    bm25 = SimpleNamespace(
+        search=AsyncMock(
+            return_value=[
+                {
+                    "chunk_id": f"unpublished-{i}",
+                    "content": "关键词",
+                    "score": 1.0,
+                    "knowledge_base_id": processing.base_id,
+                    "document_id": processing.document_id,
+                }
+                for i in range(0 if publish_between_checks else 4)
+            ]
+        )
+    )
     store = SimpleNamespace(query=AsyncMock(side_effect=query))
-    retriever = KnowledgeRetriever(mode="hybrid", chroma_store=store, embedding_client=processing.embeddings,
-                                   bm25_index=bm25, top_k=1, alpha=0.3, auto_adjust_alpha=False)
+    retriever = KnowledgeRetriever(
+        mode="hybrid",
+        chroma_store=store,
+        embedding_client=processing.embeddings,
+        bm25_index=bm25,
+        top_k=1,
+        alpha=0.3,
+        auto_adjust_alpha=False,
+    )
     if publish_between_checks:
         filter_persisted = retriever._filter_persisted_results
 
@@ -342,9 +382,20 @@ async def test_hybrid_keeps_bounded_candidates_until_final_sql_filter(processing
             active = await filter_persisted(candidates, ids)
             if [item.chunk_id for item in active] == ["old-chunk"]:
                 async with processing.sessions.begin() as db:
-                    await db.execute(update(KnowledgeChunkModel).where(KnowledgeChunkModel.chroma_id == "old-chunk").values(is_deleted=True))
-                    db.add(KnowledgeChunkModel(knowledge_base_id=processing.base_id, document_id=processing.document_id,
-                                              chunk_index=0, content="新代", chroma_id="new-chunk"))
+                    await db.execute(
+                        update(KnowledgeChunkModel)
+                        .where(KnowledgeChunkModel.chroma_id == "old-chunk")
+                        .values(is_deleted=True)
+                    )
+                    db.add(
+                        KnowledgeChunkModel(
+                            knowledge_base_id=processing.base_id,
+                            document_id=processing.document_id,
+                            chunk_index=0,
+                            content="新代",
+                            chroma_id="new-chunk",
+                        )
+                    )
             return active
 
         monkeypatch.setattr(retriever, "_filter_persisted_results", publish_after_first_check)
@@ -358,8 +409,12 @@ async def test_hybrid_keeps_bounded_candidates_until_final_sql_filter(processing
 
 async def test_recovery_logs_never_include_provider_exception(processing, monkeypatch):
     logged = []
-    monkeypatch.setattr(service_module.logger, "error", lambda message, *arguments: logged.append(message.format(*arguments)))
-    processing.embeddings.embed_texts.side_effect = RuntimeError("https://provider.invalid?api_key=secret /private/path")
+    monkeypatch.setattr(
+        service_module.logger, "error", lambda message, *arguments: logged.append(message.format(*arguments))
+    )
+    processing.embeddings.embed_texts.side_effect = RuntimeError(
+        "https://provider.invalid?api_key=secret /private/path"
+    )
     await set_document(processing, index_status="pending")
     await recovery.recover_document_indexes()
     assert logged
@@ -367,7 +422,12 @@ async def test_recovery_logs_never_include_provider_exception(processing, monkey
 
 
 async def test_lease_loss_cancels_old_owner_without_overwriting_new_claim(processing, monkeypatch):
-    await set_document(processing, index_status="indexing", index_token="new-owner", index_lease_until=datetime.now() + timedelta(seconds=300))
+    await set_document(
+        processing,
+        index_status="indexing",
+        index_token="new-owner",
+        index_lease_until=datetime.now() + timedelta(seconds=300),
+    )
     owner = asyncio.create_task(asyncio.Event().wait())
     monkeypatch.setattr(service_module.asyncio, "sleep", AsyncMock())
     await KnowledgeDocumentLifecycle._renew_index_lease(processing.document_id, "old-owner", owner)
@@ -380,7 +440,13 @@ async def test_lease_loss_cancels_old_owner_without_overwriting_new_claim(proces
 async def test_exhausted_failure_recovers_cleanup_without_new_index_attempt(processing):
     processing.vectors["abandoned-generation"] = "未提交内容"
     processing.keywords["abandoned-generation"] = "未提交内容"
-    await set_document(processing, index_status="failed", index_attempts=3, index_cleanup_ids=["abandoned-generation"], error_message="已停止重试")
+    await set_document(
+        processing,
+        index_status="failed",
+        index_attempts=3,
+        index_cleanup_ids=["abandoned-generation"],
+        error_message="已停止重试",
+    )
     await recovery.recover_document_indexes()
     document, _chunks = await document_snapshot(processing)
     assert document.index_status == "failed" and document.error_message == "已停止重试"
@@ -403,7 +469,10 @@ async def test_recovery_migration_upgrades_legacy_schema_idempotently(tmp_path, 
             migration.upgrade()
             columns = {column["name"] for column in inspect(connection).get_columns("ai_knowledge_document")}
             assert {"id", "index_attempts", "index_token", "index_lease_until", "index_cleanup_ids"} == columns
-            assert connection.execute(text("SELECT index_attempts FROM ai_knowledge_document WHERE id=1")).scalar_one() == 0
+            assert (
+                connection.execute(text("SELECT index_attempts FROM ai_knowledge_document WHERE id=1")).scalar_one()
+                == 0
+            )
     finally:
         engine.dispose()
 
@@ -421,7 +490,9 @@ async def test_shutdown_cancellation_survives_claim_replacement(processing, monk
     await recovery.initialize_knowledge_recovery()
     try:
         await asyncio.wait_for(started.wait(), timeout=2)
-        await set_document(processing, index_token="replacement", index_lease_until=datetime.now() + timedelta(seconds=300))
+        await set_document(
+            processing, index_token="replacement", index_lease_until=datetime.now() + timedelta(seconds=300)
+        )
         await asyncio.wait_for(recovery.stop_knowledge_recovery(), timeout=2)
         document, chunks = await document_snapshot(processing)
         assert recovery._worker is None

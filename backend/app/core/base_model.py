@@ -1,4 +1,4 @@
-﻿from datetime import datetime
+from datetime import datetime
 from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import Boolean, DateTime, ForeignKey, Integer, String
@@ -192,4 +192,3 @@ try:
     from app.api.v1.module_system.user.model import UserModel
 except (ImportError, AttributeError):
     pass
-

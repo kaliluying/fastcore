@@ -183,6 +183,7 @@ async def test_sync_runtime_embedding_config_invokes_loader_and_survives_errors(
 
     embedding.set_active_embedding_config(None)
     try:
+
         async def loader():
             return embedding.EmbeddingModelRuntimeConfig(
                 provider="openai",

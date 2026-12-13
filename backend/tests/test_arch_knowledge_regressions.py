@@ -176,7 +176,9 @@ async def test_retrieval_initializes_clients_off_event_loop(monkeypatch, mode):
     retriever = retrieval.KnowledgeRetriever(mode=mode, auto_adjust_alpha=False)
     assert await retriever.search(query="text", knowledge_base_ids=[1]) == []
     assert seen and all(thread != loop_thread for _, thread in seen)
-    assert {name for name, _ in seen} == ({"embedding", "chroma"} if mode == "vector" else {"bm25"} if mode == "bm25" else set(clients))
+    assert {name for name, _ in seen} == (
+        {"embedding", "chroma"} if mode == "vector" else {"bm25"} if mode == "bm25" else set(clients)
+    )
 
 
 async def test_index_cleanup_preserves_sync_getter_overrides_off_event_loop(monkeypatch):
@@ -278,7 +280,9 @@ async def test_async_model_entry_points_resolve_dns_off_event_loop(monkeypatch, 
         return [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 0))]
 
     monkeypatch.setattr(config.socket, "getaddrinfo", resolve)
-    data = AiModelConfigUpdateSchema(openai_base_url="https://new.example/v1", openai_model="fixture", openai_api_key="synthetic")
+    data = AiModelConfigUpdateSchema(
+        openai_base_url="https://new.example/v1", openai_model="fixture", openai_api_key="synthetic"
+    )
     auth = SimpleNamespace(db=SimpleNamespace(), user=SimpleNamespace(id=1))
     invoke = {
         "update": model_config_service.update_model_config,

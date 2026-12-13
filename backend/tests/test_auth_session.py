@@ -17,7 +17,12 @@ from app.core.security import credential_fingerprint, decode_access_token
 async def test_http_auth_preserves_verified_login_session(monkeypatch, cached):
     from sqlalchemy.ext.asyncio import AsyncSession
 
-    user_info = {"user_id": 7, "user_name": "admin", "session_id": "verified-http-session", "credential_fingerprint": credential_fingerprint(7, "fixture")}
+    user_info = {
+        "user_id": 7,
+        "user_name": "admin",
+        "session_id": "verified-http-session",
+        "credential_fingerprint": credential_fingerprint(7, "fixture"),
+    }
     state = SimpleNamespace()
     if cached:
         state.ctx = dependencies.RequestContext(jwt_user_info=user_info)
@@ -208,6 +213,7 @@ async def test_failed_logins_escalate_to_captcha_and_account_lock(monkeypatch) -
 
     monkeypatch.setattr(auth_service.UserCRUD, "get", missing_user)
     monkeypatch.setattr(auth_service, "_write_login_log", no_login_log)
+
     async def no_location(_ip: str | None) -> str:
         return ""
 
@@ -372,14 +378,16 @@ async def test_request_log_middleware_preserves_custom_exception() -> None:
         raise CustomException(msg="业务自定义拒绝", code=10403, status_code=403)
 
     middleware = RequestLogMiddleware(failing_app)
-    req = Request(scope={
-        "type": "http",
-        "method": "GET",
-        "path": "/api/v1/test",
-        "headers": [],
-        "query_string": b"",
-        "server": ("testserver", 80),
-    })
+    req = Request(
+        scope={
+            "type": "http",
+            "method": "GET",
+            "path": "/api/v1/test",
+            "headers": [],
+            "query_string": b"",
+            "server": ("testserver", 80),
+        }
+    )
 
     async def call_next(request):
         raise CustomException(msg="业务自定义拒绝", code=10403, status_code=403)

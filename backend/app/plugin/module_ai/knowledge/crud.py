@@ -28,9 +28,7 @@ class KnowledgeBaseCRUD(CRUDBase[KnowledgeBaseModel, KnowledgeBaseCreateSchema, 
         )
         return dict(result.all())
 
-    async def count_documents_by_index_status_bulk(
-        self, knowledge_base_ids: list[int]
-    ) -> dict[int, dict[str, int]]:
+    async def count_documents_by_index_status_bulk(self, knowledge_base_ids: list[int]) -> dict[int, dict[str, int]]:
         """批量统计每个知识库各索引状态下的文档数，避免分页列表逐条查询导致的 N+1。"""
         if not knowledge_base_ids:
             return {}

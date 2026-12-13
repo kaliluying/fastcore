@@ -96,7 +96,11 @@ class InitializeData:
                     rows = (await db.execute(select(RoleModel))).scalars().all()
                     new_role_ids = {role.id for role in rows} - existing_ids
                     roles_by_code = {row.code: row for row in rows}
-                    role_seed_mapping = {index: roles_by_code[item["code"]] for index, item in enumerate(data, start=1) if item.get("code") in roles_by_code}
+                    role_seed_mapping = {
+                        index: roles_by_code[item["code"]]
+                        for index, item in enumerate(data, start=1)
+                        if item.get("code") in roles_by_code
+                    }
                     logger.info(f"✅️ 已向 {table_name} 补齐 {added} 条初始化数据")
                     continue
 
@@ -111,7 +115,9 @@ class InitializeData:
                 if table_name == "sys_role_menus":
                     roles = (await db.execute(select(RoleModel))).scalars().all()
                     roles_by_code = {role.code: role for role in roles}
-                    existing_links = {(row.role_id, row.menu_id) for row in (await db.execute(select(RoleMenusModel))).scalars().all()}
+                    existing_links = {
+                        (row.role_id, row.menu_id) for row in (await db.execute(select(RoleMenusModel))).scalars().all()
+                    }
                     links = []
                     for item in data:
                         role = roles_by_code.get(item["role_code"])
@@ -141,7 +147,9 @@ class InitializeData:
                     continue
 
                 if table_name == "sys_user_roles":
-                    existing_links = {(row.user_id, row.role_id) for row in (await db.execute(select(UserRolesModel))).scalars().all()}
+                    existing_links = {
+                        (row.user_id, row.role_id) for row in (await db.execute(select(UserRolesModel))).scalars().all()
+                    }
                     links = []
                     for item in data:
                         user = user_seed_mapping.get(int(item["user_id"]))
@@ -241,7 +249,9 @@ class InitializeData:
             user = users_by_username.get(username)
             if user:
                 continue
-            values = {key: value for key, value in item.items() if key not in {"id", "created_id", "updated_id", "deleted_id"}}
+            values = {
+                key: value for key, value in item.items() if key not in {"id", "created_id", "updated_id", "deleted_id"}
+            }
             user = UserModel(**values)
             db.add(user)
             new_users.append((user, item))
@@ -251,7 +261,11 @@ class InitializeData:
         if new_users:
             await db.flush()
 
-        users_by_seed_id = {index: users_by_username[item["username"]] for index, item in enumerate(data, start=1) if item.get("username") in users_by_username}
+        users_by_seed_id = {
+            index: users_by_username[item["username"]]
+            for index, item in enumerate(data, start=1)
+            if item.get("username") in users_by_username
+        }
         for user, item in new_users:
             for field in ("created_id", "updated_id", "deleted_id"):
                 seed_id = item.get(field)
@@ -338,7 +352,10 @@ class InitializeData:
 
 def get_seed_data(filename: str) -> list[dict]:
     """按核心、已注册且当前环境启用的模块顺序合并种子，不覆盖已有数据。"""
-    directories = [SCRIPT_DIR, *(module.seed_dir for module in get_modules() if module.active and module.seed_dir is not None)]
+    directories = [
+        SCRIPT_DIR,
+        *(module.seed_dir for module in get_modules() if module.active and module.seed_dir is not None),
+    ]
     data = []
     for directory in directories:
         path = directory / f"{filename}.json"

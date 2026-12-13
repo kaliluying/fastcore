@@ -12,7 +12,13 @@ def test_avatar_accepts_root_relative_path():
 
 @pytest.mark.parametrize(
     "avatar",
-    ["//evil.example/avatar.png", r"/\evil.example\avatar.png", "javascript:alert(1)", "relative/avatar.png", " /api/v1/static/avatar.png"],
+    [
+        "//evil.example/avatar.png",
+        r"/\evil.example\avatar.png",
+        "javascript:alert(1)",
+        "relative/avatar.png",
+        " /api/v1/static/avatar.png",
+    ],
 )
 def test_avatar_rejects_unsafe_paths(avatar):
     with pytest.raises(ValidationError):

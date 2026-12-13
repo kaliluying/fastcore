@@ -8,12 +8,15 @@ from app.plugin.module_ai.chat.service import ChatService
 pytest_plugins = ("ai_usage_fixtures",)
 
 
-@pytest.mark.parametrize(("content", "expected"), [
-    ("plain answer", "plain answer"),
-    ([{"type": "text", "text": "first"}, {"type": "image", "source": "ignored"}, " second"], "first second"),
-    ([{"type": "text", "text": "response"}, {"type": "tool_use", "name": "tool"}], "response"),
-    (None, ""),
-])
+@pytest.mark.parametrize(
+    ("content", "expected"),
+    [
+        ("plain answer", "plain answer"),
+        ([{"type": "text", "text": "first"}, {"type": "image", "source": "ignored"}, " second"], "first second"),
+        ([{"type": "text", "text": "response"}, {"type": "tool_use", "name": "tool"}], "response"),
+        (None, ""),
+    ],
+)
 def test_public_model_text_normalization(content, expected):
     from app.plugin.module_ai.chat.rag import content_to_text
 
@@ -195,7 +198,9 @@ async def test_langchain_chat_model_uses_openai_responses_protocol(monkeypatch, 
             captured.update(kwargs)
 
         async def ainvoke(self, _messages):
-            return SimpleNamespace(content=[{"type": "reasoning", "summary": []}, {"type": "text", "text": "responses answer"}])
+            return SimpleNamespace(
+                content=[{"type": "reasoning", "summary": []}, {"type": "text", "text": "responses answer"}]
+            )
 
         async def astream(self, _messages):
             yield SimpleNamespace(content="responses stream")
@@ -283,9 +288,7 @@ async def test_chat_query_returns_config_message_for_placeholder_api_key(monkeyp
     auth = SimpleNamespace(user=SimpleNamespace(username="admin"))
     chunks = [
         chunk
-        async for chunk in ChatService(auth).chat_query(
-            ChatQuerySchema(message="hello", session_id="test_session")
-        )
+        async for chunk in ChatService(auth).chat_query(ChatQuerySchema(message="hello", session_id="test_session"))
     ]
 
     assert len(chunks) == 1
@@ -320,9 +323,7 @@ async def test_chat_query_returns_message_when_stream_has_no_content(monkeypatch
     auth = SimpleNamespace(user=SimpleNamespace(username="admin"))
     chunks = [
         chunk
-        async for chunk in ChatService(auth).chat_query(
-            ChatQuerySchema(message="hello", session_id="test_session")
-        )
+        async for chunk in ChatService(auth).chat_query(ChatQuerySchema(message="hello", session_id="test_session"))
     ]
 
     assert len(chunks) == 1

@@ -23,8 +23,11 @@ def test_must_change_password_blocks_other_apis_until_password_changed(test_clie
         "/system/user/create",
         headers=headers,
         json={
-            "username": username, "name": "首次登录账号", "password": initial_password,
-            "status": 0, "must_change_password": True,
+            "username": username,
+            "name": "首次登录账号",
+            "password": initial_password,
+            "status": 0,
+            "must_change_password": True,
         },
     )
     assert created.status_code == 200, created.text
@@ -32,7 +35,9 @@ def test_must_change_password_blocks_other_apis_until_password_changed(test_clie
     engine = create_engine(settings.DB_URI)
     try:
         with engine.begin() as connection:
-            connection.execute(text("UPDATE sys_user SET is_superuser = 1 WHERE username = :username"), {"username": username})
+            connection.execute(
+                text("UPDATE sys_user SET is_superuser = 1 WHERE username = :username"), {"username": username}
+            )
     finally:
         engine.dispose()
     try:

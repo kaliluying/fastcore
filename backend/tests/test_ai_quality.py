@@ -42,17 +42,25 @@ async def seed_answer(auth, *, owner="1", legacy=False):
 @pytest.mark.parametrize("legacy", [False, True])
 async def test_feedback_uses_owned_persisted_answer_and_updates_one_vote(quality_auth, legacy):
     session, run = await seed_answer(quality_auth, legacy=legacy)
-    data = AnswerFeedbackSchema(session_id=session.session_id, run_id=run_identifier(run), rating="incorrect", comment="资料有误")
+    data = AnswerFeedbackSchema(
+        session_id=session.session_id, run_id=run_identifier(run), rating="incorrect", comment="资料有误"
+    )
     service = QualityService(quality_auth)
     saved = await service.submit_feedback(data)
     assert saved["answer"] == "真实回答"
-    await service.review_feedback(saved["id"], FeedbackReviewSchema(status="resolved", resolution="核对后修正", expected_revision=saved["revision"]))
+    await service.review_feedback(
+        saved["id"],
+        FeedbackReviewSchema(status="resolved", resolution="核对后修正", expected_revision=saved["revision"]),
+    )
     changed = await service.submit_feedback(data.model_copy(update={"rating": "helpful", "comment": "已修正"}))
     assert changed["id"] == saved["id"]
     assert changed["status"] == "pending"
     assert changed["resolution"] == ""
     with pytest.raises(CustomException, match="反馈已被更新"):
-        await service.review_feedback(saved["id"], FeedbackReviewSchema(status="resolved", resolution="过时处理", expected_revision=saved["revision"]))
+        await service.review_feedback(
+            saved["id"],
+            FeedbackReviewSchema(status="resolved", resolution="过时处理", expected_revision=saved["revision"]),
+        )
     listing = await service.list_feedback(session_id=None, all_users=False, page_no=1, page_size=20, status=None)
     assert listing["total"] == 1
 
@@ -61,10 +69,14 @@ async def test_feedback_rejects_foreign_session_unsaved_answer_and_nonadmin_revi
     session, run = await seed_answer(quality_auth, owner="2")
     service = QualityService(quality_auth)
     with pytest.raises(CustomException, match="会话不存在"):
-        await service.submit_feedback(AnswerFeedbackSchema(session_id=session.session_id, run_id=run_identifier(run), rating="helpful"))
+        await service.submit_feedback(
+            AnswerFeedbackSchema(session_id=session.session_id, run_id=run_identifier(run), rating="helpful")
+        )
     own, _ = await seed_answer(quality_auth)
     with pytest.raises(CustomException, match="回答未保存"):
-        await service.submit_feedback(AnswerFeedbackSchema(session_id=own.session_id, run_id="made-up", rating="helpful"))
+        await service.submit_feedback(
+            AnswerFeedbackSchema(session_id=own.session_id, run_id="made-up", rating="helpful")
+        )
     ordinary = QualityService(quality_auth.model_copy(update={"user": SimpleNamespace(id=2, is_superuser=False)}))
     with pytest.raises(CustomException, match="仅超级管理员"):
         await ordinary.list_feedback(session_id=None, all_users=True, page_no=1, page_size=20, status=None)
@@ -79,13 +91,22 @@ def test_metrics_use_unique_relevant_documents_and_original_chunk_rank():
 
 async def test_saved_feedback_hides_citations_after_access_revocation(quality_auth, monkeypatch):
     session, run = await seed_answer(quality_auth)
-    saved = await QualityService(quality_auth).submit_feedback(AnswerFeedbackSchema(session_id=session.session_id, run_id=run_identifier(run), rating="helpful"))
-    row = (await quality_auth.db.execute(select(AnswerFeedbackModel).where(AnswerFeedbackModel.id == saved["id"]))).scalar_one()
+    saved = await QualityService(quality_auth).submit_feedback(
+        AnswerFeedbackSchema(session_id=session.session_id, run_id=run_identifier(run), rating="helpful")
+    )
+    row = (
+        await quality_auth.db.execute(select(AnswerFeedbackModel).where(AnswerFeedbackModel.id == saved["id"]))
+    ).scalar_one()
     row.citations = [{"knowledge_base_id": 3, "snippet": "private-source"}]
     await quality_auth.db.flush()
-    monkeypatch.setattr("app.plugin.module_ai.quality.service.accessible_knowledge_base_ids", AsyncMock(side_effect=CustomException(msg="无权限")))
+    monkeypatch.setattr(
+        "app.plugin.module_ai.quality.service.accessible_knowledge_base_ids",
+        AsyncMock(side_effect=CustomException(msg="无权限")),
+    )
     ordinary = quality_auth.model_copy(update={"user": SimpleNamespace(id=1, is_superuser=False)})
-    listing = await QualityService(ordinary).list_feedback(session_id=None, all_users=False, page_no=1, page_size=20, status=None)
+    listing = await QualityService(ordinary).list_feedback(
+        session_id=None, all_users=False, page_no=1, page_size=20, status=None
+    )
     assert listing["items"][0]["citations"] == []
     assert row.citations[0]["snippet"] == "private-source"
 
@@ -93,7 +114,14 @@ async def test_saved_feedback_hides_citations_after_access_revocation(quality_au
 def test_audit_redacts_provider_api_key_variants():
     from app.core.router_class import _redact_sensitive_values
 
-    assert _redact_sensitive_values({"openai_api_key": "synthetic", "anthropicApiKey": "synthetic", "nested": [{"api-key": "synthetic"}], "model": "safe"}) == {
+    assert _redact_sensitive_values(
+        {
+            "openai_api_key": "synthetic",
+            "anthropicApiKey": "synthetic",
+            "nested": [{"api-key": "synthetic"}],
+            "model": "safe",
+        }
+    ) == {
         "openai_api_key": "***",
         "anthropicApiKey": "***",
         "nested": [{"api-key": "***"}],
@@ -101,7 +129,15 @@ def test_audit_redacts_provider_api_key_variants():
     }
 
 
-@pytest.mark.parametrize("cases", [[], [{"query": " ", "expected_document_ids": [1]}], [{"query": "x", "expected_document_ids": [-1]}], [{"query": "x", "expected_document_ids": []}]])
+@pytest.mark.parametrize(
+    "cases",
+    [
+        [],
+        [{"query": " ", "expected_document_ids": [1]}],
+        [{"query": "x", "expected_document_ids": [-1]}],
+        [{"query": "x", "expected_document_ids": []}],
+    ],
+)
 def test_evaluation_rejects_invalid_labels(cases):
     with pytest.raises(ValidationError):
         EvaluationSchema(name="test", knowledge_base_ids=[1], cases=cases)
@@ -118,10 +154,20 @@ async def test_evaluation_persists_reusable_dataset_and_comparable_metrics(quali
 
     async def retrieve(_self, data):
         calls.append(data.query)
-        return {"retrieval_mode": "bm25", "results": [{"metadata": {"document_id": doc.id}}] if data.query == "hit" else []}
+        return {
+            "retrieval_mode": "bm25",
+            "results": [{"metadata": {"document_id": doc.id}}] if data.query == "hit" else [],
+        }
 
     monkeypatch.setattr("app.plugin.module_ai.quality.service.KnowledgeService.query_retrieval", retrieve)
-    request = EvaluationSchema(name="基线", knowledge_base_ids=[base.id], cases=[{"query": "hit", "expected_document_ids": [doc.id]}, {"query": "miss", "expected_document_ids": [doc.id]}])
+    request = EvaluationSchema(
+        name="基线",
+        knowledge_base_ids=[base.id],
+        cases=[
+            {"query": "hit", "expected_document_ids": [doc.id]},
+            {"query": "miss", "expected_document_ids": [doc.id]},
+        ],
+    )
     service = QualityService(quality_auth)
     first = await service.evaluate(request)
     second = await service.evaluate(request.model_copy(update={"name": "更新后"}))
@@ -146,8 +192,15 @@ def test_feedback_http_chain_requires_auth_and_commits_real_sql(ai_client, auth_
 
     async def seed():
         async with async_db_session() as db:
-            row = (await db.execute(select(ChatSessionModel).where(ChatSessionModel.session_id == session_id))).scalar_one()
-            row.runs = [{"run_id": run_id, "messages": [{"role": "user", "content": "HTTP问题"}, {"role": "assistant", "content": "HTTP回答"}]}]
+            row = (
+                await db.execute(select(ChatSessionModel).where(ChatSessionModel.session_id == session_id))
+            ).scalar_one()
+            row.runs = [
+                {
+                    "run_id": run_id,
+                    "messages": [{"role": "user", "content": "HTTP问题"}, {"role": "assistant", "content": "HTTP回答"}],
+                }
+            ]
             await db.commit()
 
     ai_client.portal.call(seed)
@@ -156,14 +209,20 @@ def test_feedback_http_chain_requires_auth_and_commits_real_sql(ai_client, auth_
     response = ai_client.post("/ai/quality/feedback", headers=auth_headers, json=payload)
     assert response.status_code == 200, response.text
     identifier = response.json()["data"]["id"]
-    reviewed = ai_client.put(f"/ai/quality/feedback/{identifier}", headers=auth_headers, json={"status": "resolved", "resolution": "已核对", "expected_revision": response.json()["data"]["revision"]})
+    reviewed = ai_client.put(
+        f"/ai/quality/feedback/{identifier}",
+        headers=auth_headers,
+        json={"status": "resolved", "resolution": "已核对", "expected_revision": response.json()["data"]["revision"]},
+    )
     assert reviewed.status_code == 200
     listing = ai_client.get("/ai/quality/feedback", headers=auth_headers, params={"session_id": session_id})
     assert listing.json()["data"]["items"][0]["resolution"] == "已核对"
 
     async def persisted():
         async with async_db_session() as db:
-            row = (await db.execute(select(AnswerFeedbackModel).where(AnswerFeedbackModel.id == identifier))).scalar_one()
+            row = (
+                await db.execute(select(AnswerFeedbackModel).where(AnswerFeedbackModel.id == identifier))
+            ).scalar_one()
             assert row.answer == "HTTP回答"
             assert row.status == "resolved"
 

@@ -21,7 +21,8 @@ def test_download_never_deletes_the_source(test_client, auth_headers, tmp_path, 
     source = tmp_path / "retained.txt"
     source.write_text("keep this file", encoding="utf-8")
     response = test_client.post(
-        "/common/file/download", headers=auth_headers,
+        "/common/file/download",
+        headers=auth_headers,
         json={"file_path": source.name, "delete": True},
     )
     assert response.status_code == 200
@@ -32,7 +33,10 @@ def test_download_never_deletes_the_source(test_client, auth_headers, tmp_path, 
 @pytest.fixture
 async def isolated_sessions(tmp_path):
     engine = create_async_engine(
-        f"sqlite+aiosqlite:///{tmp_path / 'arch.db'}", pool_size=1, max_overflow=0, pool_timeout=0.1,
+        f"sqlite+aiosqlite:///{tmp_path / 'arch.db'}",
+        pool_size=1,
+        max_overflow=0,
+        pool_timeout=0.1,
     )
     async with engine.begin() as connection:
         await connection.run_sync(AiMemoryModel.__table__.create)
@@ -54,10 +58,14 @@ async def test_memory_releases_connection_during_provider_wait(isolated_sessions
         await release.wait()
         return '{"actions":[{"action":"create","key":"job","value":"engineer","confidence":0.9,"is_long_term":true,"source_quote":"I am an engineer"}]}'
 
-    task = asyncio.create_task(memory_service.extract_conversation_in_background(
-        user_id=1, user_message="I am an engineer", assistant_response="ok",
-        chat_model=SimpleNamespace(complete=complete),
-    ))
+    task = asyncio.create_task(
+        memory_service.extract_conversation_in_background(
+            user_id=1,
+            user_message="I am an engineer",
+            assistant_response="ok",
+            chat_model=SimpleNamespace(complete=complete),
+        )
+    )
     try:
         await asyncio.wait_for(entered.wait(), 1)
         async with sessions() as observer:
@@ -81,14 +89,19 @@ def test_chat_wakes_the_persistent_memory_worker(monkeypatch):
 async def test_chat_paginates_in_sql_before_formatting(isolated_sessions, monkeypatch):
     sessions, engine = isolated_sessions
     async with sessions() as db:
-        db.add_all([
-            ChatSessionModel(session_id=f"own-{i}", user_id="1", session_data={"session_name": "match"})
-            for i in range(5)
-        ] + [
-            ChatSessionModel(session_id="foreign", user_id="2", session_data={"session_name": "match"}),
-            ChatSessionModel(session_id="unmatched", user_id="1", session_data={"session_name": "other"}),
-            ChatSessionModel(session_id="deleted", user_id="1", is_deleted=True, session_data={"session_name": "match"}),
-        ])
+        db.add_all(
+            [
+                ChatSessionModel(session_id=f"own-{i}", user_id="1", session_data={"session_name": "match"})
+                for i in range(5)
+            ]
+            + [
+                ChatSessionModel(session_id="foreign", user_id="2", session_data={"session_name": "match"}),
+                ChatSessionModel(session_id="unmatched", user_id="1", session_data={"session_name": "other"}),
+                ChatSessionModel(
+                    session_id="deleted", user_id="1", is_deleted=True, session_data={"session_name": "match"}
+                ),
+            ]
+        )
         await db.commit()
     statements = []
 

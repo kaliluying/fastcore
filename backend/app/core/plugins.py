@@ -142,5 +142,4 @@ def get_ai_routers() -> tuple[APIRouter, ...]:
     return (container_router,)
 
 
-
 __all__ = ["ensure_ai_dependencies", "get_ai_plugin_manifest", "get_ai_routers"]

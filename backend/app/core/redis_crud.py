@@ -54,7 +54,9 @@ class RedisCURD:
 
         try:
             raw_keys = await self.redis.keys(pattern)
-            return [key.decode("utf-8", errors="ignore") if isinstance(key, bytes) else str(key) for key in (raw_keys or [])]
+            return [
+                key.decode("utf-8", errors="ignore") if isinstance(key, bytes) else str(key) for key in (raw_keys or [])
+            ]
         except Exception as e:
             logger.error(f"读取缓存键列表失败: {e!s}")
             if required:
@@ -112,8 +114,7 @@ class RedisCURD:
 
         try:
             return await self.redis.eval(
-                "local value = redis.call('GET', KEYS[1]); "
-                "if value then redis.call('DEL', KEYS[1]); end; return value",
+                "local value = redis.call('GET', KEYS[1]); if value then redis.call('DEL', KEYS[1]); end; return value",
                 1,
                 key,
             )
@@ -355,4 +356,3 @@ class RedisCURD:
         except Exception as e:
             logger.error(f"获取缓存信息失败: {e!s}")
             return {}
-

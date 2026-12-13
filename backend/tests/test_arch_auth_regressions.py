@@ -53,7 +53,11 @@ async def arch_redis():
 @pytest.mark.parametrize("operation", ["change", "reset"])
 @pytest.mark.parametrize("transport", ["http", "refresh", "session"])
 async def test_password_change_invalidates_all_preexisting_sessions(
-    arch_sessions, arch_redis, monkeypatch, operation, transport,
+    arch_sessions,
+    arch_redis,
+    monkeypatch,
+    operation,
+    transport,
 ):
     from app.api.v1.module_system.auth.service import LoginService
     from app.api.v1.module_system.user.schema import ResetPasswordSchema, UserChangePasswordSchema
@@ -67,16 +71,17 @@ async def test_password_change_invalidates_all_preexisting_sessions(
     monkeypatch.setattr(arch_redis, "eval", AsyncMock(side_effect=NotImplementedError))
     request = SimpleNamespace(headers={}, client=None, state=SimpleNamespace())
     async with arch_sessions() as db:
-        user = UserModel(username="credential-test", name="Credential", password=PwdUtil.hash_password("old-password"), status=0)
+        user = UserModel(
+            username="credential-test", name="Credential", password=PwdUtil.hash_password("old-password"), status=0
+        )
         db.add(user)
         await db.commit()
-        tokens = [
-            await LoginService.create_token(request, arch_redis, user, "PC端")
-            for _ in range(2)
-        ]
+        tokens = [await LoginService.create_token(request, arch_redis, user, "PC端") for _ in range(2)]
         service = UserService(AuthSchema(db=db, user=user, check_data_scope=False))
         if operation == "change":
-            await service.change_password(UserChangePasswordSchema(old_password="old-password", new_password="new-password"))
+            await service.change_password(
+                UserChangePasswordSchema(old_password="old-password", new_password="new-password")
+            )
         else:
             await service.reset_password(ResetPasswordSchema(id=user.id, password="new-password"))
         await db.commit()
@@ -86,10 +91,15 @@ async def test_password_change_invalidates_all_preexisting_sessions(
         session_id = decode_access_token(token.access_token).sub
         async with arch_sessions() as db:
             if transport == "refresh":
-                return await LoginService.refresh_token(db, arch_redis, RefreshTokenPayloadSchema(refresh_token=token.refresh_token))
+                return await LoginService.refresh_token(
+                    db, arch_redis, RefreshTokenPayloadSchema(refresh_token=token.refresh_token)
+                )
             if transport == "http":
                 return await dependencies.get_current_user(
-                    request=SimpleNamespace(state=SimpleNamespace()), db=db, redis=arch_redis, token=token.access_token,
+                    request=SimpleNamespace(state=SimpleNamespace()),
+                    db=db,
+                    redis=arch_redis,
+                    token=token.access_token,
                 )
             return await dependencies._verify_session(session_id, db, arch_redis)
 
@@ -107,7 +117,8 @@ async def test_legacy_session_cannot_acquire_current_credential_binding(arch_ses
         await db.commit()
     await RedisCURD(arch_redis).set(
         f"{RedisInitKeyConfig.USER_SESSION.key}:legacy",
-        {"session_id": "legacy", "user_id": user.id}, expire=300,
+        {"session_id": "legacy", "user_id": user.id},
+        expire=300,
     )
     await RedisCURD(arch_redis).set(f"{RedisInitKeyConfig.ACCESS_TOKEN.key}:legacy", "online", expire=300)
     async with arch_sessions() as db:
@@ -118,7 +129,10 @@ async def test_legacy_session_cannot_acquire_current_credential_binding(arch_ses
 
 @pytest.mark.parametrize("operation", ["change", "reset", "legacy"])
 async def test_auto_login_ticket_keeps_issued_credential_binding(
-    arch_sessions, arch_redis, monkeypatch, operation,
+    arch_sessions,
+    arch_redis,
+    monkeypatch,
+    operation,
 ):
     from app.api.v1.module_system.auth.service import AutoLoginService
     from app.api.v1.module_system.user.schema import ResetPasswordSchema, UserChangePasswordSchema
@@ -129,13 +143,17 @@ async def test_auto_login_ticket_keeps_issued_credential_binding(
     monkeypatch.setattr(IpLocalUtil, "resolve_location_for_log", AsyncMock(return_value=""))
     request = SimpleNamespace(headers={}, client=None, state=SimpleNamespace())
     async with arch_sessions() as db:
-        user = UserModel(username="auto-credential", name="Auto", password=PwdUtil.hash_password("old-password"), status=0)
+        user = UserModel(
+            username="auto-credential", name="Auto", password=PwdUtil.hash_password("old-password"), status=0
+        )
         db.add(user)
         await db.commit()
         old_ticket = await AutoLoginService.create_auto_login_token(arch_redis, db, user.id)
         service = UserService(AuthSchema(db=db, user=user, check_data_scope=False))
         if operation == "change":
-            await service.change_password(UserChangePasswordSchema(old_password="old-password", new_password="new-password"))
+            await service.change_password(
+                UserChangePasswordSchema(old_password="old-password", new_password="new-password")
+            )
         elif operation == "reset":
             await service.reset_password(ResetPasswordSchema(id=user.id, password="new-password"))
         else:
@@ -143,7 +161,8 @@ async def test_auto_login_ticket_keeps_issued_credential_binding(
 
             await RedisCURD(arch_redis).set(
                 f"{AutoLoginService.AUTO_LOGIN_PREFIX}{old_ticket.token}",
-                json.dumps({"user_id": user.id, "username": user.username}), expire=300,
+                json.dumps({"user_id": user.id, "username": user.username}),
+                expire=300,
             )
         await db.commit()
         with pytest.raises(CustomException) as error:
@@ -152,7 +171,9 @@ async def test_auto_login_ticket_keeps_issued_credential_binding(
         assert not await arch_redis.exists(f"{AutoLoginService.AUTO_LOGIN_PREFIX}{old_ticket.token}")
         new_ticket = await AutoLoginService.create_auto_login_token(arch_redis, db, user.id)
         new_session = await AutoLoginService.auto_login(request, arch_redis, db, new_ticket.token)
-        assert await dependencies.get_current_user(request=request, db=db, redis=arch_redis, token=new_session.access_token)
+        assert await dependencies.get_current_user(
+            request=request, db=db, redis=arch_redis, token=new_session.access_token
+        )
 
 
 @pytest.mark.parametrize("transport", ["http", "session"])
@@ -167,10 +188,17 @@ async def test_live_session_keeps_user_id_when_username_is_reused(arch_sessions,
         await db.commit()
 
     session_id = "arch-session"
-    token = create_access_token(JWTPayloadSchema(sub=session_id, exp=datetime.now() + timedelta(minutes=5), jti="arch-token"))
+    token = create_access_token(
+        JWTPayloadSchema(sub=session_id, exp=datetime.now() + timedelta(minutes=5), jti="arch-token")
+    )
     await RedisCURD(arch_redis).set(
         f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}",
-        {"session_id": session_id, "user_id": original_id, "user_name": "original", "credential_fingerprint": credential_fingerprint(original_id, "fixture")},
+        {
+            "session_id": session_id,
+            "user_id": original_id,
+            "user_name": "original",
+            "credential_fingerprint": credential_fingerprint(original_id, "fixture"),
+        },
         expire=300,
     )
     await RedisCURD(arch_redis).set(f"{RedisInitKeyConfig.ACCESS_TOKEN.key}:{session_id}", token, expire=300)
@@ -243,9 +271,25 @@ async def test_crud_constraint_error_is_safe_http_conflict(arch_sessions):
         return {"id": user.id}
 
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
-        first = await client.post("/users", json={"username": "first", "name": "First", "email": "same@example.invalid", "password": "synthetic-private-value"})
+        first = await client.post(
+            "/users",
+            json={
+                "username": "first",
+                "name": "First",
+                "email": "same@example.invalid",
+                "password": "synthetic-private-value",
+            },
+        )
         assert first.status_code == 200
-        duplicate = await client.post("/users", json={"username": "second", "name": "Second", "email": "same@example.invalid", "password": "synthetic-private-value"})
+        duplicate = await client.post(
+            "/users",
+            json={
+                "username": "second",
+                "name": "Second",
+                "email": "same@example.invalid",
+                "password": "synthetic-private-value",
+            },
+        )
     assert "synthetic-private-value" not in duplicate.text
     assert "INSERT INTO" not in duplicate.text
     assert duplicate.status_code == 409
@@ -265,13 +309,31 @@ async def test_menu_edit_applies_the_same_status_cascade_as_batch_action(arch_se
     initial_status = 0 if action == "disable_parent" else 1
     async with arch_sessions() as db:
         actor = UserModel(username="operator", name="Operator", password="fixture", is_superuser=True)
-        root = MenuModel(name="Root", type=1, route_name="ArchRoot", route_path="/arch-root", redirect="/arch-root/page", status=initial_status)
+        root = MenuModel(
+            name="Root",
+            type=1,
+            route_name="ArchRoot",
+            route_path="/arch-root",
+            redirect="/arch-root/page",
+            status=initial_status,
+        )
         db.add_all([actor, root])
         await db.flush()
-        page = MenuModel(name="Page", type=2, parent_id=root.id, route_name="ArchPage", route_path="page", component_path="module_system/user/index", permission="arch:page:query", status=initial_status)
+        page = MenuModel(
+            name="Page",
+            type=2,
+            parent_id=root.id,
+            route_name="ArchPage",
+            route_path="page",
+            component_path="module_system/user/index",
+            permission="arch:page:query",
+            status=initial_status,
+        )
         db.add(page)
         await db.flush()
-        button = MenuModel(name="Button", type=3, parent_id=page.id, permission="arch:button:write", status=initial_status)
+        button = MenuModel(
+            name="Button", type=3, parent_id=page.id, permission="arch:button:write", status=initial_status
+        )
         db.add(button)
         await db.commit()
 
@@ -288,18 +350,48 @@ async def test_menu_edit_applies_the_same_status_cascade_as_batch_action(arch_se
 async def test_menu_create_and_move_apply_existing_status_cascade(arch_sessions, arch_redis, action, status):
     async with arch_sessions() as db:
         actor = UserModel(username="menu-operator", name="Operator", password="fixture", is_superuser=True)
-        root = MenuModel(name="Root", type=1, route_name="CascadeRoot", route_path="/cascade-root", redirect="/cascade-root/page", status=1)
-        source = MenuModel(name="Source", type=2, route_name="CascadeSource", route_path="/cascade-source", component_path="module_system/user/index", permission="cascade:source:query", status=0)
+        root = MenuModel(
+            name="Root",
+            type=1,
+            route_name="CascadeRoot",
+            route_path="/cascade-root",
+            redirect="/cascade-root/page",
+            status=1,
+        )
+        source = MenuModel(
+            name="Source",
+            type=2,
+            route_name="CascadeSource",
+            route_path="/cascade-source",
+            component_path="module_system/user/index",
+            permission="cascade:source:query",
+            status=0,
+        )
         db.add_all([actor, root, source])
         await db.flush()
-        page = MenuModel(name="Page", type=2, parent_id=root.id, route_name="CascadePage", route_path="page", component_path="module_system/user/index", permission="cascade:page:query", status=1)
+        page = MenuModel(
+            name="Page",
+            type=2,
+            parent_id=root.id,
+            route_name="CascadePage",
+            route_path="page",
+            component_path="module_system/user/index",
+            permission="cascade:page:query",
+            status=1,
+        )
         db.add(page)
         await db.flush()
         service = MenuService(AuthSchema(db=db, user=actor, redis=arch_redis))
         if action == "create":
-            button = await service.create(MenuCreateSchema(name="Button", order=1, type=3, parent_id=page.id, permission="cascade:button:write", status=status))
+            button = await service.create(
+                MenuCreateSchema(
+                    name="Button", order=1, type=3, parent_id=page.id, permission="cascade:button:write", status=status
+                )
+            )
         else:
-            button = MenuModel(name="Button", type=3, parent_id=source.id, permission="cascade:button:write", status=status)
+            button = MenuModel(
+                name="Button", type=3, parent_id=source.id, permission="cascade:button:write", status=status
+            )
             db.add(button)
             await db.flush()
             button = await service.update(button.id, MenuUpdateSchema(parent_id=page.id))

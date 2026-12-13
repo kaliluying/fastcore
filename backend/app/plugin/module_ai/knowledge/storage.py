@@ -71,7 +71,9 @@ class S3KnowledgeStorage:
         host = parsed.hostname or ""
         labels = host.split(".")
         if parsed.scheme not in {"http", "https"} or len(labels) < 3:
-            raise CustomException(msg="对象存储地址格式不正确，应形如 https://bucket.oss-cn-hangzhou.aliyuncs.com/knowledge/")
+            raise CustomException(
+                msg="对象存储地址格式不正确，应形如 https://bucket.oss-cn-hangzhou.aliyuncs.com/knowledge/"
+            )
         port = f":{parsed.port}" if parsed.port else ""
         region = "us-east-1"
         if labels[1].startswith("oss-"):
@@ -125,7 +127,9 @@ class S3KnowledgeStorage:
             total += len(chunk)
             if total > core_settings.MAX_FILE_SIZE:
                 await file.seek(0)
-                raise CustomException(msg=f"文件大小超过限制，最大允许 {core_settings.MAX_FILE_SIZE // (1024 * 1024)}MB")
+                raise CustomException(
+                    msg=f"文件大小超过限制，最大允许 {core_settings.MAX_FILE_SIZE // (1024 * 1024)}MB"
+                )
             buffer.write(chunk)
         await file.seek(0)
         buffer.seek(0)
@@ -134,7 +138,9 @@ class S3KnowledgeStorage:
         if content_type:
             extra_args["ContentType"] = content_type
         try:
-            await anyio.to_thread.run_sync(lambda: client.upload_fileobj(buffer, self._target.bucket, key, ExtraArgs=extra_args))
+            await anyio.to_thread.run_sync(
+                lambda: client.upload_fileobj(buffer, self._target.bucket, key, ExtraArgs=extra_args)
+            )
         except Exception as exc:
             raise CustomException(msg="知识库文档上传到对象存储失败") from exc
         return StoredUpload(key=key, name=Path(key).name, suffix=suffix, size=total, backend="s3")
@@ -147,7 +153,9 @@ class S3KnowledgeStorage:
         os.close(fd)
         path = Path(raw_path)
         try:
-            await anyio.to_thread.run_sync(lambda: self.client().download_file(self._target.bucket, normalized, str(path)))
+            await anyio.to_thread.run_sync(
+                lambda: self.client().download_file(self._target.bucket, normalized, str(path))
+            )
         except Exception as exc:
             path.unlink(missing_ok=True)
             if _is_missing_object(exc):
@@ -160,7 +168,9 @@ class S3KnowledgeStorage:
         if normalized is None:
             raise CustomException(msg="知识库文档路径非法")
         try:
-            await anyio.to_thread.run_sync(lambda: self.client().delete_object(Bucket=self._target.bucket, Key=normalized))
+            await anyio.to_thread.run_sync(
+                lambda: self.client().delete_object(Bucket=self._target.bucket, Key=normalized)
+            )
         except Exception as exc:
             raise CustomException(msg="删除对象存储文档失败") from exc
 

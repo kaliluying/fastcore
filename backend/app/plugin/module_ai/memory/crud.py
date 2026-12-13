@@ -118,9 +118,7 @@ class MemoryCRUD:
 
             from sqlalchemy import func
 
-            total_result = await self.db.execute(
-                select(func.count(AiMemoryModel.id)).where(*filters)
-            )
+            total_result = await self.db.execute(select(func.count(AiMemoryModel.id)).where(*filters))
             total = int(total_result.scalar() or 0)
             result = await self.db.execute(
                 select(AiMemoryModel)
@@ -195,7 +193,9 @@ class MemoryCRUD:
         result = await self.db.execute(stmt)
         return [self._to_entry(obj) for obj in result.scalars().all()]
 
-    async def upsert(self, memory_type: str, key: str, value: str, *, category: str | None = None, priority: int = 0) -> MemoryEntry | None:
+    async def upsert(
+        self, memory_type: str, key: str, value: str, *, category: str | None = None, priority: int = 0
+    ) -> MemoryEntry | None:
         """按 user_id + key 创建或更新记忆条目。
 
         返回创建或更新后的 MemoryEntry；数据库异常向上传播。

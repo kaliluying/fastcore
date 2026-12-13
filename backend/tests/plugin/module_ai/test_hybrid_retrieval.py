@@ -215,8 +215,16 @@ class TestRetrievalModes:
                 database.add_all(
                     [
                         KnowledgeBaseModel(id=1, name="BM25 scope", is_enabled=True),
-                        KnowledgeDocumentModel(id=1, knowledge_base_id=1, file_name="law.md", file_type="md", index_status="success"),
-                        KnowledgeChunkModel(knowledge_base_id=1, document_id=1, chunk_index=0, content="第123条规定", chroma_id="kb-1-doc-1-0"),
+                        KnowledgeDocumentModel(
+                            id=1, knowledge_base_id=1, file_name="law.md", file_type="md", index_status="success"
+                        ),
+                        KnowledgeChunkModel(
+                            knowledge_base_id=1,
+                            document_id=1,
+                            chunk_index=0,
+                            content="第123条规定",
+                            chroma_id="kb-1-doc-1-0",
+                        ),
                     ]
                 )
                 await database.commit()

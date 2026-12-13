@@ -1,4 +1,4 @@
-﻿from typing import Any
+from typing import Any
 
 from app.core.base_schema import AuthSchema, BatchSetAvailable
 from app.core.dependencies import require_superadmin, schedule_after_commit

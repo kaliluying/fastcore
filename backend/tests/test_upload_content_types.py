@@ -69,7 +69,9 @@ def test_zip_header_cannot_masquerade_as_an_unrelated_format(extension, empty_ar
     ("extension", "upload_type"),
     [(".png", "file"), (".pdf", "file"), (".doc", "file"), (".xls", "file"), (".png", "avatar"), (".pdf", "resource")],
 )
-def test_empty_zip_disguised_upload_is_rejected_before_writing(test_client, auth_headers, tmp_path, monkeypatch, extension, upload_type):
+def test_empty_zip_disguised_upload_is_rejected_before_writing(
+    test_client, auth_headers, tmp_path, monkeypatch, extension, upload_type
+):
     monkeypatch.setattr(settings, "UPLOAD_FILE_PATH", tmp_path)
     monkeypatch.setattr(settings, "ALLOWED_EXTENSIONS", [extension])
     buffer = io.BytesIO()

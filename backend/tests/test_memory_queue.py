@@ -33,15 +33,21 @@ RESULT = '{"actions":[{"action":"create","key":"style","value":"concise","confid
 @pytest.fixture
 async def queue(tmp_path, monkeypatch):
     engine = create_async_engine(
-        f"sqlite+aiosqlite:///{tmp_path / 'queue.db'}", pool_size=1, max_overflow=0, pool_timeout=1,
+        f"sqlite+aiosqlite:///{tmp_path / 'queue.db'}",
+        pool_size=1,
+        max_overflow=0,
+        pool_timeout=1,
     )
     async with engine.begin() as connection:
         for model in (UserModel, ChatSessionModel, AiMemoryModel, Job):
             await connection.run_sync(model.__table__.create)
-        await connection.execute(UserModel.__table__.insert(), [
-            {"id": user_id, "username": f"user{user_id}", "name": "test", "password": "unused"}
-            for user_id in range(1, 11)
-        ])
+        await connection.execute(
+            UserModel.__table__.insert(),
+            [
+                {"id": user_id, "username": f"user{user_id}", "name": "test", "password": "unused"}
+                for user_id in range(1, 11)
+            ],
+        )
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     monkeypatch.setattr(worker, "async_db_session", sessions)
     monkeypatch.setattr(worker, "MEMORY_POLL_SECONDS", 0.01)
@@ -59,7 +65,9 @@ async def add_turn(sessions, user_id=1):
     async with sessions() as db:
         crud = ChatSessionCRUD(SimpleNamespace(db=db, user=SimpleNamespace(id=user_id)))
         session = await crud.create_crud(ChatSessionCreateSchema(title="test"))
-        assert await crud.append_run_crud(session_id=session.session_id, message="Always use concise replies", response="ok")
+        assert await crud.append_run_crud(
+            session_id=session.session_id, message="Always use concise replies", response="ok"
+        )
         await db.commit()
         return session.session_id, crud.last_run_id
 
@@ -72,9 +80,13 @@ async def count(sessions, model):
 async def test_memory_worker_revalidates_dns_before_provider_call(queue, monkeypatch):
     sessions, model = queue
     monkeypatch.setattr(worker, "async_validate_model_base_url", async_validate_model_base_url)
-    monkeypatch.setattr(worker, "get_active_chat_model_config", lambda: SimpleNamespace(base_url="https://model.fixture.invalid/v1"))
+    monkeypatch.setattr(
+        worker, "get_active_chat_model_config", lambda: SimpleNamespace(base_url="https://model.fixture.invalid/v1")
+    )
     monkeypatch.setattr(ai_settings, "MODEL_ALLOWED_HOSTS", [])
-    monkeypatch.setattr(socket, "getaddrinfo", lambda *a, **kw: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))])
+    monkeypatch.setattr(
+        socket, "getaddrinfo", lambda *a, **kw: [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))]
+    )
     await add_turn(sessions)
     await worker.process_memory_job(await worker.claim_memory_job())
     model.complete.assert_not_awaited()
@@ -101,9 +113,14 @@ async def test_registered_worker_injects_model_and_keeps_memory_usage_and_quota(
     monkeypatch.setattr(usage, "_usage_owner", ContextVar("worker_usage_owner", default=None))
     model = object.__new__(rag.LangChainChatModel)
     model.config = ChatModelRuntimeConfig("openai", "https://fixture.invalid/v1", "fixture", "synthetic")
-    model.llm = SimpleNamespace(ainvoke=AsyncMock(return_value=AIMessage(
-        content=RESULT, usage_metadata={"input_tokens": 2, "output_tokens": 3, "total_tokens": 5},
-    )))
+    model.llm = SimpleNamespace(
+        ainvoke=AsyncMock(
+            return_value=AIMessage(
+                content=RESULT,
+                usage_metadata={"input_tokens": 2, "output_tokens": 3, "total_tokens": 5},
+            )
+        )
+    )
     monkeypatch.setattr(worker, "get_cached_chat_model", lambda: model)
     await usage.set_quota(1, limit)
     await add_turn(sessions)
@@ -118,7 +135,12 @@ async def test_registered_worker_injects_model_and_keeps_memory_usage_and_quota(
             model.llm.ainvoke.assert_awaited_once()
             async with sessions() as db:
                 record = (await db.scalars(select(AiUsageRecordModel))).one()
-                assert (record.user_id, record.purpose, record.status, record.total_tokens) == (1, "memory", "succeeded", 5)
+                assert (record.user_id, record.purpose, record.status, record.total_tokens) == (
+                    1,
+                    "memory",
+                    "succeeded",
+                    5,
+                )
         else:
             async with asyncio.timeout(3):
                 while True:
@@ -208,8 +230,16 @@ async def test_late_visible_older_turn_cannot_overlap_an_existing_user_lease(que
     session_id, _ = await add_turn(sessions)
     running = await worker.claim_memory_job()
     async with sessions() as db:
-        db.add(Job(id=0, user_id="1", session_id=session_id, run_id="late-commit",
-                   user_message="earlier", assistant_response="ok"))
+        db.add(
+            Job(
+                id=0,
+                user_id="1",
+                session_id=session_id,
+                run_id="late-commit",
+                user_message="earlier",
+                assistant_response="ok",
+            )
+        )
         await db.commit()
     assert await worker.claim_memory_job() is None
     await worker.process_memory_job(running)
@@ -273,7 +303,9 @@ async def test_permanent_failure_becomes_dead_and_does_not_block_later_turn(queu
     first_session_id, _ = await add_turn(sessions)
     async with sessions() as db:
         crud = ChatSessionCRUD(SimpleNamespace(db=db, user=SimpleNamespace(id=1)))
-        assert await crud.append_run_crud(session_id=first_session_id, message="Always use concise replies", response="ok")
+        assert await crud.append_run_crud(
+            session_id=first_session_id, message="Always use concise replies", response="ok"
+        )
         await db.commit()
     model.complete.side_effect = RuntimeError("provider unavailable")
 
@@ -294,21 +326,28 @@ async def test_permanent_failure_becomes_dead_and_does_not_block_later_turn(queu
     assert await count(sessions, Job) == 1
 
 
-@pytest.mark.parametrize("invalid", [
-    {"action": "create", "key": "style"},
-    {"action": "update", "key": "  ", "value": "concise"},
-    {"action": "create", "key": "style", "value": "  "},
-    {"action": "delete"},
-    {"action": "delete", "memory_id": 0},
-    {"action": "unknown", "key": "style", "value": "concise"},
-])
+@pytest.mark.parametrize(
+    "invalid",
+    [
+        {"action": "create", "key": "style"},
+        {"action": "update", "key": "  ", "value": "concise"},
+        {"action": "create", "key": "style", "value": "  "},
+        {"action": "delete"},
+        {"action": "delete", "memory_id": 0},
+        {"action": "unknown", "key": "style", "value": "concise"},
+    ],
+)
 async def test_invalid_action_does_not_complete_job_or_partially_apply_valid_actions(queue, invalid):
     sessions, model = queue
     await add_turn(sessions)
-    model.complete.return_value = json.dumps({"actions": [
-        {"action": "create", "key": "valid", "value": "must roll back", "confidence": 0.9},
-        {**invalid, "confidence": 0.9},
-    ]})
+    model.complete.return_value = json.dumps(
+        {
+            "actions": [
+                {"action": "create", "key": "valid", "value": "must roll back", "confidence": 0.9},
+                {**invalid, "confidence": 0.9},
+            ]
+        }
+    )
     await worker.process_memory_job(await worker.claim_memory_job())
     assert await count(sessions, Job) == 1
     assert await count(sessions, AiMemoryModel) == 0

@@ -48,7 +48,10 @@ async def test_module_hooks_start_in_order_and_stop_in_reverse(monkeypatch):
     monkeypatch.setattr(
         modules,
         "get_modules",
-        lambda: (ModuleSpec(name="one", startup_hooks=("one:start",), shutdown_hooks=("one:stop",)), ModuleSpec(name="two", startup_hooks=("two:start",), shutdown_hooks=("two:stop",))),
+        lambda: (
+            ModuleSpec(name="one", startup_hooks=("one:start",), shutdown_hooks=("one:stop",)),
+            ModuleSpec(name="two", startup_hooks=("two:start",), shutdown_hooks=("two:stop",)),
+        ),
     )
 
     async def record(entry):
@@ -73,10 +76,17 @@ async def test_menu_cleanup_is_explicit_scoped_and_repeatable(monkeypatch, tmp_p
             db.add_all([role, root, survivor])
             await db.flush()
             child = MenuModel(name="旧页面", parent_id=root.id, permission="module_retired:item:query")
-            shared_button = MenuModel(name="旧页面上传按钮", type=3, parent_id=root.id, permission="module_common:file:upload")
+            shared_button = MenuModel(
+                name="旧页面上传按钮", type=3, parent_id=root.id, permission="module_common:file:upload"
+            )
             db.add_all([child, shared_button])
             await db.flush()
-            db.add_all([RoleMenusModel(role_id=role.id, menu_id=child.id), RoleMenusModel(role_id=role.id, menu_id=survivor.id)])
+            db.add_all(
+                [
+                    RoleMenusModel(role_id=role.id, menu_id=child.id),
+                    RoleMenusModel(role_id=role.id, menu_id=survivor.id),
+                ]
+            )
         async with sessions() as db, db.begin():
             preview = await prune_menus(db, permission_prefix="module_retired:", route_names=("Retired",))
             assert preview == {"menus": 3, "role_links": 1}
@@ -85,8 +95,14 @@ async def test_menu_cleanup_is_explicit_scoped_and_repeatable(monkeypatch, tmp_p
                 await prune_menus(db, permission_prefix="module_system:user:", apply=True)
             with pytest.raises(ValueError, match="包含仍在使用"):
                 await prune_menus(db, permission_prefix="module_retired:", route_names=("Survivor",), apply=True)
-            assert await prune_menus(db, permission_prefix="module_retired:", route_names=("Retired",), apply=True) == preview
-            assert await prune_menus(db, permission_prefix="module_retired:", route_names=("Retired",), apply=True) == {"menus": 0, "role_links": 0}
+            assert (
+                await prune_menus(db, permission_prefix="module_retired:", route_names=("Retired",), apply=True)
+                == preview
+            )
+            assert await prune_menus(db, permission_prefix="module_retired:", route_names=("Retired",), apply=True) == {
+                "menus": 0,
+                "role_links": 0,
+            }
             assert (await db.scalars(select(MenuModel.route_name))).all() == ["Survivor"]
             assert len((await db.scalars(select(RoleMenusModel.menu_id))).all()) == 1
     finally:
@@ -96,7 +112,11 @@ async def test_menu_cleanup_is_explicit_scoped_and_repeatable(monkeypatch, tmp_p
 async def test_cleanup_preserves_registered_nested_routes_without_permissions(monkeypatch, tmp_path):
     from app.scripts import initialize
 
-    monkeypatch.setattr(initialize, "get_seed_data", lambda _: [{"route_name": "Installed", "children": [{"route_name": "InstalledChild"}]}])
+    monkeypatch.setattr(
+        initialize,
+        "get_seed_data",
+        lambda _: [{"route_name": "Installed", "children": [{"route_name": "InstalledChild"}]}],
+    )
     engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'protected.db'}")
     try:
         async with engine.begin() as connection:

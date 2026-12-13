@@ -39,9 +39,5 @@ def test_symlink_escape_is_rejected(tmp_path: Path) -> None:
 
 
 def test_containment_check_is_not_reimplemented() -> None:
-    offenders = [
-        name
-        for name in DELEGATING_FILES
-        if "relative_to(" in (BACKEND / name).read_text(encoding="utf-8")
-    ]
+    offenders = [name for name in DELEGATING_FILES if "relative_to(" in (BACKEND / name).read_text(encoding="utf-8")]
     assert offenders == [], f"请复用 resolve_within_root：{offenders}"

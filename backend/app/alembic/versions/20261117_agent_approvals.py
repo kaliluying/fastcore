@@ -27,7 +27,9 @@ def upgrade() -> None:
         op.create_table(
             "ai_agent_approval",
             sa.Column("approval_id", sa.String(32), primary_key=True),
-            sa.Column("run_id", sa.String(32), sa.ForeignKey("ai_agent_run.run_id", ondelete="CASCADE"), nullable=False),
+            sa.Column(
+                "run_id", sa.String(32), sa.ForeignKey("ai_agent_run.run_id", ondelete="CASCADE"), nullable=False
+            ),
             sa.Column("call_id", sa.String(128), nullable=False),
             sa.Column("tool_name", sa.String(64), nullable=False),
             sa.Column("arguments", sa.JSON(), nullable=False),

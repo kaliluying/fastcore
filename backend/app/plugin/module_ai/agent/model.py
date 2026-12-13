@@ -42,7 +42,9 @@ class AgentRunModel(MappedBase):
 class AgentEventModel(MappedBase):
     __tablename__ = "ai_agent_event"
 
-    run_id: Mapped[str] = mapped_column(String(32), ForeignKey("ai_agent_run.run_id", ondelete="CASCADE"), primary_key=True)
+    run_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("ai_agent_run.run_id", ondelete="CASCADE"), primary_key=True
+    )
     seq: Mapped[int] = mapped_column(Integer, primary_key=True)
     type: Mapped[str] = mapped_column(String(32), nullable=False)
     message: Mapped[str] = mapped_column(String(300), nullable=False)
@@ -57,7 +59,9 @@ class AgentApprovalModel(MappedBase):
     __table_args__ = (UniqueConstraint("run_id", "call_id", name="uq_ai_agent_approval_call"),)
 
     approval_id: Mapped[str] = mapped_column(String(32), primary_key=True)
-    run_id: Mapped[str] = mapped_column(String(32), ForeignKey("ai_agent_run.run_id", ondelete="CASCADE"), nullable=False)
+    run_id: Mapped[str] = mapped_column(
+        String(32), ForeignKey("ai_agent_run.run_id", ondelete="CASCADE"), nullable=False
+    )
     call_id: Mapped[str] = mapped_column(String(128), nullable=False)
     tool_name: Mapped[str] = mapped_column(String(64), nullable=False)
     arguments: Mapped[dict[str, Any]] = mapped_column(JSON, nullable=False)

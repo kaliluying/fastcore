@@ -58,7 +58,9 @@ async def processing(monkeypatch, tmp_path):
     bm25 = SimpleNamespace(
         add_chunks=AsyncMock(side_effect=add_chunks),
         delete_chunks=AsyncMock(side_effect=delete_keywords),
-        delete_by_document=AsyncMock(side_effect=AssertionError("Never delete the original keyword index before replacement")),
+        delete_by_document=AsyncMock(
+            side_effect=AssertionError("Never delete the original keyword index before replacement")
+        ),
     )
     embeddings = SimpleNamespace(embed_texts=AsyncMock(return_value=[[0.5, 0.5]]))
     monkeypatch.setattr(KnowledgeDocumentLifecycle, "_get_store", lambda _self: store)
@@ -130,7 +132,8 @@ async def test_knowledge_base_deletion_blocks_upload_after_child_enumeration(pro
             uploader = KnowledgeDocumentLifecycle(AuthSchema(db=competing))
             with pytest.raises(OperationalError, match="database is locked"):
                 await uploader.upload_document(
-                    knowledge_base_id=base_id, file=UploadFile(io.BytesIO(b"racing upload"), filename="racing.txt"),
+                    knowledge_base_id=base_id,
+                    file=UploadFile(io.BytesIO(b"racing upload"), filename="racing.txt"),
                     background_tasks=BackgroundTasks(),
                 )
     finally:
@@ -138,13 +141,22 @@ async def test_knowledge_base_deletion_blocks_upload_after_child_enumeration(pro
         await deletion
     async with processing.sessions() as db:
         assert (await db.get(KnowledgeBaseModel, base_id)).is_deleted
-        assert await db.scalar(select(KnowledgeDocumentModel.id).where(KnowledgeDocumentModel.knowledge_base_id == base_id)) is None
+        assert (
+            await db.scalar(
+                select(KnowledgeDocumentModel.id).where(KnowledgeDocumentModel.knowledge_base_id == base_id)
+            )
+            is None
+        )
 
 
 async def document_snapshot(processing, document_id=None):
     async with processing.sessions() as observer:
         document = await observer.get(KnowledgeDocumentModel, document_id or processing.document_id)
-        chunks = (await observer.execute(select(KnowledgeChunkModel).where(KnowledgeChunkModel.document_id == document.id))).scalars().all()
+        chunks = (
+            (await observer.execute(select(KnowledgeChunkModel).where(KnowledgeChunkModel.document_id == document.id)))
+            .scalars()
+            .all()
+        )
         return document, chunks
 
 
@@ -226,7 +238,9 @@ async def test_index_failure_preserves_original_chunks_indexes_and_file(processi
     elif failure == "database":
 
         async def fail_after_sql_delete(chunk_crud, **_kwargs):
-            await chunk_crud.db.execute(delete(KnowledgeChunkModel).where(KnowledgeChunkModel.document_id == processing.document_id))
+            await chunk_crud.db.execute(
+                delete(KnowledgeChunkModel).where(KnowledgeChunkModel.document_id == processing.document_id)
+            )
             raise secret_error
 
         monkeypatch.setattr(service_module.KnowledgeChunkCRUD, "replace_chunks", fail_after_sql_delete)
@@ -271,7 +285,11 @@ async def test_interrupted_processing_is_retryable_and_preserves_original_data(p
 
 
 async def test_processing_document_cannot_be_deleted(processing):
-    await processing.db.execute(update(KnowledgeDocumentModel).where(KnowledgeDocumentModel.id == processing.document_id).values(index_status="indexing"))
+    await processing.db.execute(
+        update(KnowledgeDocumentModel)
+        .where(KnowledgeDocumentModel.id == processing.document_id)
+        .values(index_status="indexing")
+    )
     await processing.db.commit()
     with pytest.raises(CustomException) as error:
         await processing.lifecycle.delete_document([processing.document_id])
@@ -332,7 +350,9 @@ async def test_old_index_cleanup_failure_keeps_new_index_and_exposes_safe_warnin
     ("modes", "deletion"),
     [(("bm25", "vector", "hybrid"), "document"), (("vector", "bm25", "hybrid"), "knowledge_base")],
 )
-async def test_mode_switches_clean_real_indexes_and_delete_inactive_stores(processing, monkeypatch, tmp_path, modes, deletion):
+async def test_mode_switches_clean_real_indexes_and_delete_inactive_stores(
+    processing, monkeypatch, tmp_path, modes, deletion
+):
     monkeypatch.setenv("ANONYMIZED_TELEMETRY", "False")
     monkeypatch.setattr(service_module.settings, "CHROMA_PERSIST_DIR", str(tmp_path / "chroma"))
     monkeypatch.setattr(service_module.settings, "BM25_INDEX_DIR", str(tmp_path / "bm25"))
@@ -351,7 +371,12 @@ async def test_mode_switches_clean_real_indexes_and_delete_inactive_stores(proce
     )
     await bm25.add_chunks(
         [
-            {"id": "old-chunk", "content": "原有内容", "knowledge_base_id": processing.base_id, "document_id": processing.document_id},
+            {
+                "id": "old-chunk",
+                "content": "原有内容",
+                "knowledge_base_id": processing.base_id,
+                "document_id": processing.document_id,
+            },
             {"id": "unrelated-chunk", "content": "其他文档", "knowledge_base_id": 999, "document_id": 999},
         ]
     )
@@ -377,9 +402,16 @@ async def test_mode_switches_clean_real_indexes_and_delete_inactive_stores(proce
         await processing.db.execute(update(KnowledgeDocumentModel).values(created_id=2))
         await processing.db.execute(update(KnowledgeChunkModel).values(created_id=2))
         await processing.db.commit()
-        auth = AuthSchema(db=processing.db, user=SimpleNamespace(id=1, is_superuser=False, roles=[
-            SimpleNamespace(status=0, data_scope=1),
-        ]))
+        auth = AuthSchema(
+            db=processing.db,
+            user=SimpleNamespace(
+                id=1,
+                is_superuser=False,
+                roles=[
+                    SimpleNamespace(status=0, data_scope=1),
+                ],
+            ),
+        )
         with pytest.raises(CustomException) as error:
             await KnowledgeDocumentLifecycle(auth).delete_document([processing.document_id])
         assert error.value.status_code == 403
@@ -397,7 +429,9 @@ async def test_mode_switches_clean_real_indexes_and_delete_inactive_stores(proce
 @pytest.mark.parametrize("mode", ["bm25", "vector"])
 async def test_failed_mode_switch_preserves_both_original_indexes(processing, monkeypatch, mode):
     monkeypatch.setattr(service_module.settings, "RETRIEVAL_MODE", mode)
-    monkeypatch.setattr(service_module.KnowledgeChunkCRUD, "replace_chunks", AsyncMock(side_effect=RuntimeError("database failure")))
+    monkeypatch.setattr(
+        service_module.KnowledgeChunkCRUD, "replace_chunks", AsyncMock(side_effect=RuntimeError("database failure"))
+    )
     with pytest.raises(CustomException):
         await processing.lifecycle.index_document(processing.document_id)
     document, chunks = await document_snapshot(processing)

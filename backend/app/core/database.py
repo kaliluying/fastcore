@@ -98,7 +98,12 @@ def _get_schema_indexes() -> list[Index]:
 
     from app.core.modules import get_modules, resolve_entrypoint
 
-    module_indexes = [index for module in get_modules() if module.schema_indexes for index in resolve_entrypoint(module.schema_indexes)()]
+    module_indexes = [
+        index
+        for module in get_modules()
+        if module.schema_indexes
+        for index in resolve_entrypoint(module.schema_indexes)()
+    ]
 
     return [*_CORE_SCHEMA_INDEXES, *module_indexes]
 

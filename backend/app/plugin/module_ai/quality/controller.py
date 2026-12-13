@@ -29,7 +29,11 @@ async def list_feedback(
     page_size: Annotated[int, Query(ge=1, le=100)] = 20,
     status: Literal["pending", "resolved"] | None = None,
 ) -> Any:
-    return SuccessResponse(data=await QualityService(auth).list_feedback(session_id=session_id, all_users=all_users, page_no=page_no, page_size=page_size, status=status))
+    return SuccessResponse(
+        data=await QualityService(auth).list_feedback(
+            session_id=session_id, all_users=all_users, page_no=page_no, page_size=page_size, status=status
+        )
+    )
 
 
 @QualityRouter.put("/feedback/{id}", summary="管理员处理反馈", openapi_extra={"x-audit-payload": False})
@@ -43,5 +47,7 @@ async def evaluate(data: EvaluationSchema, auth: RetrievalAuth) -> Any:
 
 
 @QualityRouter.get("/evaluation", summary="查看本人的评测历史", openapi_extra={"x-audit-payload": False})
-async def list_evaluations(auth: RetrievalAuth, page_no: Annotated[int, Query(ge=1)] = 1, page_size: Annotated[int, Query(ge=1, le=100)] = 20) -> Any:
+async def list_evaluations(
+    auth: RetrievalAuth, page_no: Annotated[int, Query(ge=1)] = 1, page_size: Annotated[int, Query(ge=1, le=100)] = 20
+) -> Any:
     return SuccessResponse(data=await QualityService(auth).list_evaluations(page_no, page_size))

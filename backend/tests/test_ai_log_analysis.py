@@ -25,10 +25,12 @@ def log_chat(monkeypatch, tmp_path):
     monkeypatch.setattr(service.ChatService, "_validate_ai_config", staticmethod(AsyncMock(return_value=None)))
     user = SimpleNamespace(id=7, is_superuser=True, password="fixture-password")
     redis = FakeRedis()
-    redis.values["user_session:isolated-log-session"] = json.dumps({
-        "user_id": user.id,
-        "credential_fingerprint": credential_fingerprint(user.id, user.password),
-    }).encode()
+    redis.values["user_session:isolated-log-session"] = json.dumps(
+        {
+            "user_id": user.id,
+            "credential_fingerprint": credential_fingerprint(user.id, user.password),
+        }
+    ).encode()
     auth = SimpleNamespace(
         user=user,
         session_id="isolated-log-session",
@@ -77,7 +79,13 @@ async def test_multiple_calls_and_continued_investigation_return_all_tool_result
             assert len({message.tool_call_id for message in tool_messages}) == len(tool_messages)
             if rounds == 5:
                 return AIMessage(content="完整分析 [1] " + "说明" * 13000)
-            calls = [{"name": "query_runtime_logs", "args": {"keyword": "LOG-ACCEPTANCE-42"}, "id": f"round-{rounds}-" + "a" * 150}]
+            calls = [
+                {
+                    "name": "query_runtime_logs",
+                    "args": {"keyword": "LOG-ACCEPTANCE-42"},
+                    "id": f"round-{rounds}-" + "a" * 150,
+                }
+            ]
             if rounds == 1:
                 calls.append({"name": "query_runtime_logs", "args": {"levels": ["INFO"]}, "id": "batch-info"})
             return AIMessage(content="", tool_calls=calls)
@@ -94,8 +102,15 @@ async def test_entire_tool_batch_is_validated_before_reading(log_chat, monkeypat
     auth, _ = log_chat
     reader = AsyncMock()
     monkeypatch.setattr(service, "query_runtime_logs", reader)
-    calls = [{"name": "query_runtime_logs", "args": {}, "id": "valid"}, {"name": "run_shell", "args": {}, "id": "invalid"}]
-    monkeypatch.setattr(rag, "get_cached_chat_model", lambda: SimpleNamespace(request_tools=AsyncMock(return_value=AIMessage(content="", tool_calls=calls))))
+    calls = [
+        {"name": "query_runtime_logs", "args": {}, "id": "valid"},
+        {"name": "run_shell", "args": {}, "id": "invalid"},
+    ]
+    monkeypatch.setattr(
+        rag,
+        "get_cached_chat_model",
+        lambda: SimpleNamespace(request_tools=AsyncMock(return_value=AIMessage(content="", tool_calls=calls))),
+    )
     events = await collect(auth)
     assert events[-1]["error_code"] == "invalid_tool_call"
     reader.assert_not_called()
@@ -108,7 +123,16 @@ async def test_log_analysis_has_redacted_evidence_without_history_or_memory(log_
     monkeypatch.setattr(service.ChatSessionCRUD, "create_crud", create)
     monkeypatch.setattr(service.ChatService, "_trigger_memory_extraction", memory)
     events = await collect(auth)
-    assert [event["type"] for event in events] == ["stage", "stage", "tool_call", "log_result", "citations", "stage", "chunk", "done"]
+    assert [event["type"] for event in events] == [
+        "stage",
+        "stage",
+        "tool_call",
+        "log_result",
+        "citations",
+        "stage",
+        "chunk",
+        "done",
+    ]
     assert [event["stage"] for event in events if event["type"] == "stage"] == ["routing", "querying_logs", "analyzing"]
     assert "LOG-ACCEPTANCE-42" in captured["prompt"]
     assert "fixture-secret" not in captured["prompt"]
@@ -143,11 +167,23 @@ async def test_chat_log_evidence_is_bounded_before_model_context(log_chat, monke
         }
         for index in range(count)
     ]
-    monkeypatch.setattr(service, "query_runtime_logs", AsyncMock(return_value={
-        "source": "fastcore.log", "start_time": "start", "end_time": "end",
-        "scanned_bytes": 1, "scanned_files": ["fastcore.log"], "matched_count": count,
-        "truncated": False, "notice": "notice", "entries": entries,
-    }))
+    monkeypatch.setattr(
+        service,
+        "query_runtime_logs",
+        AsyncMock(
+            return_value={
+                "source": "fastcore.log",
+                "start_time": "start",
+                "end_time": "end",
+                "scanned_bytes": 1,
+                "scanned_files": ["fastcore.log"],
+                "matched_count": count,
+                "truncated": False,
+                "notice": "notice",
+                "entries": entries,
+            }
+        ),
+    )
     events = await collect(auth)
     assert events[-1]["type"] == "done"
     result = next(event for event in events if event["type"] == "log_result")
@@ -275,7 +311,12 @@ async def test_log_analysis_cancellation_propagates(log_chat, monkeypatch):
 
 async def test_builtin_tool_works_without_log_mode(log_chat):
     auth, captured = log_chat
-    events = [event async for event in service.ChatService(auth).chat_query(ChatQuerySchema(message="查询后台错误日志"), structured=True)]
+    events = [
+        event
+        async for event in service.ChatService(auth).chat_query(
+            ChatQuerySchema(message="查询后台错误日志"), structured=True
+        )
+    ]
     assert events[-1]["type"] == "done"
     assert len(events[-1]["log_context_id"]) == 32
     assert captured["calls"] == 2
@@ -328,7 +369,9 @@ async def test_no_tool_call_keeps_regular_chat_path(log_chat, monkeypatch):
     monkeypatch.setattr(rag, "get_cached_chat_model", lambda: model)
     reader = AsyncMock()
     monkeypatch.setattr(service, "query_runtime_logs", reader)
-    assert [event async for event in service.ChatService(auth)._stream_log_analysis(ChatQuerySchema(message="普通问题"))] == []
+    assert [
+        event async for event in service.ChatService(auth)._stream_log_analysis(ChatQuerySchema(message="普通问题"))
+    ] == []
     reader.assert_not_called()
 
 
@@ -344,7 +387,10 @@ async def test_ordinary_chat_does_not_receive_tools(log_chat, monkeypatch):
             yield "ordinary answer"
 
     monkeypatch.setattr(service, "create_rag_chain", lambda **kwargs: Chain())
-    events = [event async for event in service.ChatService(auth).chat_query(ChatQuerySchema(message="普通问题"), structured=True)]
+    events = [
+        event
+        async for event in service.ChatService(auth).chat_query(ChatQuerySchema(message="普通问题"), structured=True)
+    ]
     assert events[-1]["type"] == "done"
     planner.assert_not_called()
 
@@ -363,10 +409,17 @@ async def test_tool_boundary_failures_do_not_disclose_answer(log_chat, monkeypat
 
         reader.side_effect = revoke
     if scenario == "invalid-json":
-        answer = AIMessage(content="", invalid_tool_calls=[{"name": "query_runtime_logs", "args": "invalid-json", "id": "invalid", "error": "parse error"}])
+        answer = AIMessage(
+            content="",
+            invalid_tool_calls=[
+                {"name": "query_runtime_logs", "args": "invalid-json", "id": "invalid", "error": "parse error"}
+            ],
+        )
     else:
         answer = AIMessage(content="", tool_calls=[call, call] if scenario == "duplicate-batch-id" else [call])
-    monkeypatch.setattr(rag, "get_cached_chat_model", lambda: SimpleNamespace(request_tools=AsyncMock(return_value=answer)))
+    monkeypatch.setattr(
+        rag, "get_cached_chat_model", lambda: SimpleNamespace(request_tools=AsyncMock(return_value=answer))
+    )
     events = await collect(auth)
     assert events[-1]["type"] == "error"
     assert not any(event["type"] in {"chunk", "done"} for event in events)
@@ -413,7 +466,15 @@ async def test_real_provider_adapter_serializes_tool_schema_and_tool_result(monk
                     "status": "completed",
                     "created_at": 0,
                     "model": "fixture",
-                    "output": [{"type": "message", "id": "msg-final", "status": "completed", "role": "assistant", "content": [{"type": "output_text", "text": "分析 [1]", "annotations": []}]}],
+                    "output": [
+                        {
+                            "type": "message",
+                            "id": "msg-final",
+                            "status": "completed",
+                            "role": "assistant",
+                            "content": [{"type": "output_text", "text": "分析 [1]", "annotations": []}],
+                        }
+                    ],
                 }
             else:
                 result = {
@@ -421,7 +482,9 @@ async def test_real_provider_adapter_serializes_tool_schema_and_tool_result(monk
                     "object": "chat.completion",
                     "created": 0,
                     "model": "fixture",
-                    "choices": [{"index": 0, "message": {"role": "assistant", "content": "分析 [1]"}, "finish_reason": "stop"}],
+                    "choices": [
+                        {"index": 0, "message": {"role": "assistant", "content": "分析 [1]"}, "finish_reason": "stop"}
+                    ],
                 }
         elif protocol == "anthropic":
             result = {
@@ -429,7 +492,9 @@ async def test_real_provider_adapter_serializes_tool_schema_and_tool_result(monk
                 "type": "message",
                 "role": "assistant",
                 "model": "fixture",
-                "content": [{"type": "tool_use", "id": "call-log", "name": "query_runtime_logs", "input": {"minutes": 30}}],
+                "content": [
+                    {"type": "tool_use", "id": "call-log", "name": "query_runtime_logs", "input": {"minutes": 30}}
+                ],
                 "stop_reason": "tool_use",
                 "usage": {"input_tokens": 1, "output_tokens": 1},
             }
@@ -440,7 +505,16 @@ async def test_real_provider_adapter_serializes_tool_schema_and_tool_result(monk
                 "status": "completed",
                 "created_at": 0,
                 "model": "fixture",
-                "output": [{"type": "function_call", "id": "fc-log", "call_id": "call-log", "name": "query_runtime_logs", "arguments": '{"minutes":30}', "status": "completed"}],
+                "output": [
+                    {
+                        "type": "function_call",
+                        "id": "fc-log",
+                        "call_id": "call-log",
+                        "name": "query_runtime_logs",
+                        "arguments": '{"minutes":30}',
+                        "status": "completed",
+                    }
+                ],
             }
         else:
             result = {
@@ -454,7 +528,13 @@ async def test_real_provider_adapter_serializes_tool_schema_and_tool_result(monk
                         "message": {
                             "role": "assistant",
                             "content": None,
-                            "tool_calls": [{"id": "call-log", "type": "function", "function": {"name": "query_runtime_logs", "arguments": '{"minutes":30}'}}],
+                            "tool_calls": [
+                                {
+                                    "id": "call-log",
+                                    "type": "function",
+                                    "function": {"name": "query_runtime_logs", "arguments": '{"minutes":30}'},
+                                }
+                            ],
                         },
                         "finish_reason": "tool_calls",
                     }
@@ -464,12 +544,18 @@ async def test_real_provider_adapter_serializes_tool_schema_and_tool_result(monk
 
     async with http.AsyncClient(transport=http.MockTransport(transport)) as client:
         monkeypatch.setattr(
-            model_config_service, "_active_config", model_config_service.ChatModelRuntimeConfig(protocol=protocol, api_key="synthetic-fixture", base_url="https://fixture.invalid", model="fixture")
+            model_config_service,
+            "_active_config",
+            model_config_service.ChatModelRuntimeConfig(
+                protocol=protocol, api_key="synthetic-fixture", base_url="https://fixture.invalid", model="fixture"
+            ),
         )
         monkeypatch.setattr(rag, "ChatOpenAI", lambda **kwargs: ChatOpenAI(http_async_client=client, **kwargs))
         model = rag.LangChainChatModel()
         if protocol == "anthropic":
-            model.llm._async_client = AsyncAnthropic(api_key="synthetic-fixture", base_url="https://fixture.invalid", http_client=client, max_retries=0)
+            model.llm._async_client = AsyncAnthropic(
+                api_key="synthetic-fixture", base_url="https://fixture.invalid", http_client=client, max_retries=0
+            )
         messages = [SystemMessage(content="日志助手"), HumanMessage(content="查询错误日志")]
         answer = await model.request_tools(messages, [runtime_logs.RUNTIME_LOG_TOOL])
         assert answer.tool_calls[0]["name"] == "query_runtime_logs"
@@ -481,7 +567,11 @@ async def test_real_provider_adapter_serializes_tool_schema_and_tool_result(monk
         assert not final.tool_calls
         serialized = json.dumps(requests[1])
         assert "REDACTED-EVIDENCE-42" in serialized and "call-log" in serialized
-        expected_type = {"openai": '"role": "tool"', "openai_responses": '"type": "function_call_output"', "anthropic": '"type": "tool_result"'}[protocol]
+        expected_type = {
+            "openai": '"role": "tool"',
+            "openai_responses": '"type": "function_call_output"',
+            "anthropic": '"type": "tool_result"',
+        }[protocol]
         assert expected_type in serialized
 
 

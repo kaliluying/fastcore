@@ -24,6 +24,7 @@ from .service import UserService
 
 UserRouter = APIRouter(route_class=OperationLogRoute, prefix="/user", tags=["系统管理", "用户管理"])
 
+
 @UserRouter.get(
     "/current/info",
     summary="查询当前用户信息",
@@ -34,6 +35,7 @@ async def get_current_user_info_controller(
 ) -> JSONResponse:
     user_dict = await UserService(auth).current_info()
     return SuccessResponse(data=user_dict, msg="获取当前用户信息成功")
+
 
 @UserRouter.put(
     "/current/info/update",
@@ -47,6 +49,7 @@ async def update_current_user_info_controller(
     result_dict = await UserService(auth).update_current_info(data=data)
     return SuccessResponse(data=result_dict, msg="更新当前用户基本信息成功")
 
+
 @UserRouter.put(
     "/password/change",
     summary="修改当前用户密码",
@@ -58,6 +61,7 @@ async def change_current_user_password_controller(
 ) -> JSONResponse:
     result_dict = await UserService(auth).change_password(data=data)
     return SuccessResponse(data=result_dict, msg="修改密码成功, 请重新登录")
+
 
 @UserRouter.put(
     "/password/reset/{id}",
@@ -72,6 +76,7 @@ async def reset_password_controller(
     data.id = id
     result_dict = await UserService(auth).reset_password(data=data)
     return SuccessResponse(data=result_dict, msg="重置密码成功")
+
 
 @UserRouter.get(
     "/list",
@@ -91,6 +96,7 @@ async def get_user_list_controller(
     )
     return SuccessResponse(data=result_dict, msg="查询用户成功")
 
+
 @UserRouter.get(
     "/detail/{id}",
     summary="查询用户详情",
@@ -103,6 +109,7 @@ async def get_user_detail_controller(
     result_dict = await UserService(auth).detail(id=id)
     return SuccessResponse(data=result_dict, msg="获取用户详情成功")
 
+
 @UserRouter.post(
     "/create",
     summary="创建用户",
@@ -114,6 +121,7 @@ async def create_user_controller(
 ) -> JSONResponse:
     result_dict = await UserService(auth).create(data=data)
     return SuccessResponse(data=result_dict, msg="创建用户成功")
+
 
 @UserRouter.put(
     "/update/{id}",
@@ -128,6 +136,7 @@ async def update_user_controller(
     result_dict = await UserService(auth).update(id=id, data=data)
     return SuccessResponse(data=result_dict, msg="修改用户成功")
 
+
 @UserRouter.delete(
     "/delete",
     summary="删除用户",
@@ -140,6 +149,7 @@ async def delete_user_controller(
     await UserService(auth).delete(ids=ids)
     return SuccessResponse(msg="删除用户成功")
 
+
 @UserRouter.patch(
     "/status/batch",
     summary="批量修改用户状态",
@@ -151,6 +161,7 @@ async def batch_set_available_user_controller(
 ) -> JSONResponse:
     await UserService(auth).set_available(data=data)
     return SuccessResponse(msg="批量修改用户状态成功")
+
 
 @UserRouter.get(
     "/import/template",
@@ -170,6 +181,7 @@ async def export_user_import_template_controller() -> StreamingResponse:
         },
     )
 
+
 @UserRouter.get(
     "/export",
     summary="导出用户",
@@ -188,6 +200,7 @@ async def export_user_list_controller(
         media_type="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
         headers={"Content-Disposition": "attachment; filename=user.xlsx"},
     )
+
 
 @UserRouter.post(
     "/import/data",

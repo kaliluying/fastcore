@@ -23,26 +23,36 @@ class AiMemoryModel(ModelMixin):
     user_id: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     team_id: Mapped[str | None] = mapped_column(String(64), default=None, nullable=True, index=True)
     memory_type: Mapped[str] = mapped_column(
-        String(32), nullable=False, default="fact", index=True,
+        String(32),
+        nullable=False,
+        default="fact",
+        index=True,
         comment="Memory type: user_preference / fact / work_rule",
     )
     category: Mapped[str | None] = mapped_column(
-        String(64), default=None, nullable=True,
+        String(64),
+        default=None,
+        nullable=True,
         comment="Optional category for grouping",
     )
     key: Mapped[str] = mapped_column(
-        String(128), nullable=False,
+        String(128),
+        nullable=False,
         comment="Short label, e.g. '用户角色'",
     )
     value: Mapped[str] = mapped_column(
-        Text, nullable=False,
+        Text,
+        nullable=False,
         comment="Memory content, e.g. '偏好先看执行摘要，再看明细'",
     )
     priority: Mapped[int] = mapped_column(
-        Integer, nullable=False, default=0,
+        Integer,
+        nullable=False,
+        default=0,
         comment="Higher priority memories are injected first (0 = default)",
     )
     is_active: Mapped[bool] = mapped_column(
-        default=True, nullable=False,
+        default=True,
+        nullable=False,
         comment="Whether this memory entry is currently active",
     )

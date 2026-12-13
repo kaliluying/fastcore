@@ -61,7 +61,9 @@ async def test_authentication_preserves_disabled_role_bindings(audit_sessions):
         assert dependencies._build_permission_map(user) == {}
         await db.commit()
     async with audit_sessions() as db:
-        count = await db.scalar(select(func.count()).select_from(UserRolesModel).where(UserRolesModel.user_id == user_id))
+        count = await db.scalar(
+            select(func.count()).select_from(UserRolesModel).where(UserRolesModel.user_id == user_id)
+        )
         assert count == 1
 
 
@@ -69,7 +71,12 @@ async def test_authentication_preserves_disabled_role_bindings(audit_sessions):
 async def test_soft_deleted_authorization_is_not_granted(audit_sessions, deleted):
     user_id, role_id, menu_id = await seed_user(audit_sessions)
     async with audit_sessions() as db:
-        auth = AuthSchema(db=db, user=SimpleNamespace(id=user_id, is_superuser=True), check_data_scope=False, redis=FakeAsyncRedis(decode_responses=True))
+        auth = AuthSchema(
+            db=db,
+            user=SimpleNamespace(id=user_id, is_superuser=True),
+            check_data_scope=False,
+            redis=FakeAsyncRedis(decode_responses=True),
+        )
         if deleted == "role":
             await RoleService(auth).delete([role_id])
         else:
@@ -122,7 +129,9 @@ async def test_rate_limit_wait_is_in_seconds(milliseconds, seconds):
 async def test_concurrent_chat_appends_keep_both_answers(audit_sessions):
     user = SimpleNamespace(id=1)
     async with audit_sessions() as db:
-        session = await ChatSessionCRUD(AuthSchema(db=db, user=user)).create_crud(ChatSessionCreateSchema(title="Audit"))
+        session = await ChatSessionCRUD(AuthSchema(db=db, user=user)).create_crud(
+            ChatSessionCreateSchema(title="Audit")
+        )
         await db.commit()
     async with audit_sessions() as a, audit_sessions() as b:
         first = ChatSessionCRUD(AuthSchema(db=a, user=user))
@@ -144,10 +153,10 @@ async def test_concurrent_chat_appends_keep_both_answers(audit_sessions):
 
 async def test_bm25_scope_is_applied_before_result_limit(tmp_path):
     index = BM25KnowledgeIndex(index_dir=str(tmp_path), tokenizer="char")
-    await index.add_chunks([
-        {"id": f"other-{i}", "content": "needle", "knowledge_base_id": 2, "document_id": 2}
-        for i in range(45)
-    ] + [{"id": "wanted", "content": "needle " + "filler " * 500, "knowledge_base_id": 1, "document_id": 1}])
+    await index.add_chunks(
+        [{"id": f"other-{i}", "content": "needle", "knowledge_base_id": 2, "document_id": 2} for i in range(45)]
+        + [{"id": "wanted", "content": "needle " + "filler " * 500, "knowledge_base_id": 1, "document_id": 1}]
+    )
     hits = await index.search("needle", [1], top_k=20)
     assert [hit["chunk_id"] for hit in hits] == ["wanted"]
     assert await index.search("needle", []) == []
@@ -177,7 +186,13 @@ async def online_session(redis, user_id):
     session_id = "audit-session"
     await RedisCURD(redis).set(
         f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}",
-        {"session_id": session_id, "user_name": "audit", "user_id": user_id, "credential_fingerprint": credential_fingerprint(user_id, "fixture")}, expire=60,
+        {
+            "session_id": session_id,
+            "user_name": "audit",
+            "user_id": user_id,
+            "credential_fingerprint": credential_fingerprint(user_id, "fixture"),
+        },
+        expire=60,
     )
     await RedisCURD(redis).set(f"{RedisInitKeyConfig.ACCESS_TOKEN.key}:{session_id}", "fixture", expire=60)
     return session_id
@@ -207,16 +222,29 @@ async def test_permission_revocation_cannot_repopulate_stale_cache(audit_session
 async def test_bound_oauth_login_keeps_user_and_commits_timestamp(audit_sessions, monkeypatch, provider):
     user_id, _, _ = await seed_user(audit_sessions)
     redis = FakeRedis()
-    await RedisCURD(redis).set(oauth_service.STATE_PREFIX + "state", {"provider": provider, "frontend_redirect": "https://fixture.invalid/login"})
+    await RedisCURD(redis).set(
+        oauth_service.STATE_PREFIX + "state",
+        {"provider": provider, "frontend_redirect": "https://fixture.invalid/login"},
+    )
     monkeypatch.setattr(oauth_service, "_callback_url", lambda *_: "https://fixture.invalid/callback")
     monkeypatch.setattr(oauth_service, "_require_credentials", lambda *_: ("fixture", "fixture"))
-    monkeypatch.setattr(oauth_service, f"exchange_{provider}_token", AsyncMock(return_value="fixture" if provider in {"github", "gitee"} else ("fixture", "uid")))
-    monkeypatch.setattr(oauth_service, f"fetch_{provider}_profile", AsyncMock(return_value=("uid", "Audit", None) if provider in {"github", "gitee"} else ("uid", "Audit")))
+    monkeypatch.setattr(
+        oauth_service,
+        f"exchange_{provider}_token",
+        AsyncMock(return_value="fixture" if provider in {"github", "gitee"} else ("fixture", "uid")),
+    )
+    monkeypatch.setattr(
+        oauth_service,
+        f"fetch_{provider}_profile",
+        AsyncMock(return_value=("uid", "Audit", None) if provider in {"github", "gitee"} else ("uid", "Audit")),
+    )
     async with audit_sessions() as db:
         user = await db.get(UserModel, user_id)
         monkeypatch.setattr(oauth_service, "ensure_oauth_user", AsyncMock(return_value=user))
         request = SimpleNamespace(headers={}, client=SimpleNamespace(host="127.0.0.1"), state=SimpleNamespace())
-        token, frontend = await oauth_service.complete_oauth_login(request=request, redis=redis, db=db, provider=provider, code="fixture", state="state")
+        token, frontend = await oauth_service.complete_oauth_login(
+            request=request, redis=redis, db=db, provider=provider, code="fixture", state="state"
+        )
         assert token.access_token and frontend == "https://fixture.invalid/login"
         await db.rollback()  # GET dependency cleanup must not undo the login timestamp.
     async with audit_sessions() as db:

@@ -45,7 +45,12 @@ def _validate_name(value: str) -> None:
 
 def _validate_title(value: str) -> None:
     # Labels are embedded in Python, Vue, JSON and template literals.
-    if not value.strip() or len(value) > 40 or value != value.strip() or any(not (char.isalnum() or char in " _-·（）()") for char in value):
+    if (
+        not value.strip()
+        or len(value) > 40
+        or value != value.strip()
+        or any(not (char.isalnum() or char in " _-·（）()") for char in value)
+    ):
         raise ValueError("显示名称须为 1–40 位文字、数字、空格或 _-·（）()，不能包含代码或标记")
 
 
@@ -75,8 +80,10 @@ def _head(root: Path) -> str:
 def _register(source: str, entry: str) -> str:
     tree = ast.parse(source)
     assignments = [
-        node for node in tree.body
-        if isinstance(node, ast.Assign) and any(isinstance(target, ast.Name) and target.id == "INSTALLED_MODULES" for target in node.targets)
+        node
+        for node in tree.body
+        if isinstance(node, ast.Assign)
+        and any(isinstance(target, ast.Name) and target.id == "INSTALLED_MODULES" for target in node.targets)
     ]
     if len(assignments) != 1 or not isinstance(assignments[0].value, ast.Tuple):
         raise ValueError("INSTALLED_MODULES 必须是单次赋值的字面量元组；请手动整理后重试")
@@ -88,14 +95,17 @@ def _register(source: str, entry: str) -> str:
     lines = source.splitlines(keepends=True)
 
     def end_offset(node: ast.AST) -> int:
-        return sum(map(len, lines[:node.end_lineno - 1])) + len(lines[node.end_lineno - 1].encode()[:node.end_col_offset].decode())
+        return sum(map(len, lines[: node.end_lineno - 1])) + len(
+            lines[node.end_lineno - 1].encode()[: node.end_col_offset].decode()
+        )
 
     end = end_offset(value) - 1
     line_start = source.rfind("\n", 0, end) + 1
     insertion = line_start if not source[line_start:end].strip() else end
     prefix = source[:insertion]
     tokens = [
-        token for token in tokenize.generate_tokens(io.StringIO(ast.get_source_segment(source, value)).readline)
+        token
+        for token in tokenize.generate_tokens(io.StringIO(ast.get_source_segment(source, value)).readline)
         if token.type not in {tokenize.COMMENT, tokenize.NL, tokenize.NEWLINE, tokenize.ENDMARKER}
     ]
     if value.elts and tokens[-2].string != ",":
@@ -108,7 +118,9 @@ def _register(source: str, entry: str) -> str:
     return result
 
 
-def build_module_plan(root: Path, *, module: str, resource: str, title: str, module_title: str | None = None) -> ModulePlan:
+def build_module_plan(
+    root: Path, *, module: str, resource: str, title: str, module_title: str | None = None
+) -> ModulePlan:
     root = root.resolve()
     _validate_name(module)
     _validate_name(resource)
@@ -119,7 +131,17 @@ def build_module_plan(root: Path, *, module: str, resource: str, title: str, mod
         raise ValueError("模块名与前端基础路由冲突")
     if resource == "module":
         raise ValueError("资源名 module 与模块注册入口冲突")
-    if _pascal(resource) in {"BaseType", "PageQuery", "ApiResponse", "PageResult", "FormInstance", "FormRules", "ElMessage", "ElMessageBox", "FaAsyncState"}:
+    if _pascal(resource) in {
+        "BaseType",
+        "PageQuery",
+        "ApiResponse",
+        "PageResult",
+        "FormInstance",
+        "FormRules",
+        "ElMessage",
+        "ElMessageBox",
+        "FaAsyncState",
+    }:
         raise ValueError("资源名与前端公共类型或组件冲突")
     for parent in ("backend/app/api/v1", "backend/app/plugin", "frontend/src/api", "frontend/src/views"):
         _check_path(root, Path(parent) / f"module_{module}", new=True)
@@ -183,12 +205,14 @@ def build_module_plan(root: Path, *, module: str, resource: str, title: str, mod
 def preview_module(plan: ModulePlan) -> str:
     changes = {**plan.files, REGISTRY: plan.registry_after}
     return "".join(
-        "".join(difflib.unified_diff(
-            (plan.registry_before if path == REGISTRY else "").splitlines(keepends=True),
-            content.splitlines(keepends=True),
-            fromfile=str(path) if path == REGISTRY else "/dev/null",
-            tofile=str(path),
-        ))
+        "".join(
+            difflib.unified_diff(
+                (plan.registry_before if path == REGISTRY else "").splitlines(keepends=True),
+                content.splitlines(keepends=True),
+                fromfile=str(path) if path == REGISTRY else "/dev/null",
+                tofile=str(path),
+            )
+        )
         for path, content in changes.items()
     )
 
@@ -224,7 +248,9 @@ def apply_module_plan(root: Path, plan: ModulePlan) -> None:
                 with path.open("x", encoding="utf-8", newline="\n") as output:
                     created_files.append(path)
                     output.write(content)
-            with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=(root / REGISTRY).parent, delete=False) as output:
+            with tempfile.NamedTemporaryFile(
+                mode="w", encoding="utf-8", dir=(root / REGISTRY).parent, delete=False
+            ) as output:
                 staged_registry = Path(output.name)
                 output.write(plan.registry_after)
                 output.flush()

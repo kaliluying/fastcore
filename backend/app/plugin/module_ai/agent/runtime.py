@@ -11,7 +11,15 @@ from functools import partial
 from time import monotonic
 from uuid import uuid4
 
-from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage, message_chunk_to_message, messages_from_dict, messages_to_dict
+from langchain_core.messages import (
+    AIMessage,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+    message_chunk_to_message,
+    messages_from_dict,
+    messages_to_dict,
+)
 from redis.asyncio import Redis
 from sqlalchemy import or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -84,7 +92,7 @@ async def live_auth(run: Run, redis, *, transaction: AsyncSession | None = None)
     info = json.loads(raw)
     if info.get("user_id") != run.user_id:
         raise CustomException(msg="任务身份已失效", status_code=401)
-    async with (nullcontext(transaction) if transaction is not None else async_db_session()) as db:
+    async with nullcontext(transaction) if transaction is not None else async_db_session() as db:
         user = await _load_user_from_db(db, user_id=run.user_id, populate_existing=transaction is not None)
         verify_session_credentials(info, user.id, user.password)
         permissions = _build_permission_map(user)
@@ -104,8 +112,13 @@ def require_evidence_tools(tools, evidence_tools: frozenset[str]) -> None:
 
 
 def ensure_active_lease(current: Run | None, run: Run) -> Run:
-    if (current is None or current.status != "running" or current.token != run.token
-            or current.lease_until is None or current.lease_until <= datetime.now()):
+    if (
+        current is None
+        or current.status != "running"
+        or current.token != run.token
+        or current.lease_until is None
+        or current.lease_until <= datetime.now()
+    ):
         raise RunStopped()
     return current
 
@@ -122,8 +135,15 @@ async def record(run: Run, kind: str, message: str, **kwargs) -> Run:
 
 
 async def _record(
-    db: AsyncSession, run: Run, kind: str, message: str, *, data: dict | None = None,
-    redis: Redis | None = None, evidence_tools: frozenset[str] = frozenset(), **changes,
+    db: AsyncSession,
+    run: Run,
+    kind: str,
+    message: str,
+    *,
+    data: dict | None = None,
+    redis: Redis | None = None,
+    evidence_tools: frozenset[str] = frozenset(),
+    **changes,
 ) -> tuple[Run, AuthSchema | None]:
     """Fence checkpoints and tool admission with the current lease."""
     auth = None
@@ -201,10 +221,18 @@ async def claim_run() -> Run | None:
                 db.add(Event(run_id=run.run_id, seq=run.last_seq + 1, type="failed", message=failed_msg, data={}))
             return None
         token = uuid4().hex
-        claimed = await db.execute(update(Run).where(Run.run_id == run.run_id, available).values(
-            status="running", token=token, lease_until=now + timedelta(seconds=LEASE_SECONDS),
-            attempts=Run.attempts + 1, updated_at=now,
-        ).execution_options(synchronize_session=False))
+        claimed = await db.execute(
+            update(Run)
+            .where(Run.run_id == run.run_id, available)
+            .values(
+                status="running",
+                token=token,
+                lease_until=now + timedelta(seconds=LEASE_SECONDS),
+                attempts=Run.attempts + 1,
+                updated_at=now,
+            )
+            .execution_options(synchronize_session=False)
+        )
         if claimed.rowcount != 1:
             return None
         await db.refresh(run)
@@ -240,8 +268,13 @@ async def rejected_same_write(run_id: str, tool_name: str, arguments: dict) -> b
     工具名和规范化后的参数比对，把拒绝结果直接还给模型并继续任务。
     """
     async with async_db_session() as db:
-        rows = (await db.scalars(select(Approval.arguments).where(
-            Approval.run_id == run_id, Approval.tool_name == tool_name, Approval.status == "rejected"))).all()
+        rows = (
+            await db.scalars(
+                select(Approval.arguments).where(
+                    Approval.run_id == run_id, Approval.tool_name == tool_name, Approval.status == "rejected"
+                )
+            )
+        ).all()
     return any(row == arguments for row in rows)
 
 
@@ -266,9 +299,11 @@ async def propose_approval(run: Run, redis, spec, call, *, evidence_tools: froze
             raise CustomException(msg="该操作权限已失效，未生成预览", status_code=403)
         preview = {**(await spec.preview(auth, data, for_update=False)), "title": spec.title}
         # 审批记录是唯一的审计凭据，超出预览上限的批量操作必须拆分，不能截断后放行。
-        if (len(preview.get("changes") or []) > MAX_PREVIEW_CHANGES
-                or len(preview.get("affected_ids") or []) > MAX_PREVIEW_IDS
-                or len(str(preview.get("revision") or "")) > 255):
+        if (
+            len(preview.get("changes") or []) > MAX_PREVIEW_CHANGES
+            or len(preview.get("affected_ids") or []) > MAX_PREVIEW_IDS
+            or len(str(preview.get("revision") or "")) > 255
+        ):
             raise CustomException(msg="该操作影响范围过大，请缩小目标后重新创建任务", status_code=422)
         preview = bounded_preview(preview)
     async with async_db_session() as db, db.begin():
@@ -277,23 +312,40 @@ async def propose_approval(run: Run, redis, spec, call, *, evidence_tools: froze
             require_evidence_tools(available_tools(current, auth), evidence_tools)
             if spec.name not in permitted_tools(auth):
                 raise CustomException(msg="该操作权限已失效，未保存预览", status_code=403)
-        approval = await db.scalar(select(Approval).where(Approval.run_id == run.run_id, Approval.call_id == call["id"]))
+        approval = await db.scalar(
+            select(Approval).where(Approval.run_id == run.run_id, Approval.call_id == call["id"])
+        )
         ensure_active_lease(current, run)
         now = datetime.now()
         if approval is None:
             approval = Approval(
-                approval_id=uuid4().hex, run_id=run.run_id, call_id=call["id"], tool_name=spec.name,
-                arguments=data.model_dump(mode="json"), preview=preview,
-                revision=preview["revision"], status="pending",
+                approval_id=uuid4().hex,
+                run_id=run.run_id,
+                call_id=call["id"],
+                tool_name=spec.name,
+                arguments=data.model_dump(mode="json"),
+                preview=preview,
+                revision=preview["revision"],
+                status="pending",
             )
             db.add(approval)
             await db.flush()
             current.last_seq += 1
             current.updated_at = now
-            db.add(Event(run_id=current.run_id, seq=current.last_seq, type="approval_required",
-                         message=preview["summary"] or f"需要批准：{spec.name}",
-                         data={"approval_id": approval.approval_id, "tool": spec.name,
-                               "call_id": call["id"], "preview": preview}))
+            db.add(
+                Event(
+                    run_id=current.run_id,
+                    seq=current.last_seq,
+                    type="approval_required",
+                    message=preview["summary"] or f"需要批准：{spec.name}",
+                    data={
+                        "approval_id": approval.approval_id,
+                        "tool": spec.name,
+                        "call_id": call["id"],
+                        "preview": preview,
+                    },
+                )
+            )
         current.status, current.token, current.lease_until = "awaiting_approval", None, None
 
 
@@ -303,8 +355,9 @@ async def decide_approval(auth: AuthSchema, run_id: str, approval_id: str, decis
     run = await auth.db.scalar(select(Run).where(Run.run_id == run_id, Run.user_id == auth.user.id).with_for_update())
     if run is None:
         raise CustomException(msg="诊断任务不存在或无权访问", status_code=404)
-    approval = await auth.db.scalar(select(Approval).where(
-        Approval.approval_id == approval_id, Approval.run_id == run_id).with_for_update())
+    approval = await auth.db.scalar(
+        select(Approval).where(Approval.approval_id == approval_id, Approval.run_id == run_id).with_for_update()
+    )
     if approval is None:
         raise CustomException(msg="审批记录不存在或无权访问", status_code=404)
     if approval.status != "pending":
@@ -319,13 +372,23 @@ async def decide_approval(auth: AuthSchema, run_id: str, approval_id: str, decis
         run.updated_at = now
         # 拒绝结果必须回到对话里，恢复的任务才不会把这次调用当成缺失的执行。
         messages = messages_from_dict(run.messages)
-        messages.append(ToolMessage(
-            content=json.dumps({"summary": REJECTED, "evidence": [], "citations": []}, ensure_ascii=False),
-            tool_call_id=approval.call_id, name=approval.tool_name,
-        ))
+        messages.append(
+            ToolMessage(
+                content=json.dumps({"summary": REJECTED, "evidence": [], "citations": []}, ensure_ascii=False),
+                tool_call_id=approval.call_id,
+                name=approval.tool_name,
+            )
+        )
         run.messages = checkpoint(messages)
-        auth.db.add(Event(run_id=run.run_id, seq=run.last_seq, type="approval_rejected", message=REJECTED,
-                          data={"approval_id": approval_id, "tool": approval.tool_name}))
+        auth.db.add(
+            Event(
+                run_id=run.run_id,
+                seq=run.last_seq,
+                type="approval_rejected",
+                message=REJECTED,
+                data={"approval_id": approval_id, "tool": approval.tool_name},
+            )
+        )
         await auth.db.flush()
         return {"approval_id": approval_id, "status": approval.status, "run_status": run.status}
 
@@ -341,8 +404,9 @@ async def decide_approval(auth: AuthSchema, run_id: str, approval_id: str, decis
         if run.tool_calls >= MAX_TOOL_CALLS:
             raise CustomException(msg="已达到工具调用上限，请重新创建任务", status_code=409)
         # 锁定并重读业务行，直到写入、审批状态和任务恢复一起提交或回滚。
-        exec_auth = AuthSchema(user=live.user, db=auth.db, redis=auth.redis,
-                               session_id=live.session_id, permission_map=live.permission_map)
+        exec_auth = AuthSchema(
+            user=live.user, db=auth.db, redis=auth.redis, session_id=live.session_id, permission_map=live.permission_map
+        )
         preview = bounded_preview(await spec.preview(exec_auth, data, for_update=True))
         if preview["revision"] != approval.revision:
             raise CustomException(msg="数据在审批期间已变化，请重新发起该操作", status_code=409)
@@ -356,9 +420,15 @@ async def decide_approval(auth: AuthSchema, run_id: str, approval_id: str, decis
             exec_auth.user, exec_auth.permission_map = latest.user, latest.permission_map
         run.last_seq += 1
         run.updated_at = now
-        auth.db.add(Event(run_id=run.run_id, seq=run.last_seq, type="approval_approved",
-                          message="已批准写操作，开始执行",
-                          data={"approval_id": approval_id, "tool": spec.name}))
+        auth.db.add(
+            Event(
+                run_id=run.run_id,
+                seq=run.last_seq,
+                type="approval_approved",
+                message="已批准写操作，开始执行",
+                data={"approval_id": approval_id, "tool": spec.name},
+            )
+        )
         result = await spec.handler(exec_auth, data)
         summary = result["summary"]
         if evidence_tools:
@@ -370,19 +440,28 @@ async def decide_approval(auth: AuthSchema, run_id: str, approval_id: str, decis
                     raise
                 # 已准入的写入与审批审计一起提交，但撤权后不再保存工具的自由文本。
                 summary = "已执行批准的写操作"
-        messages.append(ToolMessage(
-            content=json.dumps({"summary": summary, "evidence": [], "citations": []}, ensure_ascii=False),
-            tool_call_id=approval.call_id, name=spec.name,
-        ))
+        messages.append(
+            ToolMessage(
+                content=json.dumps({"summary": summary, "evidence": [], "citations": []}, ensure_ascii=False),
+                tool_call_id=approval.call_id,
+                name=spec.name,
+            )
+        )
         run.messages = checkpoint(messages)
         run.tool_calls += 1
         run.status, run.token, run.lease_until, run.attempts = "pending", None, None, 0
         run.last_seq += 1
         run.updated_at = datetime.now()
         approval.status, approval.decided_id, approval.decided_at = "executed", auth.user.id, now
-        auth.db.add(Event(run_id=run.run_id, seq=run.last_seq, type="approval_executed",
-                          message=summary[:300],
-                          data={"approval_id": approval_id, "tool": spec.name}))
+        auth.db.add(
+            Event(
+                run_id=run.run_id,
+                seq=run.last_seq,
+                type="approval_executed",
+                message=summary[:300],
+                data={"approval_id": approval_id, "tool": spec.name},
+            )
+        )
         await auth.db.flush()
         return {"approval_id": approval_id, "status": approval.status, "run_status": run.status}
 
@@ -409,8 +488,12 @@ def assistant_message(answer: AIMessage, calls: list[dict], text: str) -> AIMess
             continue
         kind = block.get("type")
         if kind == "text":
-            content.append({**{key: block[key] for key in ("type", "id", "phase") if key in block},
-                            "text": redact_log_text(block.get("text", ""))[:12_000]})
+            content.append(
+                {
+                    **{key: block[key] for key in ("type", "id", "phase") if key in block},
+                    "text": redact_log_text(block.get("text", ""))[:12_000],
+                }
+            )
         elif kind in opaque_fields:
             # These fields must round-trip unchanged; they are never public report/evidence.
             content.append({key: block[key] for key in opaque_fields[kind] if key in block})
@@ -421,18 +504,27 @@ def assistant_message(answer: AIMessage, calls: list[dict], text: str) -> AIMess
             seen.add(identifier)
             call = by_id[identifier]
             if kind == "function_call":
-                content.append({
-                    **{key: block[key] for key in ("type", "id", "status") if key in block},
-                    "call_id": identifier, "name": call["name"],
-                    "arguments": json.dumps(call["args"], ensure_ascii=False),
-                })
+                content.append(
+                    {
+                        **{key: block[key] for key in ("type", "id", "status") if key in block},
+                        "call_id": identifier,
+                        "name": call["name"],
+                        "arguments": json.dumps(call["args"], ensure_ascii=False),
+                    }
+                )
             else:
                 content.append({"type": kind, "id": identifier, "name": call["name"], "input": call["args"]})
     return AIMessage(content=content, tool_calls=calls)
 
 
 async def request_analysis(
-    run: Run, redis, model, messages, definitions, *, evidence_tools: frozenset[str] = frozenset(),
+    run: Run,
+    redis,
+    model,
+    messages,
+    definitions,
+    *,
+    evidence_tools: frozenset[str] = frozenset(),
 ) -> tuple[Run, AIMessage]:
     """Persist bounded public snapshots; never publish raw reasoning or partial lines."""
     published, updates, last_update = "", 0, 0.0
@@ -442,17 +534,28 @@ async def request_analysis(
         text = response_text(content)
         # Redact the accumulated text, not individual tokens, to cover split secrets.
         if not complete:
-            text = text[:text.rfind("\n") + 1]
+            text = text[: text.rfind("\n") + 1]
         text = redact_log_text(text).strip()[:MAX_ANALYSIS_CHARS]
-        if not text or (not complete and (
-            text == published or updates >= MAX_ANALYSIS_UPDATES - 1 or monotonic() - last_update < ANALYSIS_INTERVAL
-        )):
+        if not text or (
+            not complete
+            and (
+                text == published
+                or updates >= MAX_ANALYSIS_UPDATES - 1
+                or monotonic() - last_update < ANALYSIS_INTERVAL
+            )
+        ):
             return
         if not evidence_tools:
             async with live_auth(run, redis):
                 pass
-        run = await record(run, "analysis", "公开分析摘要", redis=redis, evidence_tools=evidence_tools,
-                           data={"model_call": run.model_calls, "text": text, "complete": complete})
+        run = await record(
+            run,
+            "analysis",
+            "公开分析摘要",
+            redis=redis,
+            evidence_tools=evidence_tools,
+            data={"model_call": run.model_calls, "text": text, "complete": complete},
+        )
         published, updates, last_update = text, updates + 1, monotonic()
 
     stream = getattr(model, "stream_tools", None)
@@ -490,11 +593,19 @@ async def execute_run(run: Run, redis) -> None:
     # 崩溃可能发生在第一次模型结果保存前，此时 messages 为空但 attempts 已大于 1，
     # 仍必须标记为恢复，否则时间线会把重启误报成一次全新的诊断。
     resuming = run.attempts > 1 or bool(run.messages)
-    run = await record(run, "recovering" if resuming else "started",
-                       "正在从已保存的步骤恢复；未完成的只读查询可能重新执行" if resuming else "诊断任务开始执行")
-    messages = messages_from_dict(run.messages) if run.messages else [
-        SystemMessage(content=SYSTEM_PROMPT), HumanMessage(content=run.goal),
-    ]
+    run = await record(
+        run,
+        "recovering" if resuming else "started",
+        "正在从已保存的步骤恢复；未完成的只读查询可能重新执行" if resuming else "诊断任务开始执行",
+    )
+    messages = (
+        messages_from_dict(run.messages)
+        if run.messages
+        else [
+            SystemMessage(content=SYSTEM_PROMPT),
+            HumanMessage(content=run.goal),
+        ]
+    )
     async with async_db_session() as db:
         evidence_tools = await checkpoint_evidence_tools(db, run, messages)
     async with live_auth(run, redis) as auth:
@@ -519,20 +630,35 @@ async def execute_run(run: Run, redis) -> None:
                 if await find_approval(run.run_id, call["id"]) is None:
                     # 用户拒绝过的相同写操作不再弹第二张卡，拒绝结果直接作为本次调用的结果。
                     if await rejected_same_write(run.run_id, spec.name, call["args"]):
-                        messages.append(ToolMessage(
-                            content=json.dumps({"summary": REJECTED, "evidence": [], "citations": []}, ensure_ascii=False),
-                            tool_call_id=call["id"], name=spec.name,
-                        ))
-                        run = await record(run, "planning", "用户已拒绝相同写操作，未再次提交审批",
-                                           redis=redis, evidence_tools=evidence_tools, messages=checkpoint(messages))
+                        messages.append(
+                            ToolMessage(
+                                content=json.dumps(
+                                    {"summary": REJECTED, "evidence": [], "citations": []}, ensure_ascii=False
+                                ),
+                                tool_call_id=call["id"],
+                                name=spec.name,
+                            )
+                        )
+                        run = await record(
+                            run,
+                            "planning",
+                            "用户已拒绝相同写操作，未再次提交审批",
+                            redis=redis,
+                            evidence_tools=evidence_tools,
+                            messages=checkpoint(messages),
+                        )
                         continue
                     await propose_approval(run, redis, spec, call, evidence_tools=evidence_tools)
                     return
                 raise CustomException(msg="写操作审批状态与任务记录不一致，请重新创建任务")
             async with async_db_session() as db:
                 run, auth = await _record(
-                    db, run, "tool_started", TOOL_MESSAGES.get(spec.name, f"正在执行 {spec.name}"),
-                    redis=redis, evidence_tools=evidence_tools,
+                    db,
+                    run,
+                    "tool_started",
+                    TOOL_MESSAGES.get(spec.name, f"正在执行 {spec.name}"),
+                    redis=redis,
+                    evidence_tools=evidence_tools,
                     data={"name": spec.name, "call_id": call["id"], "attempt": run.attempts, "arguments": call["args"]},
                 )
                 result = await spec.handler(auth, spec.args_model.model_validate(call["args"], strict=True))
@@ -545,14 +671,32 @@ async def execute_run(run: Run, redis) -> None:
                 tool_citations.append(current)
                 if index < len(evidence):
                     evidence[index] = {**evidence[index], "citation": identifier}
-            messages.append(ToolMessage(
-                content=json.dumps({"summary": result["summary"], "evidence": evidence, "citations": tool_citations}, ensure_ascii=False),
-                tool_call_id=call["id"], name=call["name"],
-            ))
-            run = await record(run, "tool_completed", result["summary"][:300],
-                               data={"name": call["name"], "call_id": call["id"], "attempt": run.attempts,
-                                     "returned_count": len(tool_citations), "citations": tool_citations},
-                               redis=redis, evidence_tools=evidence_tools, messages=checkpoint(messages), citations=citations)
+            messages.append(
+                ToolMessage(
+                    content=json.dumps(
+                        {"summary": result["summary"], "evidence": evidence, "citations": tool_citations},
+                        ensure_ascii=False,
+                    ),
+                    tool_call_id=call["id"],
+                    name=call["name"],
+                )
+            )
+            run = await record(
+                run,
+                "tool_completed",
+                result["summary"][:300],
+                data={
+                    "name": call["name"],
+                    "call_id": call["id"],
+                    "attempt": run.attempts,
+                    "returned_count": len(tool_citations),
+                    "citations": tool_citations,
+                },
+                redis=redis,
+                evidence_tools=evidence_tools,
+                messages=checkpoint(messages),
+                citations=citations,
+            )
             evidence_tools |= {spec.name}
         if not evidence_tools:
             async with live_auth(run, redis):
@@ -561,7 +705,9 @@ async def execute_run(run: Run, redis) -> None:
         if not evidence_tools:
             await ensure_run_active(run)
         with usage_context(run.user_id, "agent", before_send=partial(authorize_model_send, run, redis, evidence_tools)):
-            run, answer = await request_analysis(run, redis, model, messages, definitions, evidence_tools=evidence_tools)
+            run, answer = await request_analysis(
+                run, redis, model, messages, definitions, evidence_tools=evidence_tools
+            )
         async with live_auth(run, redis):
             pass
         if answer.invalid_tool_calls:
@@ -574,29 +720,58 @@ async def execute_run(run: Run, redis) -> None:
             calls = []
             for call in answer.tool_calls:
                 identifier = call.get("id")
-                if (call.get("name") not in names or not isinstance(identifier, str) or not identifier
-                        or len(identifier) > 128 or identifier in known_ids or not isinstance(call.get("args"), dict)):
+                if (
+                    call.get("name") not in names
+                    or not isinstance(identifier, str)
+                    or not identifier
+                    or len(identifier) > 128
+                    or identifier in known_ids
+                    or not isinstance(call.get("args"), dict)
+                ):
                     raise CustomException(msg="模型返回了未知或重复的工具调用")
                 known_ids.add(identifier)
                 spec = tools[call["name"]]
                 arguments = sanitized_arguments(spec, validate_tool_arguments(spec, call["args"]))
                 calls.append({"name": call["name"], "args": arguments, "id": identifier, "type": "tool_call"})
             messages.append(assistant_message(answer, calls, content))
-            run = await record(run, "planning", "已保存下一组工具调用", redis=redis, evidence_tools=evidence_tools,
-                               messages=checkpoint(messages))
+            run = await record(
+                run,
+                "planning",
+                "已保存下一组工具调用",
+                redis=redis,
+                evidence_tools=evidence_tools,
+                messages=checkpoint(messages),
+            )
             continue
         used_names = {item.name for item in messages if isinstance(item, ToolMessage)}
         if not required.issubset(used_names):
             messages.append(assistant_message(answer, [], content))
-            messages.append(HumanMessage(content="尚未实际查询全部启用的数据源，请先调用剩余工具，不能用推测代替查询。"))
-            run = await record(run, "planning", "正在补充尚未查询的数据源", redis=redis, evidence_tools=evidence_tools,
-                               messages=checkpoint(messages))
+            messages.append(
+                HumanMessage(content="尚未实际查询全部启用的数据源，请先调用剩余工具，不能用推测代替查询。")
+            )
+            run = await record(
+                run,
+                "planning",
+                "正在补充尚未查询的数据源",
+                redis=redis,
+                evidence_tools=evidence_tools,
+                messages=checkpoint(messages),
+            )
             continue
         cited = set(re.findall(r"\[(\d+)\]", content))
         if not content.strip() or (citations and not cited) or not cited.issubset({item["id"] for item in citations}):
             raise CustomException(msg="模型未返回有效的有据报告，或引用编号无效，请调整目标后重试")
-        await record(run, "succeeded", "诊断报告已生成", redis=redis, evidence_tools=evidence_tools,
-                     status="succeeded", result=content, token=None, lease_until=None)
+        await record(
+            run,
+            "succeeded",
+            "诊断报告已生成",
+            redis=redis,
+            evidence_tools=evidence_tools,
+            status="succeeded",
+            result=content,
+            token=None,
+            lease_until=None,
+        )
         return
 
 
@@ -609,11 +784,21 @@ async def process_run(run: Run, redis) -> None:
     except asyncio.CancelledError:
         # Graceful shutdown releases only our lease; a hard crash expires naturally.
         async with async_db_session() as db, db.begin():
-            await db.execute(update(Run).where(Run.run_id == run.run_id, Run.token == run.token, Run.status == "running").values(lease_until=datetime.now()))
+            await db.execute(
+                update(Run)
+                .where(Run.run_id == run.run_id, Run.token == run.token, Run.status == "running")
+                .values(lease_until=datetime.now())
+            )
         raise
     except Exception as exc:
-        message = "诊断执行超时，请缩小查询范围后重试" if isinstance(exc, TimeoutError) else (
-            redact_log_text(exc.msg)[:300] if isinstance(exc, CustomException) else "诊断执行失败，请检查模型配置或稍后重试"
+        message = (
+            "诊断执行超时，请缩小查询范围后重试"
+            if isinstance(exc, TimeoutError)
+            else (
+                redact_log_text(exc.msg)[:300]
+                if isinstance(exc, CustomException)
+                else "诊断执行失败，请检查模型配置或稍后重试"
+            )
         )
         with suppress(RunStopped):
             await record(run, "failed", message, status="failed", error=message, token=None, lease_until=None)
@@ -630,7 +815,11 @@ async def _worker(redis) -> None:
                     run = await claim
                     if run is not None:
                         async with async_db_session() as db, db.begin():
-                            await db.execute(update(Run).where(Run.run_id == run.run_id, Run.token == run.token).values(lease_until=datetime.now()))
+                            await db.execute(
+                                update(Run)
+                                .where(Run.run_id == run.run_id, Run.token == run.token)
+                                .values(lease_until=datetime.now())
+                            )
                 raise
             if run is not None:
                 await process_run(run, redis)

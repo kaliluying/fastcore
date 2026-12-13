@@ -132,8 +132,7 @@ class OnlineService:
                 online_users = [
                     item
                     for item in online_users
-                    if kw in str(item.get("name") or "").lower()
-                    or kw in str(item.get("user_name") or "").lower()
+                    if kw in str(item.get("name") or "").lower() or kw in str(item.get("user_name") or "").lower()
                 ]
             if search.ipaddr and search.ipaddr.strip():
                 kw = search.ipaddr.strip()
@@ -264,7 +263,9 @@ class OnlineService:
             LoginLogModel.created_time >= today_start,
         )
 
-        today_login_count = (await db.execute(select(func.count()).select_from(LoginLogModel).where(*base_filter))).scalar() or 0
+        today_login_count = (
+            await db.execute(select(func.count()).select_from(LoginLogModel).where(*base_filter))
+        ).scalar() or 0
         today_unique_users = (
             await db.execute(
                 select(func.count(func.distinct(LoginLogModel.username)))
@@ -299,16 +300,22 @@ class OnlineService:
         if username and username.strip():
             conditions.append(LoginLogModel.username.like(f"%{username.strip()}%"))
 
-        total = int((await db.execute(select(func.count()).select_from(LoginLogModel).where(*conditions))).scalar() or 0)
+        total = int(
+            (await db.execute(select(func.count()).select_from(LoginLogModel).where(*conditions))).scalar() or 0
+        )
         rows = (
-            await db.execute(
-                select(LoginLogModel)
-                .where(*conditions)
-                .order_by(LoginLogModel.created_time.desc(), LoginLogModel.id.desc())
-                .offset((page_no - 1) * page_size)
-                .limit(page_size)
+            (
+                await db.execute(
+                    select(LoginLogModel)
+                    .where(*conditions)
+                    .order_by(LoginLogModel.created_time.desc(), LoginLogModel.id.desc())
+                    .offset((page_no - 1) * page_size)
+                    .limit(page_size)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         items = [
             LoginRecordOutSchema(
                 id=row.id,

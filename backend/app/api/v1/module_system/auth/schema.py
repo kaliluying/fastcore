@@ -1,4 +1,4 @@
-﻿from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field
 
 from app.core.base_schema import JWTOutSchema
 
@@ -43,4 +43,3 @@ class OAuthTicketSchema(BaseModel):
     """描述 OAuth 浏览器回调使用的一次性票据。"""
 
     ticket: str = Field(..., min_length=20, max_length=256)
-

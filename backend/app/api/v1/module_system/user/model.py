@@ -54,9 +54,25 @@ class UserModel(ModelMixin, UserMixin):
     wx_login: Mapped[str | None] = mapped_column(String(32), nullable=True, comment="微信登录")
     qq_login: Mapped[str | None] = mapped_column(String(32), nullable=True, comment="QQ登录")
     status: Mapped[int] = mapped_column(Integer, default=0, nullable=False, comment="状态(0:启动 1:停用)", index=True)
-    must_change_password: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False, comment="下次登录必须修改密码")
+    must_change_password: Mapped[bool] = mapped_column(
+        Boolean, default=False, nullable=False, comment="下次登录必须修改密码"
+    )
     description: Mapped[str | None] = mapped_column(Text, default=None, nullable=True, comment="备注")
 
     roles: Mapped[list["RoleModel"]] = relationship(secondary="sys_user_roles", back_populates="users", lazy="selectin")
-    created_by: Mapped["UserModel | None"] = relationship("UserModel", foreign_keys="UserModel.created_id", remote_side="UserModel.id", lazy="raise_on_sql", uselist=False, viewonly=True)
-    updated_by: Mapped["UserModel | None"] = relationship("UserModel", foreign_keys="UserModel.updated_id", remote_side="UserModel.id", lazy="raise_on_sql", uselist=False, viewonly=True)
+    created_by: Mapped["UserModel | None"] = relationship(
+        "UserModel",
+        foreign_keys="UserModel.created_id",
+        remote_side="UserModel.id",
+        lazy="raise_on_sql",
+        uselist=False,
+        viewonly=True,
+    )
+    updated_by: Mapped["UserModel | None"] = relationship(
+        "UserModel",
+        foreign_keys="UserModel.updated_id",
+        remote_side="UserModel.id",
+        lazy="raise_on_sql",
+        uselist=False,
+        viewonly=True,
+    )

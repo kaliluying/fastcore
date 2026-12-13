@@ -36,7 +36,11 @@ def _strip_session_title(value: str) -> str:
         raise ValueError("会话标题长度必须在 1-200 个字符之间")
     return title
 
-SessionTitle = Annotated[str, Field(min_length=1, max_length=200, description="Session title"), AfterValidator(_strip_session_title)]
+
+SessionTitle = Annotated[
+    str, Field(min_length=1, max_length=200, description="Session title"), AfterValidator(_strip_session_title)
+]
+
 
 class ChatSessionCreateSchema(BaseModel):
     """创建聊天会话的请求。"""
@@ -203,4 +207,6 @@ class AiModelListRequestSchema(BaseModel):
 
 
 class AiUsageQuotaUpdateSchema(BaseModel):
-    daily_limit: int | None = Field(default=None, ge=0, le=1_000_000, strict=True, description="每日供应商调用次数；null 表示不限")
+    daily_limit: int | None = Field(
+        default=None, ge=0, le=1_000_000, strict=True, description="每日供应商调用次数；null 表示不限"
+    )

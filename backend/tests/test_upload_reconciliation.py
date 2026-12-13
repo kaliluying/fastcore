@@ -37,7 +37,9 @@ async def upload_db(tmp_path, monkeypatch):
     monkeypatch.setattr(knowledge, "UPLOAD_DIR", root)
     monkeypatch.setattr(uploads, "async_db_session", sessions)
     monkeypatch.setattr(uploads, "UPLOAD_RECOVERY_DELAY_SECONDS", 0)
-    monkeypatch.setattr(KnowledgeDocumentLifecycle, "index_document", AsyncMock(side_effect=AssertionError("No model/index calls")))
+    monkeypatch.setattr(
+        KnowledgeDocumentLifecycle, "index_document", AsyncMock(side_effect=AssertionError("No model/index calls"))
+    )
     async with sessions() as db:
         base = KnowledgeBaseModel(name="upload recovery")
         db.add(base)
@@ -55,7 +57,9 @@ async def upload_db(tmp_path, monkeypatch):
         )
         db.add(document)
         await db.commit()
-        case = SimpleNamespace(root=root, database=database, sessions=sessions, base_id=base.id, document_id=document.id, old=old)
+        case = SimpleNamespace(
+            root=root, database=database, sessions=sessions, base_id=base.id, document_id=document.id, old=old
+        )
     yield case
     await engine.dispose()
 
@@ -64,13 +68,19 @@ async def invoke(case, db, operation, file=None):
     service = KnowledgeDocumentLifecycle(AuthSchema(db=db, check_data_scope=False))
     file = file or UploadFile(filename="new.txt", file=io.BytesIO(b"new contents"))
     if operation == "upload":
-        return await service.upload_document(knowledge_base_id=case.base_id, file=file, background_tasks=BackgroundTasks())
+        return await service.upload_document(
+            knowledge_base_id=case.base_id, file=file, background_tasks=BackgroundTasks()
+        )
     return await service.replace_document(case.document_id, file, BackgroundTasks())
 
 
 async def document_snapshot(case):
     async with case.sessions() as db:
-        return (await db.execute(select(KnowledgeDocumentModel).order_by(KnowledgeDocumentModel.id.desc()))).scalars().first()
+        return (
+            (await db.execute(select(KnowledgeDocumentModel).order_by(KnowledgeDocumentModel.id.desc())))
+            .scalars()
+            .first()
+        )
 
 
 @pytest.mark.parametrize("operation", ["upload", "replace"])
@@ -160,7 +170,15 @@ print("ready", flush=True)
 sys.stdin.read()
 """
     process = subprocess.Popen(
-        [sys.executable, "-c", script, str(case.database), "ai_knowledge_base" if owner == "kb" else "ai_knowledge_document", str(owner_id), str(case.root / filename)],
+        [
+            sys.executable,
+            "-c",
+            script,
+            str(case.database),
+            "ai_knowledge_base" if owner == "kb" else "ai_knowledge_document",
+            str(owner_id),
+            str(case.root / filename),
+        ],
         stdin=subprocess.PIPE,
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
@@ -203,7 +221,9 @@ async def test_all_reference_columns_and_legacy_absolute_paths_protect_files(upl
             )
         )
         # The owning KB may also have been soft-deleted.
-        await db.execute(update(KnowledgeBaseModel).where(KnowledgeBaseModel.id == case.base_id).values(is_deleted=deleted))
+        await db.execute(
+            update(KnowledgeBaseModel).where(KnowledgeBaseModel.id == case.base_id).values(is_deleted=deleted)
+        )
         await db.commit()
     await knowledge.reconcile_orphan_uploads(case.root)
     assert all(path.exists() for path in (case.old, pending, cleanup, alias))

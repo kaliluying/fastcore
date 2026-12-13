@@ -28,7 +28,10 @@ def test_sse_auth_validation_and_event_framing(ai_client, auth_headers, monkeypa
     assert response.headers["content-type"].startswith("text/event-stream")
     assert response.headers["x-accel-buffering"] == "no"
     events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
-    assert events == [{"type": "chunk", "content": "中文\n回答", "request_id": "sse-1"}, {"type": "done", "session_id": "saved-session", "request_id": "sse-1"}]
+    assert events == [
+        {"type": "chunk", "content": "中文\n回答", "request_id": "sse-1"},
+        {"type": "done", "session_id": "saved-session", "request_id": "sse-1"},
+    ]
     assert len(called) == 1 and called[0][1:] == (True, True)
 
 
@@ -63,7 +66,9 @@ async def test_sse_disconnect_cancels_provider_and_closes_session(monkeypatch, s
             await incoming.put({"type": "http.disconnect"})
             await asyncio.Event().wait()
 
-    response = stream.ChatStreamResponse(stream.chat_events(AuthSchema.model_construct(), ChatQuerySchema(message="hello", request_id="cancel")))
+    response = stream.ChatStreamResponse(
+        stream.chat_events(AuthSchema.model_construct(), ChatQuerySchema(message="hello", request_id="cancel"))
+    )
     await asyncio.wait_for(response({"type": "http", "asgi": {"spec_version": "2.4"}}, incoming.get, send), timeout=2)
     assert closed == ["provider", "db"]
     assert len(chunks) < 10  # Slow consumers cannot buffer the entire answer.
@@ -75,20 +80,24 @@ async def test_sse_heartbeat_does_not_cancel_generation_and_errors_are_redacted(
         yield object()
 
     async def query(self, query, structured=False):
-        await asyncio.sleep(.03)
+        await asyncio.sleep(0.03)
         yield {"type": "chunk", "content": "still running"}
         raise RuntimeError("private-provider-secret")
 
-    monkeypatch.setattr(stream, "_PING_INTERVAL", .005)
+    monkeypatch.setattr(stream, "_PING_INTERVAL", 0.005)
     monkeypatch.setattr(stream, "async_db_session", database)
     monkeypatch.setattr(stream.ChatService, "chat_query", query)
-    frames = [frame async for frame in stream.chat_events(AuthSchema.model_construct(), ChatQuerySchema(message="hello"))]
+    frames = [
+        frame async for frame in stream.chat_events(AuthSchema.model_construct(), ChatQuerySchema(message="hello"))
+    ]
     text = b"".join(frames).decode()
     assert ": ping" in text and "still running" in text
     assert '"type": "error"' in text and "private-provider-secret" not in text
 
 
-@pytest.mark.parametrize("cleanup_error", [None, RuntimeError("private cleanup error"), stream.CustomException(msg="private cleanup error")])
+@pytest.mark.parametrize(
+    "cleanup_error", [None, RuntimeError("private cleanup error"), stream.CustomException(msg="private cleanup error")]
+)
 async def test_disconnect_awaits_nested_model_cleanup_and_usage_ledger(monkeypatch, cleanup_error):
     closed = []
     produced = []
@@ -105,7 +114,7 @@ async def test_disconnect_awaits_nested_model_cleanup_and_usage_ledger(monkeypat
                     raise cleanup_error
 
     async def finish(record_id, started, status, response):
-        await asyncio.sleep(.01)
+        await asyncio.sleep(0.01)
         closed.append(status)
 
     @asynccontextmanager
@@ -132,7 +141,7 @@ async def test_disconnect_awaits_nested_model_cleanup_and_usage_ledger(monkeypat
 
     async def send(message):
         if b'"type": "chunk"' in message.get("body", b""):
-            await asyncio.sleep(.01)  # Let the producer block on its full queue.
+            await asyncio.sleep(0.01)  # Let the producer block on its full queue.
             await incoming.put({"type": "http.disconnect"})
             await asyncio.Event().wait()
 

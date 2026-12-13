@@ -199,9 +199,7 @@ class UploadUtil:
         if cls.is_dangerous_extension(ext_lower):
             raise CustomException(msg=f"不允许上传此类型的文件: {extension}")
         if ext_lower not in settings.ALLOWED_EXTENSIONS:
-            raise CustomException(
-                msg=f"文件类型不支持，允许的类型: {', '.join(settings.ALLOWED_EXTENSIONS)}"
-            )
+            raise CustomException(msg=f"文件类型不支持，允许的类型: {', '.join(settings.ALLOWED_EXTENSIONS)}")
         return True
 
     @classmethod
@@ -230,9 +228,7 @@ class UploadUtil:
             elif detected_type == "application/msword":
                 compatible_extensions.add(".xls")
             if expected_ext and claimed_extension.lower() not in compatible_extensions:
-                raise CustomException(
-                    msg=f"文件内容与扩展名不匹配：检测为 {detected_type}，声明为 {claimed_extension}"
-                )
+                raise CustomException(msg=f"文件内容与扩展名不匹配：检测为 {detected_type}，声明为 {claimed_extension}")
         return True
 
     @staticmethod
@@ -249,9 +245,7 @@ class UploadUtil:
             CustomException: 文件过大时抛出。
         """
         if file.size is not None and file.size > settings.MAX_FILE_SIZE:
-            raise CustomException(
-                msg=f"文件大小超过限制，最大允许 {settings.MAX_FILE_SIZE // (1024 * 1024)}MB"
-            )
+            raise CustomException(msg=f"文件大小超过限制，最大允许 {settings.MAX_FILE_SIZE // (1024 * 1024)}MB")
         return True
 
     @classmethod
@@ -300,9 +294,7 @@ class UploadUtil:
                 prefix.extend(chunk[: prefix_size - len(prefix)])
             if total > settings.MAX_FILE_SIZE:
                 await file.seek(0)
-                raise CustomException(
-                    msg=f"文件大小超过限制，最大允许 {settings.MAX_FILE_SIZE // (1024 * 1024)}MB"
-                )
+                raise CustomException(msg=f"文件大小超过限制，最大允许 {settings.MAX_FILE_SIZE // (1024 * 1024)}MB")
         await file.seek(0)
         return bytes(prefix)
 
@@ -459,9 +451,7 @@ class UploadUtil:
                 dir_path = settings.UPLOAD_FILE_PATH.joinpath(type_subdir)
             else:
                 # 其他类型：按日期子目录组织
-                dir_path = settings.UPLOAD_FILE_PATH.joinpath(
-                    type_subdir, datetime.now().strftime("%Y/%m/%d")
-                )
+                dir_path = settings.UPLOAD_FILE_PATH.joinpath(type_subdir, datetime.now().strftime("%Y/%m/%d"))
 
             dir_path.mkdir(parents=True, exist_ok=True)
 

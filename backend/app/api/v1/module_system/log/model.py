@@ -1,4 +1,4 @@
-﻿from sqlalchemy import Integer, String, Text
+from sqlalchemy import Integer, String, Text
 from sqlalchemy.dialects.mysql import LONGTEXT
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -42,4 +42,3 @@ class OperationLogModel(ModelMixin, UserMixin):
     response_code: Mapped[int] = mapped_column(Integer, comment="响应状态码")
     response_json: Mapped[str | None] = mapped_column(get_log_text_column_type(), nullable=True, comment="响应体")
     process_time: Mapped[str | None] = mapped_column(String(20), nullable=True, comment="处理时间")
-

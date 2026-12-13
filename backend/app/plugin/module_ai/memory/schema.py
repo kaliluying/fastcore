@@ -76,6 +76,7 @@ class MemoryOutSchema(BaseModel):
 
 # ── 自动记忆提取 Schema ──
 
+
 class MemoryExtractAction(BaseModel):
     """LLM 输出的单条记忆操作指令."""
 

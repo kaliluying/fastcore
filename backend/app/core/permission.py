@@ -60,9 +60,7 @@ class Permission:
             return None
 
         # 获取模型的权限过滤策略
-        strategy = getattr(
-            self.model, "__permission_strategy__", PermissionFilterStrategy.DATA_SCOPE
-        )
+        strategy = getattr(self.model, "__permission_strategy__", PermissionFilterStrategy.DATA_SCOPE)
 
         # 根据策略选择过滤方法
         if strategy == PermissionFilterStrategy.MENU_AUTH:

@@ -53,11 +53,15 @@ async def claim_memory_job() -> Job | None:
     now = datetime.now()
     older = aliased(Job)
     # 每个用户仅允许执行最早的未完成轮次，跨进程也遵循此约束。
-    no_older = ~select(older.id).where(
-        older.user_id == Job.user_id,
-        older.id < Job.id,
-        older.status == "pending",
-    ).exists()
+    no_older = (
+        ~select(older.id)
+        .where(
+            older.user_id == Job.user_id,
+            older.id < Job.id,
+            older.status == "pending",
+        )
+        .exists()
+    )
     available = (
         Job.status == "pending",
         Job.available_at <= now,
@@ -70,22 +74,51 @@ async def claim_memory_job() -> Job | None:
         user_id = job.user_id
         # 较晚提交的旧任务可能在新任务已被认领后才可见。
         # 通过用户行锁串行化认领，并使用当前加锁读取，避免读取过期快照。
-        await db.execute(update(UserModel).where(UserModel.id == int(user_id)).values(
-            id=UserModel.id, updated_time=UserModel.updated_time,
-        ))
-        job = await db.scalar(select(Job).where(Job.user_id == user_id, Job.status == "pending").order_by(Job.id).limit(1).with_for_update())
-        running = await db.scalar(select(Job.id).where(
-            Job.user_id == user_id, Job.lease_until > now,
-        ).limit(1).with_for_update())
-        if job is None or running is not None or job.available_at > now or (job.lease_until is not None and job.lease_until > now):
+        await db.execute(
+            update(UserModel)
+            .where(UserModel.id == int(user_id))
+            .values(
+                id=UserModel.id,
+                updated_time=UserModel.updated_time,
+            )
+        )
+        job = await db.scalar(
+            select(Job)
+            .where(Job.user_id == user_id, Job.status == "pending")
+            .order_by(Job.id)
+            .limit(1)
+            .with_for_update()
+        )
+        running = await db.scalar(
+            select(Job.id)
+            .where(
+                Job.user_id == user_id,
+                Job.lease_until > now,
+            )
+            .limit(1)
+            .with_for_update()
+        )
+        if (
+            job is None
+            or running is not None
+            or job.available_at > now
+            or (job.lease_until is not None and job.lease_until > now)
+        ):
             return None
         token = uuid4().hex
-        claimed = await db.execute(update(Job).where(
-            Job.id == job.id, *available,
-        ).values(
-            token=token, lease_until=now + timedelta(seconds=MEMORY_LEASE_SECONDS),
-            attempts=Job.attempts + 1,
-        ).execution_options(synchronize_session=False))
+        claimed = await db.execute(
+            update(Job)
+            .where(
+                Job.id == job.id,
+                *available,
+            )
+            .values(
+                token=token,
+                lease_until=now + timedelta(seconds=MEMORY_LEASE_SECONDS),
+                attempts=Job.attempts + 1,
+            )
+            .execution_options(synchronize_session=False)
+        )
         if claimed.rowcount != 1:
             return None
         await db.refresh(job)
@@ -95,19 +128,30 @@ async def claim_memory_job() -> Job | None:
 
 
 async def _source_exists(db: AsyncSession, job: Job) -> bool:
-    return await db.scalar(select(ChatSessionModel.id).where(
-        ChatSessionModel.session_id == job.session_id,
-        ChatSessionModel.user_id == job.user_id,
-        ChatSessionModel.is_deleted.is_(False),
-        select(UserModel.id).where(UserModel.id == int(job.user_id), UserModel.is_deleted.is_(False)).exists(),
-    )) is not None
+    return (
+        await db.scalar(
+            select(ChatSessionModel.id).where(
+                ChatSessionModel.session_id == job.session_id,
+                ChatSessionModel.user_id == job.user_id,
+                ChatSessionModel.is_deleted.is_(False),
+                select(UserModel.id).where(UserModel.id == int(job.user_id), UserModel.is_deleted.is_(False)).exists(),
+            )
+        )
+        is not None
+    )
 
 
 async def _apply_job(job: Job, actions) -> None:
     async with async_db_session() as db, db.begin():
-        owned = await db.execute(update(Job).where(
-            Job.id == job.id, Job.token == job.token, Job.lease_until > datetime.now(),
-        ).values(lease_until=Job.lease_until))
+        owned = await db.execute(
+            update(Job)
+            .where(
+                Job.id == job.id,
+                Job.token == job.token,
+                Job.lease_until > datetime.now(),
+            )
+            .values(lease_until=Job.lease_until)
+        )
         if owned.rowcount != 1:
             return
         if await _source_exists(db, job):
@@ -127,7 +171,8 @@ async def process_memory_job(job: Job) -> None:
             with usage_context(int(job.user_id), "memory"):
                 extractor = MemoryExtractor(chat_model=get_cached_chat_model())
                 actions = await extractor.extract_actions(
-                    user_message=job.user_message, assistant_response=job.assistant_response,
+                    user_message=job.user_message,
+                    assistant_response=job.assistant_response,
                     existing_memories=existing,
                 )
             await _finish_sql(_apply_job(job, actions))
@@ -142,9 +187,13 @@ async def process_memory_job(job: Job) -> None:
 
 async def _load_memories(job: Job):
     async with async_db_session() as db, db.begin():
-        owned = await db.scalar(select(Job.id).where(
-            Job.id == job.id, Job.token == job.token, Job.lease_until > datetime.now(),
-        ))
+        owned = await db.scalar(
+            select(Job.id).where(
+                Job.id == job.id,
+                Job.token == job.token,
+                Job.lease_until > datetime.now(),
+            )
+        )
         if owned is None:
             return False, []
         active = await _source_exists(db, job)
@@ -156,13 +205,17 @@ async def _retry_job(job: Job, *, immediate: bool = False) -> None:
     delay = 0 if immediate else min(300, 2 ** min(job.attempts, 8))
     terminal = not immediate and job.attempts >= MEMORY_MAX_ATTEMPTS
     async with async_db_session() as db, db.begin():
-        await db.execute(update(Job).where(Job.id == job.id, Job.token == job.token).values(
-            status="dead" if terminal else "pending",
-            token=None,
-            lease_until=None,
-            available_at=datetime.now() + timedelta(seconds=delay),
-            error_message="记忆提取失败，已达到最大重试次数" if terminal else None,
-        ))
+        await db.execute(
+            update(Job)
+            .where(Job.id == job.id, Job.token == job.token)
+            .values(
+                status="dead" if terminal else "pending",
+                token=None,
+                lease_until=None,
+                available_at=datetime.now() + timedelta(seconds=delay),
+                error_message="记忆提取失败，已达到最大重试次数" if terminal else None,
+            )
+        )
 
 
 async def _run_worker() -> None:

@@ -32,7 +32,9 @@ from .stream import ChatStreamResponse, chat_events
 ChatRouter = APIRouter(route_class=OperationLogRoute, prefix="/chat", tags=["AI管理", "AI对话"])
 
 
-@ChatRouter.post("/stream", summary="AI 对话 SSE", response_class=ChatStreamResponse, openapi_extra={"x-audit-payload": False})
+@ChatRouter.post(
+    "/stream", summary="AI 对话 SSE", response_class=ChatStreamResponse, openapi_extra={"x-audit-payload": False}
+)
 async def stream_chat_controller(
     request: Request,
     query: ChatQuerySchema,
@@ -40,7 +42,11 @@ async def stream_chat_controller(
 ) -> ChatStreamResponse:
     if len(await request.body()) > 120_000:
         raise CustomException(msg="消息和附件内容过大", status_code=413)
-    return ChatStreamResponse(chat_events(auth, query), media_type="text/event-stream", headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"})
+    return ChatStreamResponse(
+        chat_events(auth, query),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
 
 
 @ChatRouter.get("/runtime-logs/status", summary="运行日志分析可用状态", response_model=ResponseSchema[dict[str, Any]])
@@ -209,12 +215,15 @@ async def update_model_config_controller(
     return SuccessResponse(data=result, msg="update AI model configuration success")
 
 
-@ChatRouter.post("/model-config/check", summary="实际验证模型回答、流式与工具调用能力", response_model=ResponseSchema[dict])
+@ChatRouter.post(
+    "/model-config/check", summary="实际验证模型回答、流式与工具调用能力", response_model=ResponseSchema[dict]
+)
 async def check_model_capabilities_controller(
     data: AiModelConfigUpdateSchema,
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_ai:model_config:update"]))],
 ) -> JSONResponse:
     from .capabilities import check_model_capabilities
+
     return SuccessResponse(data=await check_model_capabilities(auth, data))
 
 
@@ -231,12 +240,15 @@ async def update_embedding_model_config_controller(
     return SuccessResponse(data=result, msg="update AI embedding model configuration success")
 
 
-@ChatRouter.post("/model-config/embedding/check", summary="验证向量模型可用性与向量维度", response_model=ResponseSchema[dict])
+@ChatRouter.post(
+    "/model-config/embedding/check", summary="验证向量模型可用性与向量维度", response_model=ResponseSchema[dict]
+)
 async def check_embedding_model_controller(
     data: AiEmbeddingModelConfigUpdateSchema,
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_ai:model_config:update"]))],
 ) -> JSONResponse:
     from .capabilities import check_embedding_model
+
     return SuccessResponse(data=await check_embedding_model(auth, data))
 
 
@@ -245,6 +257,7 @@ async def own_ai_usage_controller(
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_ai:chat:ws"]))],
 ) -> JSONResponse:
     from .usage import usage_day, usage_summary
+
     return SuccessResponse(data=await usage_summary(auth.user.id, usage_day()))
 
 
@@ -260,14 +273,24 @@ async def admin_ai_usage_controller(
     from app.core.exceptions import CustomException
 
     from .usage import usage_day, usage_summary
+
     if auth.user.is_superuser is not True:
         raise CustomException(msg="仅超级管理员可查看他人用量", status_code=403)
-    users = (await auth.db.execute(select(UserModel.id, UserModel.username).where(UserModel.is_deleted.is_(False)).order_by(UserModel.id))).all()
+    users = (
+        await auth.db.execute(
+            select(UserModel.id, UserModel.username).where(UserModel.is_deleted.is_(False)).order_by(UserModel.id)
+        )
+    ).all()
     selected = user_id if user_id is not None else auth.user.id
     if selected not in {user.id for user in users}:
         raise CustomException(msg="用户不存在", status_code=404)
     await auth.db.rollback()
-    return SuccessResponse(data={**await usage_summary(selected, day or usage_day()), "users": [{"id": user.id, "username": user.username} for user in users]})
+    return SuccessResponse(
+        data={
+            **await usage_summary(selected, day or usage_day()),
+            "users": [{"id": user.id, "username": user.username} for user in users],
+        }
+    )
 
 
 @ChatRouter.put("/usage/quota/{user_id}", summary="设置用户每日 AI 调用额度", response_model=ResponseSchema[dict])
@@ -282,6 +305,7 @@ async def update_ai_usage_quota_controller(
     from app.core.exceptions import CustomException
 
     from .usage import set_quota, usage_day, usage_summary
+
     if auth.user.is_superuser is not True:
         raise CustomException(msg="仅超级管理员可设置调用额度", status_code=403)
     if not await auth.db.scalar(select(UserModel.id).where(UserModel.id == user_id, UserModel.is_deleted.is_(False))):

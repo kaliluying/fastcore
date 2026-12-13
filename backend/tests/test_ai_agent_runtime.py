@@ -8,7 +8,15 @@ from unittest.mock import AsyncMock
 from uuid import uuid4
 
 import pytest
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, SystemMessage, ToolMessage, messages_from_dict, messages_to_dict
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    HumanMessage,
+    SystemMessage,
+    ToolMessage,
+    messages_from_dict,
+    messages_to_dict,
+)
 from pydantic import BaseModel
 from sqlalchemy import select, update
 from sqlalchemy.dialects import postgresql
@@ -43,13 +51,19 @@ PERMISSIONS = {"module_ai:chat:ws": 1}
 
 def read_tool():
     return AIToolSpec(
-        name="query_runtime_logs", description="读取运行日志", permission="module_ai:chat:ws",
+        name="query_runtime_logs",
+        description="读取运行日志",
+        permission="module_ai:chat:ws",
         args_model=RuntimeLogQuerySchema,
-        handler=AsyncMock(return_value={
-            "summary": "找到一条诊断证据", "evidence": [{"message": "fixture evidence"}],
-            "citations": [{"id": "temporary", "title": "fixture", "snippet": "fixture evidence",
-                           "source": "runtime-log"}],
-        }),
+        handler=AsyncMock(
+            return_value={
+                "summary": "找到一条诊断证据",
+                "evidence": [{"message": "fixture evidence"}],
+                "citations": [
+                    {"id": "temporary", "title": "fixture", "snippet": "fixture evidence", "source": "runtime-log"}
+                ],
+            }
+        ),
     )
 
 
@@ -59,14 +73,21 @@ class WriteArgs(BaseModel):
 
 def write_tool(revision="create:新分类"):
     return AIToolSpec(
-        name="demo_category_create", description="创建分类", permission="module_demo:category:create",
+        name="demo_category_create",
+        description="创建分类",
+        permission="module_demo:category:create",
         args_model=WriteArgs,
         handler=AsyncMock(return_value={"summary": "已创建分类「新分类」", "evidence": [], "citations": []}),
         write=True,
-        preview=AsyncMock(return_value={
-            "summary": "将创建分类「新分类」", "changes": [{"field": "name", "before": None, "after": "新分类"}],
-            "affected_ids": [], "side_effects": ["新增 1 条分类记录"], "revision": revision,
-        }),
+        preview=AsyncMock(
+            return_value={
+                "summary": "将创建分类「新分类」",
+                "changes": [{"field": "name", "before": None, "after": "新分类"}],
+                "affected_ids": [],
+                "side_effects": ["新增 1 条分类记录"],
+                "revision": revision,
+            }
+        ),
     )
 
 
@@ -90,8 +111,9 @@ async def runs(monkeypatch, tmp_path, read_spec):
 
     @asynccontextmanager
     async def live(run, redis, *, transaction=None):
-        yield SimpleNamespace(user=SimpleNamespace(id=run.user_id), session_id=run.session_id, db=transaction,
-                              permission_map=PERMISSIONS)
+        yield SimpleNamespace(
+            user=SimpleNamespace(id=run.user_id), session_id=run.session_id, db=transaction, permission_map=PERMISSIONS
+        )
 
     monkeypatch.setattr(runtime, "live_auth", live)
     yield sessions
@@ -100,8 +122,16 @@ async def runs(monkeypatch, tmp_path, read_spec):
 
 async def enqueue(sessions, **values):
     async with sessions() as db, db.begin():
-        run = Run(run_id=uuid4().hex, user_id=1, session_id="fixture-session",
-                  request_id=uuid4().hex, goal="诊断错误", knowledge_base_ids=[], use_runtime_logs=True, **values)
+        run = Run(
+            run_id=uuid4().hex,
+            user_id=1,
+            session_id="fixture-session",
+            request_id=uuid4().hex,
+            goal="诊断错误",
+            knowledge_base_ids=[],
+            use_runtime_logs=True,
+            **values,
+        )
         db.add(run)
         await db.flush()
         return run.run_id
@@ -133,9 +163,11 @@ async def test_snapshot_dates_identify_server_instants_for_remote_browser_clocks
     async with runs() as db:
         event = await db.scalar(select(Event).where(Event.run_id == identifier))
     result = snapshot(job, [event])
-    for value, original in [(result["created_at"], job.created_at),
-                            (result["updated_at"], job.updated_at),
-                            (result["events"][0]["created_at"], event.created_at)]:
+    for value, original in [
+        (result["created_at"], job.created_at),
+        (result["updated_at"], job.updated_at),
+        (result["events"][0]["created_at"], event.created_at),
+    ]:
         parsed = datetime.fromisoformat(value)
         assert parsed.tzinfo is not None
         assert parsed.timestamp() == original.timestamp()
@@ -149,12 +181,18 @@ async def test_stream_persists_public_lines_before_end_and_merges_split_tools(ru
             yield AIMessageChunk(content="先查询日志。\n")
             events = await analysis_events(runs)
             assert len(events) == 1 and events[0].data["complete"] is False
-            yield AIMessageChunk(content="", tool_call_chunks=[
-                {"index": 0, "id": "read-1", "name": "query_runtime_logs", "args": '{"keyword":"to'},
-            ])
-            yield AIMessageChunk(content="", tool_call_chunks=[
-                {"index": 0, "id": None, "name": None, "args": 'ken=private-secret"}'},
-            ])
+            yield AIMessageChunk(
+                content="",
+                tool_call_chunks=[
+                    {"index": 0, "id": "read-1", "name": "query_runtime_logs", "args": '{"keyword":"to'},
+                ],
+            )
+            yield AIMessageChunk(
+                content="",
+                tool_call_chunks=[
+                    {"index": 0, "id": None, "name": None, "args": 'ken=private-secret"}'},
+                ],
+            )
         finally:
             closed.append(True)
 
@@ -164,7 +202,9 @@ async def test_stream_persists_public_lines_before_end_and_merges_split_tools(ru
     assert closed == [True]
     assert answer.tool_calls[0]["args"] == {"keyword": "token=private-secret"}
     assert (await analysis_events(runs))[-1].data == {
-        "model_call": 1, "text": "先查询日志。", "complete": True,
+        "model_call": 1,
+        "text": "先查询日志。",
+        "complete": True,
     }
 
 
@@ -172,8 +212,12 @@ async def test_stream_redacts_accumulated_secrets_and_excludes_private_blocks(ru
     monkeypatch.setattr(runtime, "ANALYSIS_INTERVAL", 0)
 
     async def stream(*_):
-        yield AIMessageChunk(content=[{"type": "thinking", "thinking": "internal-secret", "signature": "private-signature"},
-                                      {"type": "text", "text": "公开摘要\npassword=split-"}])
+        yield AIMessageChunk(
+            content=[
+                {"type": "thinking", "thinking": "internal-secret", "signature": "private-signature"},
+                {"type": "text", "text": "公开摘要\npassword=split-"},
+            ]
+        )
         private_key = "-----BEGIN " + "PRIVATE KEY-----\nkey-body\n-----END " + "PRIVATE KEY-----"
         yield AIMessageChunk(content=[{"type": "text", "text": "secret\n" + private_key + "\n结束。"}])
 
@@ -193,8 +237,12 @@ async def test_stream_never_persists_unclosed_multiline_secret_values(runs, monk
     monkeypatch.setattr(runtime, "ANALYSIS_INTERVAL", 0)
 
     async def stream(*_):
-        for text in [f"公开说明\n{key}={quote}synthetic-line-one\n",
-                     "synthetic-line-two\\\n", "synthetic-tail\\", quote + "\n"]:
+        for text in [
+            f"公开说明\n{key}={quote}synthetic-line-one\n",
+            "synthetic-line-two\\\n",
+            "synthetic-tail\\",
+            quote + "\n",
+        ]:
             yield AIMessageChunk(content=text)
 
     await enqueue(runs)
@@ -233,16 +281,22 @@ async def test_stream_stops_and_closes_on_cancel_lease_loss_or_revoked_auth(runs
         try:
             yield AIMessageChunk(content="已公开。\n")
             if stop == "auth":
+
                 @asynccontextmanager
                 async def revoked(*_):
                     raise CustomException(msg="权限已撤销")
                     yield
+
                 monkeypatch.setattr(runtime, "live_auth", revoked)
             else:
                 async with runs() as db, db.begin():
-                    await db.execute(update(Run).where(Run.run_id == job.run_id).values(
-                        **({"status": "cancelled", "token": None} if stop == "cancel" else {"token": "replacement"})
-                    ))
+                    await db.execute(
+                        update(Run)
+                        .where(Run.run_id == job.run_id)
+                        .values(
+                            **({"status": "cancelled", "token": None} if stop == "cancel" else {"token": "replacement"})
+                        )
+                    )
             yield AIMessageChunk(content="不能公开的新内容。\n")
         finally:
             closed.append(True)
@@ -273,11 +327,16 @@ async def test_bad_stream_fails_without_second_provider_request(runs, failure):
 
 
 @pytest.mark.parametrize("arguments", ['{"minutes":', '{"minutes":30', '{"keyword":"partial', "[]"])
-async def test_stream_rejects_truncated_json_instead_of_executing_repaired_defaults(read_spec, runs, monkeypatch, arguments):
+async def test_stream_rejects_truncated_json_instead_of_executing_repaired_defaults(
+    read_spec, runs, monkeypatch, arguments
+):
     async def stream(*_):
-        yield AIMessageChunk(content="", tool_call_chunks=[
-            {"index": 0, "id": "read-1", "name": "query_runtime_logs", "args": arguments},
-        ])
+        yield AIMessageChunk(
+            content="",
+            tool_call_chunks=[
+                {"index": 0, "id": "read-1", "name": "query_runtime_logs", "args": arguments},
+            ],
+        )
 
     monkeypatch.setattr(runtime, "prepare_tool_model", AsyncMock(return_value=SimpleNamespace(stream_tools=stream)))
     identifier = await enqueue(runs)
@@ -290,9 +349,11 @@ async def test_stream_rejects_truncated_json_instead_of_executing_repaired_defau
 @pytest.mark.parametrize("stop_reason", [None, "tool_use"])
 async def test_only_completed_native_empty_tool_input_can_omit_json_deltas(runs, stop_reason):
     async def stream(*_):
-        yield AIMessageChunk(content=[{"type": "tool_use", "id": "read-1", "name": "query_runtime_logs", "input": {}}],
-                             tool_call_chunks=[{"index": 0, "id": "read-1", "name": "query_runtime_logs", "args": ""}],
-                             response_metadata={"stop_reason": stop_reason})
+        yield AIMessageChunk(
+            content=[{"type": "tool_use", "id": "read-1", "name": "query_runtime_logs", "input": {}}],
+            tool_call_chunks=[{"index": 0, "id": "read-1", "name": "query_runtime_logs", "args": ""}],
+            response_metadata={"stop_reason": stop_reason},
+        )
 
     await enqueue(runs)
     job = await runtime.record(await runtime.claim_run(), "model_call", "start")
@@ -310,7 +371,13 @@ async def test_success_is_durable_with_ordered_events_and_bounded_identity(runs,
     job = await runtime.claim_run()
     await runtime.process_run(job, None)
     saved = await read(runs, identifier)
-    assert (saved.status, saved.result, saved.model_calls, saved.tool_calls, saved.attempts) == ("succeeded", "发现异常，见 [1]。", 2, 1, 1)
+    assert (saved.status, saved.result, saved.model_calls, saved.tool_calls, saved.attempts) == (
+        "succeeded",
+        "发现异常，见 [1]。",
+        2,
+        1,
+        1,
+    )
     assert saved.token is None and saved.lease_until is None
     assert saved.citations[0]["id"] == "1"
     assert model.request_tools.await_count == 2
@@ -322,27 +389,38 @@ async def test_success_is_durable_with_ordered_events_and_bounded_identity(runs,
     completed = next(item.data for item in events if item.type == "tool_completed")
     assert started["call_id"] == completed["call_id"] == "read-1"
     assert started["attempt"] == completed["attempt"] == 1
-    assert started["arguments"] == runtime.sanitized_arguments(read_spec, runtime.validate_tool_arguments(read_spec, {}))
+    assert started["arguments"] == runtime.sanitized_arguments(
+        read_spec, runtime.validate_tool_arguments(read_spec, {})
+    )
     with pytest.raises(runtime.RunStopped):
         await runtime.record(job, "failed", "stale worker")
 
 
 @pytest.mark.parametrize("provider", ["responses", "anthropic"])
-async def test_reasoning_and_validated_calls_survive_checkpoint_and_provider_conversion(runs, monkeypatch, provider, read_spec):
+async def test_reasoning_and_validated_calls_survive_checkpoint_and_provider_conversion(
+    runs, monkeypatch, provider, read_spec
+):
     from langchain_anthropic.chat_models import _format_messages
     from langchain_openai.chat_models.base import _construct_responses_api_input
 
     arguments = {"keyword": "token=private-secret"}
     if provider == "responses":
         reasoning = {"type": "reasoning", "id": "rs_fixture", "summary": [], "encrypted_content": "opaque-cipher"}
-        block = {"type": "function_call", "id": "fc_fixture", "call_id": "read-1",
-                 "name": "query_runtime_logs", "arguments": json.dumps(arguments)}
+        block = {
+            "type": "function_call",
+            "id": "fc_fixture",
+            "call_id": "read-1",
+            "name": "query_runtime_logs",
+            "arguments": json.dumps(arguments),
+        }
     else:
         reasoning = {"type": "thinking", "thinking": "signed fixture reasoning", "signature": "opaque-signature"}
         block = {"type": "tool_use", "id": "read-1", "name": "query_runtime_logs", "input": arguments}
     answer = AIMessage(
-        content=[reasoning, block], tool_calls=[{"id": "read-1", "name": "query_runtime_logs", "args": arguments}],
-        response_metadata={"private": "provider-private"}, additional_kwargs={"private": "provider-private"},
+        content=[reasoning, block],
+        tool_calls=[{"id": "read-1", "name": "query_runtime_logs", "args": arguments}],
+        response_metadata={"private": "provider-private"},
+        additional_kwargs={"private": "provider-private"},
     )
     set_model(monkeypatch, [answer, AIMessage(content="已核实 [1]。")])
     identifier = await enqueue(runs)
@@ -384,15 +462,27 @@ def test_reasoning_checkpoint_has_same_context_limit_and_rejects_unmatched_tool_
 
 async def test_restart_only_repeats_unfinished_read_and_preserves_budget(read_spec, runs, monkeypatch):
     messages = [
-        SystemMessage(content="fixture"), HumanMessage(content="question"),
-        AIMessage(content="", tool_calls=[
-            {"id": "done", "name": "query_runtime_logs", "args": {}},
-            {"id": "unfinished", "name": "query_runtime_logs", "args": {}},
-        ]),
+        SystemMessage(content="fixture"),
+        HumanMessage(content="question"),
+        AIMessage(
+            content="",
+            tool_calls=[
+                {"id": "done", "name": "query_runtime_logs", "args": {}},
+                {"id": "unfinished", "name": "query_runtime_logs", "args": {}},
+            ],
+        ),
         ToolMessage(content="empty result", tool_call_id="done", name="query_runtime_logs"),
     ]
-    identifier = await enqueue(runs, messages=messages_to_dict(messages), model_calls=1, tool_calls=1,
-                               status="running", lease_until=datetime.now() - timedelta(seconds=1), token="old", attempts=1)
+    identifier = await enqueue(
+        runs,
+        messages=messages_to_dict(messages),
+        model_calls=1,
+        tool_calls=1,
+        status="running",
+        lease_until=datetime.now() - timedelta(seconds=1),
+        token="old",
+        attempts=1,
+    )
     set_model(monkeypatch, [AIMessage(content="已核对 [1]。")])
     recovered = await runtime.claim_run()
     assert recovered.attempts == 2
@@ -407,8 +497,9 @@ async def test_restart_only_repeats_unfinished_read_and_preserves_budget(read_sp
 
 async def test_restart_before_first_checkpoint_is_marked_recovering(runs, monkeypatch):
     # 崩溃发生在第一次模型结果保存前：messages 为空，但 attempts 已经递增。
-    identifier = await enqueue(runs, status="running",
-                               lease_until=datetime.now() - timedelta(seconds=1), token="old", attempts=1)
+    identifier = await enqueue(
+        runs, status="running", lease_until=datetime.now() - timedelta(seconds=1), token="old", attempts=1
+    )
     async with runs() as db, db.begin():
         await db.execute(update(Run).where(Run.run_id == identifier).values(use_runtime_logs=False))
     set_model(monkeypatch, [AIMessage(content="诊断完成。")])
@@ -426,7 +517,9 @@ async def test_expired_lease_and_cancel_fence_stale_workers(runs):
     identifier = await enqueue(runs)
     old = await runtime.claim_run()
     async with runs() as db, db.begin():
-        await db.execute(update(Run).where(Run.run_id == identifier).values(lease_until=datetime.now() - timedelta(seconds=1)))
+        await db.execute(
+            update(Run).where(Run.run_id == identifier).values(lease_until=datetime.now() - timedelta(seconds=1))
+        )
     replacement = await runtime.claim_run()
     assert replacement.token != old.token
     with pytest.raises(runtime.RunStopped):
@@ -441,7 +534,9 @@ async def test_final_state_gate_rejects_cancelled_run_before_provider_call(runs)
     identifier = await enqueue(runs)
     claimed = await runtime.claim_run()
     async with runs() as db, db.begin():
-        await db.execute(update(Run).where(Run.run_id == identifier).values(status="cancelled", token=None, lease_until=None))
+        await db.execute(
+            update(Run).where(Run.run_id == identifier).values(status="cancelled", token=None, lease_until=None)
+        )
     with pytest.raises(runtime.RunStopped):
         await runtime.ensure_run_active(claimed)
 
@@ -451,7 +546,9 @@ async def test_model_returning_after_cancel_cannot_publish_or_call_tools(read_sp
 
     async def response(*args):
         async with runs() as db, db.begin():
-            await db.execute(update(Run).where(Run.run_id == identifier).values(status="cancelled", token=None, lease_until=None))
+            await db.execute(
+                update(Run).where(Run.run_id == identifier).values(status="cancelled", token=None, lease_until=None)
+            )
         return tool()
 
     set_model(monkeypatch, response)
@@ -470,11 +567,14 @@ async def test_model_loop_stops_at_budget_even_across_restart(runs, monkeypatch)
     assert saved.tool_calls == runtime.MAX_MODEL_CALLS
 
 
-@pytest.mark.parametrize("responses", [
-    [tool(name="run_shell")],
-    [tool(), tool()],
-    [AIMessage(content="结论，无需查询") for _ in range(runtime.MAX_MODEL_CALLS)],
-])
+@pytest.mark.parametrize(
+    "responses",
+    [
+        [tool(name="run_shell")],
+        [tool(), tool()],
+        [AIMessage(content="结论，无需查询") for _ in range(runtime.MAX_MODEL_CALLS)],
+    ],
+)
 async def test_invalid_calls_or_unsupported_answer_fail_closed(read_spec, runs, monkeypatch, responses):
     identifier = await enqueue(runs)
     set_model(monkeypatch, responses)
@@ -485,10 +585,18 @@ async def test_invalid_calls_or_unsupported_answer_fail_closed(read_spec, runs, 
 
 async def test_invalid_second_call_rejects_entire_batch_before_any_read(read_spec, runs, monkeypatch):
     identifier = await enqueue(runs)
-    set_model(monkeypatch, [AIMessage(content="", tool_calls=[
-        {"id": "valid", "name": "query_runtime_logs", "args": {}},
-        {"id": "invalid", "name": "query_runtime_logs", "args": {"path": "/etc/passwd"}},
-    ])])
+    set_model(
+        monkeypatch,
+        [
+            AIMessage(
+                content="",
+                tool_calls=[
+                    {"id": "valid", "name": "query_runtime_logs", "args": {}},
+                    {"id": "invalid", "name": "query_runtime_logs", "args": {"path": "/etc/passwd"}},
+                ],
+            )
+        ],
+    )
     await runtime.process_run(await runtime.claim_run(), None)
     saved = await read(runs, identifier)
     assert saved.status == "failed" and saved.tool_calls == 0
@@ -517,7 +625,9 @@ async def test_shutdown_releases_lease_without_clearing_checkpoint(runs, monkeyp
 
 
 async def test_exhausted_recovery_has_terminal_state(runs):
-    identifier = await enqueue(runs, attempts=runtime.MAX_ATTEMPTS, status="running", lease_until=datetime.now() - timedelta(seconds=1))
+    identifier = await enqueue(
+        runs, attempts=runtime.MAX_ATTEMPTS, status="running", lease_until=datetime.now() - timedelta(seconds=1)
+    )
     assert await runtime.claim_run() is None
     saved = await read(runs, identifier)
     assert saved.status == "failed" and saved.token is None
@@ -552,8 +662,9 @@ async def test_permission_revoked_during_model_call_blocks_output(read_spec, run
 
 
 async def test_cancel_cannot_bypass_report_source_authorization(runs):
-    identifier = await enqueue(runs, status="succeeded", result="private evidence",
-                               citations=[{"id": "1", "snippet": "private evidence"}])
+    identifier = await enqueue(
+        runs, status="succeeded", result="private evidence", citations=[{"id": "1", "snippet": "private evidence"}]
+    )
     async with runs() as db, db.begin():
         auth = SimpleNamespace(user=SimpleNamespace(id=1), db=db)
         result = await cancel_run(auth, identifier)
@@ -593,10 +704,15 @@ async def test_owner_scope_includes_superuser_for_details_and_cancel(runs):
 async def test_background_auth_checks_original_session_and_current_credentials(runs, monkeypatch, scenario):
     identifier = await enqueue(runs)
     run = await read(runs, identifier)
-    user = UserModel(id=1, username="fixture", name="fixture", password="current-hash",
-                     is_superuser=scenario != "revoked-permission")
-    info = {"user_id": 2 if scenario == "other-user" else 1,
-            "credential_fingerprint": credential_fingerprint(1, "old-hash" if scenario == "changed-password" else "current-hash")}
+    user = UserModel(
+        id=1, username="fixture", name="fixture", password="current-hash", is_superuser=scenario != "revoked-permission"
+    )
+    info = {
+        "user_id": 2 if scenario == "other-user" else 1,
+        "credential_fingerprint": credential_fingerprint(
+            1, "old-hash" if scenario == "changed-password" else "current-hash"
+        ),
+    }
     redis = SimpleNamespace(get=AsyncMock(return_value=None if scenario == "logout" else json.dumps(info)))
     monkeypatch.setattr(runtime, "_check_token_online", AsyncMock())
     monkeypatch.setattr(runtime, "_load_user_from_db", AsyncMock(return_value=user))
@@ -616,11 +732,19 @@ async def test_background_auth_checks_original_session_and_current_credentials(r
 async def test_read_tool_checkpoint_authorizes_on_its_locked_connection(runs, monkeypatch):
     await enqueue(runs)
     claimed = await runtime.claim_run()
-    user = UserModel(id=1, username="fixture", name="fixture", password="current-hash",
-                     is_superuser=True, status=0, is_deleted=False)
-    redis = SimpleNamespace(get=AsyncMock(return_value=json.dumps({
-        "user_id": 1, "credential_fingerprint": credential_fingerprint(1, "current-hash"),
-    })))
+    user = UserModel(
+        id=1, username="fixture", name="fixture", password="current-hash", is_superuser=True, status=0, is_deleted=False
+    )
+    redis = SimpleNamespace(
+        get=AsyncMock(
+            return_value=json.dumps(
+                {
+                    "user_id": 1,
+                    "credential_fingerprint": credential_fingerprint(1, "current-hash"),
+                }
+            )
+        )
+    )
     monkeypatch.setattr(runtime, "live_auth", LIVE_AUTH)
     monkeypatch.setattr(runtime, "_check_token_online", AsyncMock())
     monkeypatch.setattr(runtime, "_build_permission_map", lambda _: {})
@@ -633,16 +757,18 @@ async def test_read_tool_checkpoint_authorizes_on_its_locked_connection(runs, mo
         async with LIVE_AUTH(claimed, redis) as auth:
             assert auth.user.is_superuser and not auth.db.in_transaction()
         for kind in ("tool_started", "tool_completed"):
-            claimed, auth = await runtime._record(db, claimed, kind, "fixture", redis=redis,
-                                                  data={"name": "query_runtime_logs"})
+            claimed, auth = await runtime._record(
+                db, claimed, kind, "fixture", redis=redis, data={"name": "query_runtime_logs"}
+            )
             load.assert_awaited_with(db, user_id=1, populate_existing=True)
             assert auth.db is db
             assert not db.in_transaction()  # The handler runs after the admission transaction commits.
         user.is_superuser = False
         monkeypatch.setattr(runtime, "_build_permission_map", lambda _: PERMISSIONS)
         with pytest.raises(CustomException, match="仅超级管理员"):
-            await runtime._record(db, claimed, "tool_completed", "fixture", redis=redis,
-                                  data={"name": "query_runtime_logs"})
+            await runtime._record(
+                db, claimed, "tool_completed", "fixture", redis=redis, data={"name": "query_runtime_logs"}
+            )
     legacy_loader.assert_not_awaited()
 
 
@@ -658,9 +784,11 @@ async def test_read_tool_requires_its_own_live_permission(runs, monkeypatch, rea
         yield SimpleNamespace(user=SimpleNamespace(id=run.user_id), permission_map=permissions.copy(), db=transaction)
 
     monkeypatch.setattr(runtime, "live_auth", live)
-    monkeypatch.setattr(runtime, "available_tools", lambda run, auth: (
-        {spec.name: spec} if spec.permission in auth.permission_map else {}
-    ))
+    monkeypatch.setattr(
+        runtime,
+        "available_tools",
+        lambda run, auth: {spec.name: spec} if spec.permission in auth.permission_map else {},
+    )
 
     async def model_call(*args, **kwargs):
         if revoke_at == "model":
@@ -707,21 +835,28 @@ async def test_read_tool_requires_its_own_live_permission(runs, monkeypatch, rea
         assert saved.status == "failed" and "工具" in saved.error and "权限" in saved.error
     async with runs() as db:
         assert await db.scalar(select(Event).where(Event.type == "tool_completed")) is None
-        assert bool(await db.scalar(select(Event).where(Event.type == "tool_started"))) == bool(spec.handler.await_count)
+        assert bool(await db.scalar(select(Event).where(Event.type == "tool_started"))) == bool(
+            spec.handler.await_count
+        )
 
 
 def write_model(monkeypatch, spec):
     monkeypatch.setattr(runtime, "available_tools", lambda run, auth: {"demo_category_create": spec})
     monkeypatch.setattr(runtime, "permitted_tools", lambda auth: {"demo_category_create": spec})
-    return set_model(monkeypatch, [
-        tool("write-1", "demo_category_create", {"name": "新分类"}), AIMessage(content="已创建 [1]。"),
-    ])
+    return set_model(
+        monkeypatch,
+        [
+            tool("write-1", "demo_category_create", {"name": "新分类"}),
+            AIMessage(content="已创建 [1]。"),
+        ],
+    )
 
 
 async def decide(runs, identifier, approval_id, decision):
     async with runs() as db:
-        auth = SimpleNamespace(user=SimpleNamespace(id=1), db=db, redis=None,
-                               session_id="fixture-session", permission_map=PERMISSIONS)
+        auth = SimpleNamespace(
+            user=SimpleNamespace(id=1), db=db, redis=None, session_id="fixture-session", permission_map=PERMISSIONS
+        )
         result = await runtime.decide_approval(auth, identifier, approval_id, decision)
         await db.commit()
     return result
@@ -748,16 +883,28 @@ async def test_write_tool_pauses_for_approval_without_side_effects(runs, monkeyp
 async def test_oversized_preview_is_refused_without_approval_row(runs, monkeypatch):
     spec = write_tool()
     monkeypatch.setattr(runtime, "permitted_tools", lambda auth: {"demo_category_create": spec})
-    oversized = replace(spec, preview=AsyncMock(return_value={
-        "summary": "将批量删除分类",
-        "changes": [{"field": "delete", "before": index, "after": None} for index in range(runtime.MAX_PREVIEW_CHANGES + 1)],
-        "affected_ids": [], "side_effects": [], "revision": "delete",
-    }))
+    oversized = replace(
+        spec,
+        preview=AsyncMock(
+            return_value={
+                "summary": "将批量删除分类",
+                "changes": [
+                    {"field": "delete", "before": index, "after": None}
+                    for index in range(runtime.MAX_PREVIEW_CHANGES + 1)
+                ],
+                "affected_ids": [],
+                "side_effects": [],
+                "revision": "delete",
+            }
+        ),
+    )
     identifier = await enqueue(runs)
     claimed = await runtime.claim_run()
 
     with pytest.raises(CustomException) as error:
-        await runtime.propose_approval(claimed, None, oversized, {"id": "write-1", "name": "demo_category_create", "args": {"name": "新分类"}})
+        await runtime.propose_approval(
+            claimed, None, oversized, {"id": "write-1", "name": "demo_category_create", "args": {"name": "新分类"}}
+        )
     assert error.value.status_code == 422 and "影响范围过大" in error.value.msg
     async with runs() as db:
         assert await db.scalar(select(Approval)) is None
@@ -766,11 +913,18 @@ async def test_oversized_preview_is_refused_without_approval_row(runs, monkeypat
 
 async def test_oversized_preview_fails_the_run_end_to_end(runs, monkeypatch):
     spec = write_tool()
-    oversized = replace(spec, preview=AsyncMock(return_value={
-        "summary": "将批量删除分类",
-        "changes": [], "side_effects": [],
-        "affected_ids": list(range(runtime.MAX_PREVIEW_IDS + 1)), "revision": "delete",
-    }))
+    oversized = replace(
+        spec,
+        preview=AsyncMock(
+            return_value={
+                "summary": "将批量删除分类",
+                "changes": [],
+                "side_effects": [],
+                "affected_ids": list(range(runtime.MAX_PREVIEW_IDS + 1)),
+                "revision": "delete",
+            }
+        ),
+    )
     monkeypatch.setattr(runtime, "available_tools", lambda run, auth: {"demo_category_create": oversized})
     monkeypatch.setattr(runtime, "permitted_tools", lambda auth: {"demo_category_create": oversized})
     set_model(monkeypatch, [tool("write-1", "demo_category_create", {"name": "新分类"})])
@@ -787,10 +941,13 @@ async def test_rejected_write_never_executes_and_resumes_run(runs, monkeypatch):
     spec = write_tool()
     monkeypatch.setattr(runtime, "available_tools", lambda run, auth: {"demo_category_create": spec})
     monkeypatch.setattr(runtime, "permitted_tools", lambda auth: {"demo_category_create": spec})
-    set_model(monkeypatch, [
-        tool("write-1", "demo_category_create", {"name": "新分类"}),
-        AIMessage(content="用户拒绝执行，未修改任何数据。"),
-    ])
+    set_model(
+        monkeypatch,
+        [
+            tool("write-1", "demo_category_create", {"name": "新分类"}),
+            AIMessage(content="用户拒绝执行，未修改任何数据。"),
+        ],
+    )
     identifier = await enqueue(runs)
     await runtime.process_run(await runtime.claim_run(), None)
     async with runs() as db:
@@ -813,10 +970,13 @@ async def test_rejected_write_is_not_proposed_again_under_a_new_call_id(runs, mo
     spec = write_tool()
     monkeypatch.setattr(runtime, "available_tools", lambda run, auth: {"demo_category_create": spec})
     monkeypatch.setattr(runtime, "permitted_tools", lambda auth: {"demo_category_create": spec})
-    set_model(monkeypatch, [
-        tool("write-1", "demo_category_create", {"name": "新分类"}),
-        AIMessage(content="用户拒绝执行，未修改任何数据。"),
-    ])
+    set_model(
+        monkeypatch,
+        [
+            tool("write-1", "demo_category_create", {"name": "新分类"}),
+            AIMessage(content="用户拒绝执行，未修改任何数据。"),
+        ],
+    )
     identifier = await enqueue(runs)
     await runtime.process_run(await runtime.claim_run(), None)
     async with runs() as db:
@@ -824,10 +984,13 @@ async def test_rejected_write_is_not_proposed_again_under_a_new_call_id(runs, mo
     await decide(runs, identifier, approval.approval_id, "reject")
 
     # 模型换一个 call_id 重试同一写操作：不能再生成第二张审批卡片。
-    set_model(monkeypatch, [
-        tool("write-2", "demo_category_create", {"name": "新分类"}),
-        AIMessage(content="该操作已被拒绝，不再重复提交。"),
-    ])
+    set_model(
+        monkeypatch,
+        [
+            tool("write-2", "demo_category_create", {"name": "新分类"}),
+            AIMessage(content="该操作已被拒绝，不再重复提交。"),
+        ],
+    )
     await runtime.process_run(await runtime.claim_run(), None)
     assert spec.handler.await_count == 0
     async with runs() as db:
@@ -861,13 +1024,28 @@ async def test_approved_write_executes_once_and_is_idempotent(runs, monkeypatch)
     assert next(item for item in saved if isinstance(item, ToolMessage)).tool_call_id == "write-1"
 
 
-@pytest.mark.parametrize("revoke_at", [
-    "checkpoint", "recovery", "stream", "model", "report", "read_plan", "read_result",
-    "write_plan_recovery", "preview_return", "approval", "approval_handler", "stream_reserve", "invoke_reserve",
-])
+@pytest.mark.parametrize(
+    "revoke_at",
+    [
+        "checkpoint",
+        "recovery",
+        "stream",
+        "model",
+        "report",
+        "read_plan",
+        "read_result",
+        "write_plan_recovery",
+        "preview_return",
+        "approval",
+        "approval_handler",
+        "stream_reserve",
+        "invoke_reserve",
+    ],
+)
 async def test_completed_category_query_is_not_reused_after_revocation(tmp_path, monkeypatch, revoke_at):
-    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'read-evidence.db'}", pool_size=1,
-                                 max_overflow=0, pool_timeout=0.2)
+    engine = create_async_engine(
+        f"sqlite+aiosqlite:///{tmp_path / 'read-evidence.db'}", pool_size=1, max_overflow=0, pool_timeout=0.2
+    )
     try:
         async with engine.begin() as connection:
             await connection.run_sync(MappedBase.metadata.create_all)
@@ -876,21 +1054,40 @@ async def test_completed_category_query_is_not_reused_after_revocation(tmp_path,
         write = tool_spec(update_category) if revoke_at == "approval_handler" else write_tool()
         followup_read = replace(read_tool(), name="followup_read")
         async with sessions.begin() as db:
-            menus = [MenuModel(name=code, type=3, permission=code) for code in (*PERMISSIONS, write.permission, spec.permission)]
+            menus = [
+                MenuModel(name=code, type=3, permission=code)
+                for code in (*PERMISSIONS, write.permission, spec.permission)
+            ]
             category = CategoryModel(name="仅分类查询可见", created_id=1)
-            db.add_all([
-                UserModel(id=1, username="fixture", name="fixture", password="hash", is_superuser=False,
-                          roles=[RoleModel(name="fixture", code="fixture", menus=menus)]),
-                category,
-            ])
+            db.add_all(
+                [
+                    UserModel(
+                        id=1,
+                        username="fixture",
+                        name="fixture",
+                        password="hash",
+                        is_superuser=False,
+                        roles=[RoleModel(name="fixture", code="fixture", menus=menus)],
+                    ),
+                    category,
+                ]
+            )
             await db.flush()
             permission_id, category_id = menus[-1].id, category.id
         identifier = await enqueue(sessions)
         async with sessions.begin() as db:
             (await db.get(Run, identifier)).use_runtime_logs = False
-        redis = SimpleNamespace(exists=AsyncMock(return_value=1), get=AsyncMock(return_value=json.dumps({
-            "user_id": 1, "credential_fingerprint": credential_fingerprint(1, "hash"),
-        })))
+        redis = SimpleNamespace(
+            exists=AsyncMock(return_value=1),
+            get=AsyncMock(
+                return_value=json.dumps(
+                    {
+                        "user_id": 1,
+                        "credential_fingerprint": credential_fingerprint(1, "hash"),
+                    }
+                )
+            ),
+        )
         sensitive_summary = "不应发布的已撤权证据"
         if revoke_at == "approval_handler":
             handler = write.handler
@@ -903,9 +1100,10 @@ async def test_completed_category_query_is_not_reused_after_revocation(tmp_path,
 
             write = replace(write, handler=AsyncMock(side_effect=update_then_revoke))
         monkeypatch.setattr(runtime, "async_db_session", sessions)
-        monkeypatch.setattr("app.plugin.module_ai.agent.tools.get_ai_tools", lambda: {
-            item.name: item for item in (spec, write, followup_read)
-        })
+        monkeypatch.setattr(
+            "app.plugin.module_ai.agent.tools.get_ai_tools",
+            lambda: {item.name: item for item in (spec, write, followup_read)},
+        )
         record = runtime.record
 
         async def revoke():
@@ -920,7 +1118,11 @@ async def test_completed_category_query_is_not_reused_after_revocation(tmp_path,
                     raise asyncio.CancelledError()
             if kind == "analysis" and revoke_at == "report":
                 await revoke()
-            if kind == "planning" and kwargs.get("evidence_tools") and revoke_at in {"read_plan", "write_plan_recovery"}:
+            if (
+                kind == "planning"
+                and kwargs.get("evidence_tools")
+                and revoke_at in {"read_plan", "write_plan_recovery"}
+            ):
                 await revoke()
                 if revoke_at == "write_plan_recovery":
                     raise asyncio.CancelledError()
@@ -950,9 +1152,17 @@ async def test_completed_category_query_is_not_reused_after_revocation(tmp_path,
 
         async def stream_tools(messages, _definitions):
             if not any(isinstance(item, ToolMessage) for item in messages):
-                yield AIMessageChunk(content="", tool_call_chunks=[{
-                    "id": "category-1", "name": spec.name, "args": "{}", "index": 0,
-                }])
+                yield AIMessageChunk(
+                    content="",
+                    tool_call_chunks=[
+                        {
+                            "id": "category-1",
+                            "name": spec.name,
+                            "args": "{}",
+                            "index": 0,
+                        }
+                    ],
+                )
                 return
             await revoke()
             yield AIMessageChunk(content="衍生摘要：分类查询共一条。\n")
@@ -980,9 +1190,17 @@ async def test_completed_category_query_is_not_reused_after_revocation(tmp_path,
 
             async def astream(messages):
                 sdk_calls.append(list(messages))
-                yield AIMessageChunk(content="", tool_call_chunks=[{
-                    "id": "category-1", "name": spec.name, "args": "{}", "index": 0,
-                }])
+                yield AIMessageChunk(
+                    content="",
+                    tool_call_chunks=[
+                        {
+                            "id": "category-1",
+                            "name": spec.name,
+                            "args": "{}",
+                            "index": 0,
+                        }
+                    ],
+                )
 
             async def ainvoke(messages):
                 sdk_calls.append(list(messages))
@@ -1006,7 +1224,9 @@ async def test_completed_category_query_is_not_reused_after_revocation(tmp_path,
                 async with sessions.begin() as db:
                     approval_id = await db.scalar(select(Approval.approval_id))
                     auth = AuthSchema(user=SimpleNamespace(id=1), db=db, redis=redis)
-                    assert (await runtime.decide_approval(auth, identifier, approval_id, "approve"))["status"] == "executed"
+                    assert (await runtime.decide_approval(auth, identifier, approval_id, "approve"))[
+                        "status"
+                    ] == "executed"
             write.handler.assert_awaited_once()
             async with sessions() as db:
                 assert (await db.get(CategoryModel, category_id)).name == "批准后的名称"
@@ -1015,11 +1235,17 @@ async def test_completed_category_query_is_not_reused_after_revocation(tmp_path,
                 assert sum(event.type == "approval_approved" for event in events) == 1
                 receipts = [event.message for event in events if event.type == "approval_executed"]
                 assert receipts == ["已执行批准的写操作"]
-                assert all(sensitive_summary not in event.message + json.dumps(event.data, ensure_ascii=False) for event in events)
+                assert all(
+                    sensitive_summary not in event.message + json.dumps(event.data, ensure_ascii=False)
+                    for event in events
+                )
                 saved = await db.get(Run, identifier)
                 assert sensitive_summary not in json.dumps(saved.messages, ensure_ascii=False)
-                receipt = next(item for item in messages_from_dict(saved.messages)
-                               if isinstance(item, ToolMessage) and item.tool_call_id == "write-1")
+                receipt = next(
+                    item
+                    for item in messages_from_dict(saved.messages)
+                    if isinstance(item, ToolMessage) and item.tool_call_id == "write-1"
+                )
                 assert json.loads(receipt.content)["summary"] == receipts[0]
             await runtime.process_run(await runtime.claim_run(), redis)
             saved = await read(sessions, identifier)
@@ -1052,7 +1278,10 @@ async def test_completed_category_query_is_not_reused_after_revocation(tmp_path,
             assert len(sdk_calls) == 1  # Only the first call, without the saved tool evidence.
             assert not any(isinstance(message, ToolMessage) for message in sdk_calls[0])
             async with sessions() as db:
-                assert (await db.scalars(select(AiUsageRecordModel.status).order_by(AiUsageRecordModel.id))).all() == ["succeeded", "failed"]
+                assert (await db.scalars(select(AiUsageRecordModel.status).order_by(AiUsageRecordModel.id))).all() == [
+                    "succeeded",
+                    "failed",
+                ]
         assert followup_read.handler.await_count == int(revoke_at == "read_result")
         assert write.preview.await_count == int(revoke_at == "preview_return")
         async with sessions() as db:
@@ -1078,16 +1307,30 @@ async def test_category_approval_locks_preview_and_reloads_permission(tmp_path, 
         spec = tool_spec(update_category)
         async with sessions.begin() as db:
             menus = [MenuModel(name=code, type=3, permission=code) for code in (*PERMISSIONS, spec.permission)]
-            user = UserModel(id=1, username="fixture", name="fixture", password="hash", is_superuser=False,
-                             roles=[RoleModel(name="fixture", code="fixture", menus=menus)])
+            user = UserModel(
+                id=1,
+                username="fixture",
+                name="fixture",
+                password="hash",
+                is_superuser=False,
+                roles=[RoleModel(name="fixture", code="fixture", menus=menus)],
+            )
             category = CategoryModel(name="旧名称", created_id=1)
             db.add_all([user, category])
             await db.flush()
             category_id, permission_id = category.id, menus[-1].id
 
-        redis = SimpleNamespace(exists=AsyncMock(return_value=1), get=AsyncMock(return_value=json.dumps({
-            "user_id": 1, "credential_fingerprint": credential_fingerprint(1, "hash"),
-        })))
+        redis = SimpleNamespace(
+            exists=AsyncMock(return_value=1),
+            get=AsyncMock(
+                return_value=json.dumps(
+                    {
+                        "user_id": 1,
+                        "credential_fingerprint": credential_fingerprint(1, "hash"),
+                    }
+                )
+            ),
+        )
         monkeypatch.setattr(runtime, "async_db_session", sessions)
         agent_tools = {spec.name: spec}
         monkeypatch.setattr("app.plugin.module_ai.agent.tools.get_ai_tools", lambda: agent_tools)
@@ -1096,9 +1339,16 @@ async def test_category_approval_locks_preview_and_reloads_permission(tmp_path, 
             run = await db.get(Run, identifier)
             run.use_runtime_logs = False
         claimed = await runtime.claim_run()
-        await runtime.propose_approval(claimed, redis, spec, {
-            "id": "update-1", "name": spec.name, "args": {"id": category_id, "name": "批准后的名称"},
-        })
+        await runtime.propose_approval(
+            claimed,
+            redis,
+            spec,
+            {
+                "id": "update-1",
+                "name": spec.name,
+                "args": {"id": category_id, "name": "批准后的名称"},
+            },
+        )
 
         execute = AsyncSession.execute
         preview_locks = []
@@ -1110,7 +1360,9 @@ async def test_category_approval_locks_preview_and_reloads_permission(tmp_path, 
                 if revoke and len(preview_locks) == 1:
                     # SQLite does not actually lock the business row; inject the grant change where the lock wait ends.
                     async with competing.begin() as connection:
-                        await connection.execute(update(MenuModel).where(MenuModel.id == permission_id).values(status=1))
+                        await connection.execute(
+                            update(MenuModel).where(MenuModel.id == permission_id).values(status=1)
+                        )
             return result
 
         monkeypatch.setattr(AsyncSession, "execute", execute_with_revocation)
@@ -1157,8 +1409,18 @@ async def test_approval_rejects_changed_preview_and_revoked_permission(runs, mon
     async with runs() as db:
         approval = await db.scalar(select(Approval))
 
-    changed = replace(spec, preview=AsyncMock(return_value={
-        "summary": "已变化", "changes": [], "affected_ids": [], "side_effects": [], "revision": "create:已变化"}))
+    changed = replace(
+        spec,
+        preview=AsyncMock(
+            return_value={
+                "summary": "已变化",
+                "changes": [],
+                "affected_ids": [],
+                "side_effects": [],
+                "revision": "create:已变化",
+            }
+        ),
+    )
     monkeypatch.setattr(runtime, "available_tools", lambda run, auth: {"demo_category_create": changed})
     with pytest.raises(CustomException) as error:
         await decide(runs, identifier, approval.approval_id, "approve")
@@ -1173,10 +1435,22 @@ async def test_approval_rejects_changed_preview_and_revoked_permission(runs, mon
 
 
 def test_dialect_supports_skip_locked_versions():
-    assert dialect_supports_skip_locked(SimpleNamespace(name="mysql", server_version_info=(5, 7, 44), is_mariadb=False)) is False
-    assert dialect_supports_skip_locked(SimpleNamespace(name="mysql", server_version_info=(8, 0, 1), is_mariadb=False)) is True
-    assert dialect_supports_skip_locked(SimpleNamespace(name="mysql", server_version_info=(10, 5, 10), is_mariadb=True)) is False
-    assert dialect_supports_skip_locked(SimpleNamespace(name="mysql", server_version_info=(10, 6, 0), is_mariadb=True)) is True
+    assert (
+        dialect_supports_skip_locked(SimpleNamespace(name="mysql", server_version_info=(5, 7, 44), is_mariadb=False))
+        is False
+    )
+    assert (
+        dialect_supports_skip_locked(SimpleNamespace(name="mysql", server_version_info=(8, 0, 1), is_mariadb=False))
+        is True
+    )
+    assert (
+        dialect_supports_skip_locked(SimpleNamespace(name="mysql", server_version_info=(10, 5, 10), is_mariadb=True))
+        is False
+    )
+    assert (
+        dialect_supports_skip_locked(SimpleNamespace(name="mysql", server_version_info=(10, 6, 0), is_mariadb=True))
+        is True
+    )
     assert dialect_supports_skip_locked(SimpleNamespace(name="postgresql", server_version_info=(16, 2))) is True
     assert dialect_supports_skip_locked(SimpleNamespace(name="sqlite", server_version_info=(3, 45, 0))) is False
 

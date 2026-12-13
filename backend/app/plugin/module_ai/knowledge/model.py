@@ -41,8 +41,12 @@ class KnowledgeDocumentModel(ModelMixin, UserMixin):
     file_path: Mapped[str | None] = mapped_column(String(500), default=None, nullable=True)
     file_type: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     file_size: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
-    parse_status: Mapped[str] = mapped_column(String(32), default="pending", server_default=text("'pending'"), nullable=False, index=True)
-    index_status: Mapped[str] = mapped_column(String(32), default="pending", server_default=text("'pending'"), nullable=False, index=True)
+    parse_status: Mapped[str] = mapped_column(
+        String(32), default="pending", server_default=text("'pending'"), nullable=False, index=True
+    )
+    index_status: Mapped[str] = mapped_column(
+        String(32), default="pending", server_default=text("'pending'"), nullable=False, index=True
+    )
     error_message: Mapped[str | None] = mapped_column(Text, default=None, nullable=True)
     parsed_at: Mapped[datetime | None] = mapped_column(DateTime, default=None, nullable=True)
     indexed_at: Mapped[datetime | None] = mapped_column(DateTime, default=None, nullable=True)

@@ -53,6 +53,8 @@ class RolePermissionSettingSchema(BaseModel):
     )
     role_ids: list[int] = Field(min_length=1, description="角色ID列表")
     menu_ids: list[int] = Field(default_factory=list, description="菜单ID列表")
+
+
 class RoleUpdateSchema(RoleCreateSchema):
     """角色更新模型。"""
 

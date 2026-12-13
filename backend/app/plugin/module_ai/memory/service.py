@@ -18,7 +18,11 @@ from .schema import MemoryCreateSchema, MemoryExtractAction, MemoryOutSchema, Me
 
 
 async def extract_conversation_in_background(
-    *, user_id: int | str, user_message: str, assistant_response: str, chat_model: ExtractionModel,
+    *,
+    user_id: int | str,
+    user_message: str,
+    assistant_response: str,
+    chat_model: ExtractionModel,
 ) -> None:
     """使用独立事务提取记忆，避免提取失败影响聊天。"""
     try:
@@ -27,7 +31,9 @@ async def extract_conversation_in_background(
                 existing = await MemoryService.for_user(db, user_id).get_active_memories()
         extractor = MemoryExtractor(chat_model=chat_model)
         actions = await extractor.extract_actions(
-            user_message=user_message, assistant_response=assistant_response, existing_memories=existing,
+            user_message=user_message,
+            assistant_response=assistant_response,
+            existing_memories=existing,
         )
         if actions:
             async with async_db_session() as db:
@@ -100,12 +106,17 @@ class MemoryService:
         return [entry.to_dict() for entry in entries]
 
     async def extract_from_conversation(
-        self, *, user_message: str, assistant_response: str, chat_model: ExtractionModel,
+        self,
+        *,
+        user_message: str,
+        assistant_response: str,
+        chat_model: ExtractionModel,
     ) -> int:
         """在调用方事务中提取并保存当前用户的记忆。"""
         try:
             actions = await MemoryExtractor(chat_model=chat_model).extract_actions(
-                user_message=user_message, assistant_response=assistant_response,
+                user_message=user_message,
+                assistant_response=assistant_response,
                 existing_memories=await self.get_active_memories(),
             )
             return await self.apply_extracted_actions(actions)
@@ -139,14 +150,20 @@ class MemoryService:
                 if action.memory_id is None:
                     return 0
                 data = MemoryUpdateSchema(
-                    memory_type=action.memory_type or "fact", key=key, value=value, priority=action.priority,
+                    memory_type=action.memory_type or "fact",
+                    key=key,
+                    value=value,
+                    priority=action.priority,
                 )
                 if action.category is not None:
                     data.category = action.category
                 return int(await crud.update_crud(action.memory_id, data))
             entry = await crud.upsert(
-                memory_type=action.memory_type or "fact", key=key, value=value,
-                category=action.category, priority=action.priority,
+                memory_type=action.memory_type or "fact",
+                key=key,
+                value=value,
+                category=action.category,
+                priority=action.priority,
             )
             return 1 if entry else 0
         logger.warning(f"记忆提取: 未知操作类型 action={action.action}")

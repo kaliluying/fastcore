@@ -64,8 +64,14 @@ def test_current_user_can_change_password_and_login_with_new_password(
         assert changed.status_code == 200
         assert changed.json()["data"]["username"] == username
 
-        assert test_client.post("/system/auth/login", data={"username": username, "password": old_password}).status_code == 401
-        assert test_client.post("/system/auth/login", data={"username": username, "password": new_password}).status_code == 200
+        assert (
+            test_client.post("/system/auth/login", data={"username": username, "password": old_password}).status_code
+            == 401
+        )
+        assert (
+            test_client.post("/system/auth/login", data={"username": username, "password": new_password}).status_code
+            == 200
+        )
     finally:
         user_id = created.json()["data"]["id"]
         disabled = test_client.patch("/system/user/status/batch", headers=headers, json={"ids": [user_id], "status": 1})

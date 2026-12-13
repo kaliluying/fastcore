@@ -12,6 +12,7 @@ def _get_log_level() -> str:
     """延迟从环境变量或配置中读取 LOGGER_LEVEL，避免过早导入配置。"""
     try:
         from app.config.setting import settings
+
         return str(settings.LOGGER_LEVEL)
     except Exception:
         return os.getenv("LOGGER_LEVEL", "INFO")
@@ -76,7 +77,11 @@ def setup_logger() -> None:
     )
 
     logging.basicConfig(handlers=[InterceptHandler()], level=log_level, force=True)
-    for name in [k for k in logging.root.manager.loggerDict if isinstance(k, str)] + ["uvicorn", "uvicorn.error", "uvicorn.access"]:
+    for name in [k for k in logging.root.manager.loggerDict if isinstance(k, str)] + [
+        "uvicorn",
+        "uvicorn.error",
+        "uvicorn.access",
+    ]:
         std = logging.getLogger(name)
         std.handlers = [InterceptHandler()]
         std.propagate = False

@@ -24,5 +24,15 @@ def test_request_exceptions_are_not_swallowed() -> None:
 
 def test_explicit_validation_status_and_headers_are_preserved() -> None:
     client = SimpleNamespace(request=Mock(return_value=SimpleNamespace(status_code=422)))
-    assert_route(client, "POST", "/example", expected_status=422, auth={"Authorization": "fixture-only"}, headers={"X-Test": "route"}, json={})
-    client.request.assert_called_once_with("POST", "/example", headers={"X-Test": "route", "Authorization": "fixture-only"}, json={})
+    assert_route(
+        client,
+        "POST",
+        "/example",
+        expected_status=422,
+        auth={"Authorization": "fixture-only"},
+        headers={"X-Test": "route"},
+        json={},
+    )
+    client.request.assert_called_once_with(
+        "POST", "/example", headers={"X-Test": "route", "Authorization": "fixture-only"}, json={}
+    )

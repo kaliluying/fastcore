@@ -83,16 +83,49 @@ def _run_dump(database: dict, target: Path) -> None:
             escaped = [str(field).replace("\\", "\\\\").replace(":", "\\:") for field in fields]
             escaped[:4] = [field.replace("*", "\\*").replace("?", "\\?") for field in escaped[:4]]
             config.write_text(":".join(escaped) + "\n", encoding="utf-8")
-            args = [binary, "--no-password", "--format=plain", "--no-owner", "--no-privileges", "--host", database["host"], "--port", str(database["port"]), "--username", database["user"], "--", database["name"]]
+            args = [
+                binary,
+                "--no-password",
+                "--format=plain",
+                "--no-owner",
+                "--no-privileges",
+                "--host",
+                database["host"],
+                "--port",
+                str(database["port"]),
+                "--username",
+                database["user"],
+                "--",
+                database["name"],
+            ]
             environment = {**os.environ, "PGPASSFILE": str(config)}
         else:
             config = Path(auth_dir) / "client.cnf"
 
             def quote(value: object) -> str:
-                return '"' + str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r") + '"'
+                return (
+                    '"'
+                    + str(value).replace("\\", "\\\\").replace('"', '\\"').replace("\n", "\\n").replace("\r", "\\r")
+                    + '"'
+                )
 
-            config.write_text("[client]\n" + "\n".join(f"{key}={quote(database[key])}" for key in ("host", "port", "user", "password")), encoding="utf-8")
-            args = [binary, f"--defaults-extra-file={config}", "--single-transaction", "--routines", "--events", "--triggers", "--hex-blob", "--no-tablespaces", "--", database["name"]]
+            config.write_text(
+                "[client]\n"
+                + "\n".join(f"{key}={quote(database[key])}" for key in ("host", "port", "user", "password")),
+                encoding="utf-8",
+            )
+            args = [
+                binary,
+                f"--defaults-extra-file={config}",
+                "--single-transaction",
+                "--routines",
+                "--events",
+                "--triggers",
+                "--hex-blob",
+                "--no-tablespaces",
+                "--",
+                database["name"],
+            ]
             environment = None
         os.chmod(config, 0o600)
         with target.open("xb") as stream:
@@ -127,7 +160,11 @@ def create_backup(output: Path, database: dict, stores: dict[str, Path], *, stop
             if root.exists():
                 _copy_tree(root, payload / name)
                 present.append(name)
-        files = {path.relative_to(payload).as_posix(): {"sha256": _digest(path), "size": path.stat().st_size} for path in sorted(payload.rglob("*")) if path.is_file()}
+        files = {
+            path.relative_to(payload).as_posix(): {"sha256": _digest(path), "size": path.stat().st_size}
+            for path in sorted(payload.rglob("*"))
+            if path.is_file()
+        }
         directories = sorted(path.relative_to(payload).as_posix() for path in payload.rglob("*") if path.is_dir())
         manifest = {
             "version": 1,
@@ -153,7 +190,13 @@ def create_backup(output: Path, database: dict, stores: dict[str, Path], *, stop
 
 def _member_name(name: str) -> bool:
     path = PurePosixPath(name)
-    return bool(name and "\\" not in name and not path.is_absolute() and name == path.as_posix() and all(part not in {".", ".."} for part in path.parts))
+    return bool(
+        name
+        and "\\" not in name
+        and not path.is_absolute()
+        and name == path.as_posix()
+        and all(part not in {".", ".."} for part in path.parts)
+    )
 
 
 def verify_backup(archive: Path) -> dict:
@@ -162,14 +205,21 @@ def verify_backup(archive: Path) -> dict:
     with zipfile.ZipFile(archive) as bundle:
         entries = bundle.infolist()
         names = [entry.filename for entry in entries]
-        if len(names) != len(set(names)) or any(not _member_name(entry.filename) or not stat.S_ISREG((entry.external_attr >> 16) | stat.S_IFREG) for entry in entries):
+        if len(names) != len(set(names)) or any(
+            not _member_name(entry.filename) or not stat.S_ISREG((entry.external_attr >> 16) | stat.S_IFREG)
+            for entry in entries
+        ):
             raise BackupError("备份包含重复、特殊或不安全路径")
         if "manifest.json" not in names or bundle.getinfo("manifest.json").file_size > 16 * 1024 * 1024:
             raise BackupError("备份清单不存在或过大")
         manifest = json.loads(bundle.read("manifest.json"))
         if not isinstance(manifest, dict):
             raise BackupError("备份清单无效")
-        if manifest.get("version") != 1 or manifest.get("consistency") != "writers-stopped" or manifest.get("database_type") not in DATABASE_FILES:
+        if (
+            manifest.get("version") != 1
+            or manifest.get("consistency") != "writers-stopped"
+            or manifest.get("database_type") not in DATABASE_FILES
+        ):
             raise BackupError("备份格式不支持")
         files = manifest.get("files")
         directories = manifest.get("directories")
@@ -186,9 +236,18 @@ def verify_backup(archive: Path) -> dict:
         if db_file not in files or set(names) != {*files, "manifest.json"}:
             raise BackupError("备份文件集合不匹配")
         for name in [*files, *directories]:
-            if not isinstance(name, str) or not _member_name(name) or (name != db_file and PurePosixPath(name).parts[0] not in stores):
+            if (
+                not isinstance(name, str)
+                or not _member_name(name)
+                or (name != db_file and PurePosixPath(name).parts[0] not in stores)
+            ):
                 raise BackupError("备份路径无效")
-        if set(files) & set(directories) or any(parent.as_posix() in files for name in [*files, *directories] for parent in PurePosixPath(name).parents if parent != PurePosixPath(".")):
+        if set(files) & set(directories) or any(
+            parent.as_posix() in files
+            for name in [*files, *directories]
+            for parent in PurePosixPath(name).parents
+            if parent != PurePosixPath(".")
+        ):
             raise BackupError("备份文件与目录冲突")
         for name, expected in files.items():
             if not isinstance(expected, dict) or bundle.getinfo(name).file_size != expected.get("size"):

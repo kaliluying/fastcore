@@ -42,4 +42,6 @@ CORE_PERMISSION_CODES: frozenset[str] = frozenset(
     }
 )
 
-PERMISSION_CODES: frozenset[str] = CORE_PERMISSION_CODES | frozenset(code for module in get_modules() for code in module.permissions)
+PERMISSION_CODES: frozenset[str] = CORE_PERMISSION_CODES | frozenset(
+    code for module in get_modules() for code in module.permissions
+)

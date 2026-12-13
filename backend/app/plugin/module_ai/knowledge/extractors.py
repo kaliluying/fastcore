@@ -12,6 +12,7 @@ from pypdf import PdfReader
 class DocumentExtractionError(ValueError):
     """可安全展示给用户、并支持其采取措施的文档解析错误。"""
 
+
 # 知识库可解析的文档格式；上传校验与附件解析共用这一处声明。
 DOCUMENT_SUFFIXES = (".txt", ".md", ".pdf", ".docx")
 SUPPORTED_DOCUMENT_SUFFIXES = frozenset(DOCUMENT_SUFFIXES)
@@ -26,19 +27,48 @@ def is_supported_document(filename: str | None) -> bool:
 def _ocr_pdf_page(path: Path, page_number: int) -> str:
     renderer, recognizer = shutil.which("pdftoppm"), shutil.which("tesseract")
     if not renderer or not recognizer:
-        raise DocumentExtractionError("扫描 PDF 需要 OCR：请管理员安装 Poppler（pdftoppm）和 Tesseract 及中文/英文语言包后重新索引。")
+        raise DocumentExtractionError(
+            "扫描 PDF 需要 OCR：请管理员安装 Poppler（pdftoppm）和 Tesseract 及中文/英文语言包后重新索引。"
+        )
     try:
-        languages = subprocess.run([recognizer, "--list-langs"], check=True, capture_output=True, text=True, timeout=10).stdout.splitlines()
+        languages = subprocess.run(
+            [recognizer, "--list-langs"], check=True, capture_output=True, text=True, timeout=10
+        ).stdout.splitlines()
         selected = [language for language in ("chi_sim", "eng") if language in languages]
         if not selected:
             raise DocumentExtractionError("OCR 缺少中文或英文语言包，请管理员安装 chi_sim 或 eng 后重新索引。")
         with tempfile.TemporaryDirectory(prefix="knowledge-ocr-") as directory:
             image = Path(directory) / "page"
-            subprocess.run([renderer, "-f", str(page_number), "-l", str(page_number), "-singlefile", "-scale-to", "2400", "-png", str(path), str(image)], check=True, capture_output=True, timeout=60)
-            result = subprocess.run([recognizer, str(image.with_suffix(".png")), "stdout", "-l", "+".join(selected)], check=True, capture_output=True, text=True, timeout=60)
+            subprocess.run(
+                [
+                    renderer,
+                    "-f",
+                    str(page_number),
+                    "-l",
+                    str(page_number),
+                    "-singlefile",
+                    "-scale-to",
+                    "2400",
+                    "-png",
+                    str(path),
+                    str(image),
+                ],
+                check=True,
+                capture_output=True,
+                timeout=60,
+            )
+            result = subprocess.run(
+                [recognizer, str(image.with_suffix(".png")), "stdout", "-l", "+".join(selected)],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
             return result.stdout.strip()
     except (subprocess.SubprocessError, OSError):
-        raise DocumentExtractionError("扫描 PDF 文字识别失败或超时，请检查 OCR 工具与文件，或拆分文档后重新上传。") from None
+        raise DocumentExtractionError(
+            "扫描 PDF 文字识别失败或超时，请检查 OCR 工具与文件，或拆分文档后重新上传。"
+        ) from None
 
 
 def _extract_text_sync(path: str | Path) -> str:

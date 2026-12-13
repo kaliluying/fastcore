@@ -184,34 +184,48 @@ async def test_downloaded_template_imports_gender_labels_and_persists(batch_auth
 
 async def test_partial_import_isolates_constraint_failure_and_reports_excel_rows(batch_auth):
     auth, session_factory = batch_auth
-    result = await UserService(auth).batch_import(excel_upload([
-        ["first", "第一行", "same@example.com", None, 0, "正常"],
-        ["duplicate", "重复邮箱", "same@example.com", None, 1, "正常"],
-        ["last", "后续合法行", "last@example.com", None, 2, "正常"],
-        ["invalid", "非法性别", None, None, "其他", "正常"],
-        ["missing", None, None, None, "男", "正常"],
-    ]))
+    result = await UserService(auth).batch_import(
+        excel_upload(
+            [
+                ["first", "第一行", "same@example.com", None, 0, "正常"],
+                ["duplicate", "重复邮箱", "same@example.com", None, 1, "正常"],
+                ["last", "后续合法行", "last@example.com", None, 2, "正常"],
+                ["invalid", "非法性别", None, None, "其他", "正常"],
+                ["missing", None, None, None, "男", "正常"],
+            ]
+        )
+    )
     assert result["success_count"] == 2
     assert result["failed_count"] == 3
     assert [error["row"] for error in result["errors"]] == [3, 5, 6]
     assert "same@example.com" not in result["errors"][0]["message"]
     await auth.db.commit()
     async with session_factory() as persisted:
-        assert list(await persisted.scalars(select(UserModel.username).order_by(UserModel.username))) == ["first", "last"]
+        assert list(await persisted.scalars(select(UserModel.username).order_by(UserModel.username))) == [
+            "first",
+            "last",
+        ]
 
 
 async def test_import_updates_profile_without_changing_password_or_superadmin(batch_auth):
     auth, _ = batch_auth
     password_hash = PwdUtil.hash_password("Existing123")
-    auth.db.add_all([
-        UserModel(username="existing", name="原姓名", password=password_hash, gender="0"),
-        UserModel(username="super", name="超级管理员", password=password_hash, is_superuser=True),
-    ])
+    auth.db.add_all(
+        [
+            UserModel(username="existing", name="原姓名", password=password_hash, gender="0"),
+            UserModel(username="super", name="超级管理员", password=password_hash, is_superuser=True),
+        ]
+    )
     await auth.db.commit()
-    result = await UserService(auth).batch_import(excel_upload([
-        ["existing", "新姓名", None, None, "女", "正常"],
-        ["super", "不能修改", None, None, "男", "正常"],
-    ]), update_support=True)
+    result = await UserService(auth).batch_import(
+        excel_upload(
+            [
+                ["existing", "新姓名", None, None, "女", "正常"],
+                ["super", "不能修改", None, None, "男", "正常"],
+            ]
+        ),
+        update_support=True,
+    )
     assert (result["success_count"], result["failed_count"]) == (1, 1)
     assert result["errors"] == [{"row": 3, "message": "超级管理员不允许修改"}]
     existing = await auth.db.scalar(select(UserModel).where(UserModel.username == "existing"))
@@ -228,17 +242,37 @@ async def test_numeric_or_blank_gender_follows_schema(batch_auth, gender, expect
     assert (await auth.db.scalar(select(UserModel))).gender == expected
 
 
-@pytest.mark.parametrize("status_val, expected_status", [("正常", 0), ("启用", 0), ("0", 0), ("停用", 1), ("1", 1), ("禁用", 1), (None, 0), ("", 0), (0, 0), (1, 1), (0.0, 0), (1.0, 1)])
+@pytest.mark.parametrize(
+    "status_val, expected_status",
+    [
+        ("正常", 0),
+        ("启用", 0),
+        ("0", 0),
+        ("停用", 1),
+        ("1", 1),
+        ("禁用", 1),
+        (None, 0),
+        ("", 0),
+        (0, 0),
+        (1, 1),
+        (0.0, 0),
+        (1.0, 1),
+    ],
+)
 async def test_batch_import_status_formats(batch_auth, status_val, expected_status):
     auth, _ = batch_auth
-    result = await UserService(auth).batch_import(excel_upload([["status_user", "状态测试", None, None, "男", status_val]]))
+    result = await UserService(auth).batch_import(
+        excel_upload([["status_user", "状态测试", None, None, "男", status_val]])
+    )
     assert result["success_count"] == 1
     assert (await auth.db.scalar(select(UserModel))).status == expected_status
 
 
 async def test_batch_import_invalid_status_reports_error(batch_auth):
     auth, _ = batch_auth
-    result = await UserService(auth).batch_import(excel_upload([["invalid_status_user", "非法状态测试", None, None, "男", "非法状态"]]))
+    result = await UserService(auth).batch_import(
+        excel_upload([["invalid_status_user", "非法状态测试", None, None, "男", "非法状态"]])
+    )
     assert result["success_count"] == 0
     assert result["failed_count"] == 1
     assert "状态仅支持正常、停用或编码 0、1" in result["errors"][0]["message"]
@@ -252,8 +286,13 @@ async def test_batch_import_rejects_oversized_file(batch_auth, monkeypatch):
         await UserService(auth).batch_import(upload)
 
 
-@pytest.mark.parametrize("valid_rows, failed_rows, expected_message", [(1, 0, "导入用户成功"), (1, 1, "部分导入失败"), (0, 1, "导入用户失败")])
-async def test_import_controller_returns_counts_and_accurate_status(batch_auth, valid_rows, failed_rows, expected_message):
+@pytest.mark.parametrize(
+    "valid_rows, failed_rows, expected_message",
+    [(1, 0, "导入用户成功"), (1, 1, "部分导入失败"), (0, 1, "导入用户失败")],
+)
+async def test_import_controller_returns_counts_and_accurate_status(
+    batch_auth, valid_rows, failed_rows, expected_message
+):
     auth, _ = batch_auth
     rows = [["valid", "合法", None, None, "男", "正常"]] * valid_rows
     rows += [["invalid", "非法", None, None, "其他", "正常"]] * failed_rows
@@ -276,9 +315,20 @@ async def test_http_upload_then_user_and_role_excel_downloads(batch_auth, monkey
     application.include_router(UserRouter, prefix="/system")
     application.include_router(RoleRouter, prefix="/system")
     application.dependency_overrides[get_current_user] = lambda: auth
-    upload = excel_upload([["httpuser", "接口用户", None, None, "男", "正常"]], template=UserService.get_import_template())
+    upload = excel_upload(
+        [["httpuser", "接口用户", None, None, "男", "正常"]], template=UserService.get_import_template()
+    )
     async with AsyncClient(transport=ASGITransport(app=application), base_url="http://test") as client:
-        response = await client.post("/system/user/import/data", files={"file": (upload.filename, upload.file, "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet")})
+        response = await client.post(
+            "/system/user/import/data",
+            files={
+                "file": (
+                    upload.filename,
+                    upload.file,
+                    "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                )
+            },
+        )
         assert response.status_code == 200
         assert response.json()["data"]["success_count"] == 1
         await auth.db.commit()

@@ -21,6 +21,7 @@ class ChatStreamResponse(StreamingResponse):
     async def __call__(self, scope, receive, send):
         # ASGI 2.4 默认只在写入时检测断开；等待模型期间也必须立即取消。
         async with anyio.create_task_group() as group:
+
             async def run(function):
                 try:
                     await function()

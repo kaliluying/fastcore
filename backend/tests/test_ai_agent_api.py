@@ -40,12 +40,19 @@ def test_cancel_is_durable_idempotent_and_private_fields_are_not_exposed(test_cl
     assert any(item["run_id"] == identifier for item in listed)
 
 
-@pytest.mark.parametrize("changes", [
-    {"goal": " "}, {"goal": "a" * 4001},
-    {"knowledge_base_ids": [True]}, {"knowledge_base_ids": [-1]},
-    {"knowledge_base_ids": list(range(1, 12))}, {"extra": "forbidden"},
-    {"request_id": "../invalid"}, {"use_runtime_logs": "true"},
-])
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"goal": " "},
+        {"goal": "a" * 4001},
+        {"knowledge_base_ids": [True]},
+        {"knowledge_base_ids": [-1]},
+        {"knowledge_base_ids": list(range(1, 12))},
+        {"extra": "forbidden"},
+        {"request_id": "../invalid"},
+        {"use_runtime_logs": "true"},
+    ],
+)
 def test_input_boundary(test_client, auth_headers, changes):
     response = test_client.post("/ai/agent/runs", headers=auth_headers, json=payload(**changes))
     assert response.status_code == 422, response.text
@@ -59,7 +66,9 @@ def test_run_without_sources_requires_write_tools(test_client, auth_headers, mon
 
 def test_unavailable_sources_and_authentication(test_client, auth_headers):
     assert test_client.post("/ai/agent/runs", json=payload()).status_code == 401
-    response = test_client.post("/ai/agent/runs", headers=auth_headers, json=payload(use_runtime_logs=False, knowledge_base_ids=[2147483647]))
+    response = test_client.post(
+        "/ai/agent/runs", headers=auth_headers, json=payload(use_runtime_logs=False, knowledge_base_ids=[2147483647])
+    )
     assert response.status_code == 403
     assert test_client.get("/ai/agent/runs/missing", headers=auth_headers).status_code == 404
     assert test_client.post("/ai/agent/runs/missing/cancel", headers=auth_headers).status_code == 404
@@ -68,21 +77,31 @@ def test_unavailable_sources_and_authentication(test_client, auth_headers):
 def test_approval_endpoint_validates_owner_and_decision(test_client, auth_headers):
     created = test_client.post("/ai/agent/runs", headers=auth_headers, json=payload())
     identifier = created.json()["data"]["run_id"]
-    missing = test_client.post(f"/ai/agent/runs/{identifier}/approvals/missing", headers=auth_headers,
-                               json={"decision": "approve"})
+    missing = test_client.post(
+        f"/ai/agent/runs/{identifier}/approvals/missing", headers=auth_headers, json={"decision": "approve"}
+    )
     assert missing.status_code == 404
-    invalid = test_client.post(f"/ai/agent/runs/{identifier}/approvals/missing", headers=auth_headers,
-                               json={"decision": "maybe"})
+    invalid = test_client.post(
+        f"/ai/agent/runs/{identifier}/approvals/missing", headers=auth_headers, json={"decision": "maybe"}
+    )
     assert invalid.status_code == 422
-    assert test_client.post("/ai/agent/runs/missing/approvals/missing", headers=auth_headers,
-                            json={"decision": "approve"}).status_code == 404
+    assert (
+        test_client.post(
+            "/ai/agent/runs/missing/approvals/missing", headers=auth_headers, json={"decision": "approve"}
+        ).status_code
+        == 404
+    )
     test_client.post(f"/ai/agent/runs/{identifier}/cancel", headers=auth_headers)
 
 
 def test_capabilities_list_only_permitted_write_tools(test_client, auth_headers):
     response = test_client.get("/ai/agent/capabilities", headers=auth_headers)
     assert response.status_code == 200
-    assert response.json()["data"]["write_tools"] == sorted({
-        "demo_category_create", "demo_category_update", "demo_category_delete",
-    })
+    assert response.json()["data"]["write_tools"] == sorted(
+        {
+            "demo_category_create",
+            "demo_category_update",
+            "demo_category_delete",
+        }
+    )
     assert test_client.get("/ai/agent/capabilities").status_code == 401

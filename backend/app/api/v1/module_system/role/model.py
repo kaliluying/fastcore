@@ -1,4 +1,4 @@
-﻿from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING
 
 from sqlalchemy import ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -47,7 +47,7 @@ class RoleModel(ModelMixin, UserMixin):
         "created_by",
         "updated_by",
         "deleted_by",
-            ]
+    ]
     __permission_strategy__: PermissionFilterStrategy = PermissionFilterStrategy.USER_BINDING
 
     name: Mapped[str] = mapped_column(String(64), nullable=False, comment="角色名称")

@@ -73,7 +73,13 @@ def get_module_models() -> list[type[MappedBase]]:
     for module in get_modules():
         for path in module.model_modules:
             for candidate in vars(import_module(path)).values():
-                if isinstance(candidate, type) and issubclass(candidate, MappedBase) and candidate is not MappedBase and getattr(candidate, "__tablename__", None) and candidate not in models:
+                if (
+                    isinstance(candidate, type)
+                    and issubclass(candidate, MappedBase)
+                    and candidate is not MappedBase
+                    and getattr(candidate, "__tablename__", None)
+                    and candidate not in models
+                ):
                     models.append(candidate)
     return models
 
@@ -99,7 +105,11 @@ async def run_module_hooks(*, shutdown: bool = False) -> None:
 
 
 def menu_is_active(*, permission: str | None, route_name: str | None) -> bool:
-    return not any(not module.active and (route_name in module.menu_roots or (permission or "").startswith(module.permission_prefixes)) for module in get_modules())
+    return not any(
+        not module.active
+        and (route_name in module.menu_roots or (permission or "").startswith(module.permission_prefixes))
+        for module in get_modules()
+    )
 
 
 def include_owned_schema_object(obj, name, type_, reflected, compare_to) -> bool:

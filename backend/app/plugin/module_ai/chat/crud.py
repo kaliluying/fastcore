@@ -22,7 +22,10 @@ MAX_STORED_RUNS = 50
 
 def run_identifier(run: dict[str, Any]) -> str:
     """保留旧回复的可寻址性，避免改写已保存的对话记录。"""
-    return run.get("run_id") or hashlib.sha256(json.dumps(run, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+    return (
+        run.get("run_id")
+        or hashlib.sha256(json.dumps(run, sort_keys=True, ensure_ascii=False, default=str).encode()).hexdigest()
+    )
 
 
 @dataclass(slots=True)
@@ -97,7 +100,11 @@ class ChatSessionCRUD:
             return None
 
     async def page_crud(
-        self, *, offset: int, limit: int, search: dict[str, Any] | None = None,
+        self,
+        *,
+        offset: int,
+        limit: int,
+        search: dict[str, Any] | None = None,
     ) -> tuple[list[ChatSession], int]:
         filters = [
             ChatSessionModel.user_id == self.user_id,
@@ -107,9 +114,11 @@ class ChatSessionCRUD:
             filters.append(ChatSessionModel.session_data["session_name"].as_string().like(f"%{title}%"))
         total = await self.db.scalar(select(func.count(ChatSessionModel.id)).where(*filters))
         result = await self.db.scalars(
-            select(ChatSessionModel).where(*filters)
+            select(ChatSessionModel)
+            .where(*filters)
             .order_by(ChatSessionModel.updated_time.desc(), ChatSessionModel.id.desc())
-            .offset(offset).limit(limit)
+            .offset(offset)
+            .limit(limit)
         )
         return [self._to_session(obj) for obj in result.all()], int(total or 0)
 
@@ -125,7 +134,9 @@ class ChatSessionCRUD:
             logger.error(f"更新聊天会话失败: {e}")
             return False
 
-    async def append_run_crud(self, *, session_id: str, message: str, response: str, citations: list[dict[str, Any]] | None = None) -> bool:
+    async def append_run_crud(
+        self, *, session_id: str, message: str, response: str, citations: list[dict[str, Any]] | None = None
+    ) -> bool:
         try:
             conditions = (
                 ChatSessionModel.session_id == session_id,
@@ -134,12 +145,13 @@ class ChatSessionCRUD:
             )
             # 读取前先获取写锁，SQLite 也不例外；仅保存期间持有此锁。
             await self.db.execute(
-                update(ChatSessionModel).where(*conditions).values(runs=ChatSessionModel.runs)
+                update(ChatSessionModel)
+                .where(*conditions)
+                .values(runs=ChatSessionModel.runs)
                 .execution_options(synchronize_session=False)
             )
             result = await self.db.execute(
-                select(ChatSessionModel).where(*conditions).with_for_update()
-                .execution_options(populate_existing=True)
+                select(ChatSessionModel).where(*conditions).with_for_update().execution_options(populate_existing=True)
             )
             obj = result.scalars().first()
             if not obj:
@@ -156,19 +168,25 @@ class ChatSessionCRUD:
                     "created_at": int(time.time()),
                     "messages": [
                         {"role": "user", "content": message[:MAX_STORED_MESSAGE_CHARS]},
-                        {"role": "assistant", "content": response[:MAX_STORED_RESPONSE_CHARS], **({"citations": citations} if citations is not None else {})},
+                        {
+                            "role": "assistant",
+                            "content": response[:MAX_STORED_RESPONSE_CHARS],
+                            **({"citations": citations} if citations is not None else {}),
+                        },
                     ],
                 }
             )
             # ponytail: 限制 JSON 对话记录的大小；需要完整历史时再增加归档存储。
             obj.runs = runs[-MAX_STORED_RUNS:]
-            self.db.add(MemoryExtractionJobModel(
-                run_id=self.last_run_id,
-                session_id=session_id,
-                user_id=self.user_id,
-                user_message=message[:MAX_STORED_MESSAGE_CHARS],
-                assistant_response=response[:MAX_STORED_RESPONSE_CHARS],
-            ))
+            self.db.add(
+                MemoryExtractionJobModel(
+                    run_id=self.last_run_id,
+                    session_id=session_id,
+                    user_id=self.user_id,
+                    user_message=message[:MAX_STORED_MESSAGE_CHARS],
+                    assistant_response=response[:MAX_STORED_RESPONSE_CHARS],
+                )
+            )
             await self.db.flush()
             return True
         except Exception as e:
@@ -177,10 +195,12 @@ class ChatSessionCRUD:
 
     async def delete_crud(self, session_ids: list[str]) -> None:
         # 删除源会话前，先使删除操作与工作进程的最终事务串行执行。
-        await self.db.execute(delete(MemoryExtractionJobModel).where(
-            MemoryExtractionJobModel.session_id.in_(session_ids),
-            MemoryExtractionJobModel.user_id == self.user_id,
-        ))
+        await self.db.execute(
+            delete(MemoryExtractionJobModel).where(
+                MemoryExtractionJobModel.session_id.in_(session_ids),
+                MemoryExtractionJobModel.user_id == self.user_id,
+            )
+        )
         result = await self.db.execute(
             select(ChatSessionModel).where(
                 ChatSessionModel.session_id.in_(session_ids),

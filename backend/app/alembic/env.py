@@ -47,9 +47,7 @@ def reject_downgrade_past_agent_data(connection: Connection) -> None:
     留下半降级的库（列已删除、版本停在中间态）。这里先按目标版本判断，一步都不执行。
     """
     script = ScriptDirectory.from_config(alembic_config)
-    if crosses_agent_data_boundary(
-        script, context.get_context().get_current_heads(), context.get_revision_argument()
-    ):
+    if crosses_agent_data_boundary(script, context.get_context().get_current_heads(), context.get_revision_argument()):
         raise RuntimeError("诊断任务及证据需要保留；请先备份并显式处理 Agent 数据表后再降级")
 
 

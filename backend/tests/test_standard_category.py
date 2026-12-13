@@ -25,7 +25,10 @@ from app.core.database import async_db_session
 from app.core.dependencies import get_current_user
 from app.init_app import register_exceptions
 
-PERMISSIONS = {f"module_demo:category:{action}": index for index, action in enumerate(("query", "detail", "create", "update", "delete"), start=1)}
+PERMISSIONS = {
+    f"module_demo:category:{action}": index
+    for index, action in enumerate(("query", "detail", "create", "update", "delete"), start=1)
+}
 
 
 def test_http_write_is_committed_before_background_audit(test_client, auth_headers, monkeypatch):
@@ -47,7 +50,10 @@ def test_http_write_is_committed_before_background_audit(test_client, auth_heade
     try:
         assert observed == [identifier]
     finally:
-        assert test_client.request("DELETE", "/demo/category/delete", headers=auth_headers, json=[identifier]).status_code == 200
+        assert (
+            test_client.request("DELETE", "/demo/category/delete", headers=auth_headers, json=[identifier]).status_code
+            == 200
+        )
 
 
 @pytest.fixture
@@ -57,13 +63,19 @@ async def category_app(tmp_path, monkeypatch):
         await connection.run_sync(MappedBase.metadata.create_all)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
     async with sessions() as db:
-        db.add_all([UserModel(id=id, username=f"category{id}", name=f"用户{id}", password="synthetic") for id in (1, 2)])
+        db.add_all(
+            [UserModel(id=id, username=f"category{id}", name=f"用户{id}", password="synthetic") for id in (1, 2)]
+        )
         await db.commit()
     actor = {"id": 1, "superuser": False, "permissions": dict(PERMISSIONS)}
 
     async def auth_override():
         async with sessions() as db, db.begin():
-            user = SimpleNamespace(id=actor["id"], is_superuser=actor["superuser"], roles=[SimpleNamespace(status=0, data_scope=1, menus=[])])
+            user = SimpleNamespace(
+                id=actor["id"],
+                is_superuser=actor["superuser"],
+                roles=[SimpleNamespace(status=0, data_scope=1, menus=[])],
+            )
             yield AuthSchema(db=db, user=user, permission_map=actor["permissions"])
 
     app = FastAPI()
@@ -105,10 +117,14 @@ async def test_category_crud_filter_sort_and_soft_delete(category_app):
     first = await create_category(client, " 办公用品 ", order=20)
     second = await create_category(client, "耗材", order=10)
     assert first["name"] == "办公用品" and first["created_id"] == 1
-    response = await client.get("/demo/category/list", params={"page_size": 1, "order_by": json.dumps([{"order": "asc"}])})
+    response = await client.get(
+        "/demo/category/list", params={"page_size": 1, "order_by": json.dumps([{"order": "asc"}])}
+    )
     page = response.json()["data"]
     assert page["total"] == 2 and page["has_next"] and page["items"][0]["id"] == second["id"]
-    response = await client.put(f"/demo/category/update/{first['id']}", json={"name": "办公设备", "status": 1, "order": 30})
+    response = await client.put(
+        f"/demo/category/update/{first['id']}", json={"name": "办公设备", "status": 1, "order": 30}
+    )
     assert response.status_code == 200
     filtered = (await client.get("/demo/category/list", params={"name": "设备", "status": 1})).json()["data"]
     assert filtered["total"] == 1 and filtered["items"][0]["updated_id"] == 1
@@ -159,14 +175,25 @@ async def test_data_scope_hides_other_owners_and_batch_delete_is_atomic(category
     assert (await client.get("/demo/category/list")).json()["data"]["total"] == 1
     assert (await client.get(f"/demo/category/detail/{first['id']}")).status_code == 404
     assert (await client.put(f"/demo/category/update/{first['id']}", json={"name": "越权修改"})).status_code == 404
-    assert (await client.request("DELETE", "/demo/category/delete", json=[first["id"], second["id"]])).status_code == 404
+    assert (
+        await client.request("DELETE", "/demo/category/delete", json=[first["id"], second["id"]])
+    ).status_code == 404
     async with sessions() as db:
         assert not (await db.get(CategoryModel, second["id"])).is_deleted
     actor["superuser"] = True
     assert (await client.get("/demo/category/list")).json()["data"]["total"] == 2
 
 
-@pytest.mark.parametrize("payload", [{"name": " "}, {"name": "x" * 65}, {"name": "合法", "status": 2}, {"name": "合法", "order": -1}, {"name": "合法", "created_id": 2}])
+@pytest.mark.parametrize(
+    "payload",
+    [
+        {"name": " "},
+        {"name": "x" * 65},
+        {"name": "合法", "status": 2},
+        {"name": "合法", "order": -1},
+        {"name": "合法", "created_id": 2},
+    ],
+)
 async def test_invalid_payload_cannot_write(category_app, payload):
     client, _, _ = category_app
     assert (await client.post("/demo/category/create", json=payload)).status_code == 422
@@ -205,8 +232,12 @@ def test_migration_upgrades_existing_schema_idempotently_and_downgrades(tmp_path
         UserModel.__table__.create(connection)
         migration.upgrade()
         migration.upgrade()
-        assert {column["name"] for column in inspect(connection).get_columns("demo_category")} == set(CategoryModel.__table__.columns.keys())
-        assert {item["name"] for item in inspect(connection).get_indexes("demo_category")} == {index.name for index in CategoryModel.__table__.indexes}
+        assert {column["name"] for column in inspect(connection).get_columns("demo_category")} == set(
+            CategoryModel.__table__.columns.keys()
+        )
+        assert {item["name"] for item in inspect(connection).get_indexes("demo_category")} == {
+            index.name for index in CategoryModel.__table__.indexes
+        }
         migration.downgrade()
         assert "sys_user" in inspect(connection).get_table_names()
         assert "demo_category" not in inspect(connection).get_table_names()

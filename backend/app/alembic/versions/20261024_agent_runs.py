@@ -43,7 +43,9 @@ def upgrade() -> None:
     if "ai_agent_event" not in existing:
         op.create_table(
             "ai_agent_event",
-            sa.Column("run_id", sa.String(32), sa.ForeignKey("ai_agent_run.run_id", ondelete="CASCADE"), primary_key=True),
+            sa.Column(
+                "run_id", sa.String(32), sa.ForeignKey("ai_agent_run.run_id", ondelete="CASCADE"), primary_key=True
+            ),
             sa.Column("seq", sa.Integer(), primary_key=True),
             sa.Column("type", sa.String(32), nullable=False),
             sa.Column("message", sa.String(300), nullable=False),

@@ -106,13 +106,18 @@ class KnowledgeService:
         obj = await KnowledgeBaseCRUD(self.auth).create(data=data)
         return KnowledgeBaseOutSchema.model_validate(obj)
 
-    async def update_knowledge_base(self, knowledge_base_id: int, data: KnowledgeBaseUpdateSchema) -> KnowledgeBaseOutSchema:
+    async def update_knowledge_base(
+        self, knowledge_base_id: int, data: KnowledgeBaseUpdateSchema
+    ) -> KnowledgeBaseOutSchema:
         obj = await KnowledgeBaseCRUD(self.auth).update(id=knowledge_base_id, data=data)
         return KnowledgeBaseOutSchema.model_validate(obj)
 
     async def delete_knowledge_base(self, ids: list[int]) -> None:
         await KnowledgeDocumentLifecycle(
-            self.auth, store=self.store, embedding_client=self.embedding_client, bm25_index=self.bm25_index,
+            self.auth,
+            store=self.store,
+            embedding_client=self.embedding_client,
+            bm25_index=self.bm25_index,
         ).delete_knowledge_base(ids)
 
     async def page_documents(
@@ -140,7 +145,15 @@ class KnowledgeService:
             item["chunk_count"] = chunk_counts.get(item["id"], 0)
             item["file_path"] = safe_knowledge_path(item.get("file_path"))
         pending_ids = set(
-            (await self.auth.db.execute(select(KnowledgeDocumentModel.id).where(KnowledgeDocumentModel.id.in_(document_ids), KnowledgeDocumentModel.pending_file.is_not(None)))).scalars().all()
+            (
+                await self.auth.db.execute(
+                    select(KnowledgeDocumentModel.id).where(
+                        KnowledgeDocumentModel.id.in_(document_ids), KnowledgeDocumentModel.pending_file.is_not(None)
+                    )
+                )
+            )
+            .scalars()
+            .all()
         )
         for item in result.items:
             item["replacement_pending"] = item["id"] in pending_ids
@@ -157,7 +170,11 @@ class KnowledgeService:
     async def page_chunks(self, document_id: int, *, page_no: int, page_size: int) -> dict[str, Any]:
         await KnowledgeDocumentCRUD(self.auth).get_or_404(id=document_id)
         result = await KnowledgeChunkCRUD(self.auth).page(
-            offset=(page_no - 1) * page_size, limit=page_size, search={"document_id": document_id}, order_by=[{"chunk_index": "asc"}], out_schema=KnowledgeChunkOutSchema
+            offset=(page_no - 1) * page_size,
+            limit=page_size,
+            search={"document_id": document_id},
+            order_by=[{"chunk_index": "asc"}],
+            out_schema=KnowledgeChunkOutSchema,
         )
         return result.model_dump()
 

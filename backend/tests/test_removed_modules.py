@@ -78,8 +78,6 @@ def test_monitor_api_routes_are_not_registered(
     assert response.status_code == 404
 
 
-
-
 def test_generator_api_routes_are_not_registered(
     test_client: TestClient,
     auth_headers: dict[str, str],

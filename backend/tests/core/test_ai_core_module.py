@@ -55,13 +55,18 @@ def test_ai_dependencies_are_installed_by_default_but_separable():
         "python-docx",
         "whoosh",
     }
-    base_dependencies = {dependency.split("=", maxsplit=1)[0].split(">", maxsplit=1)[0].split("<", maxsplit=1)[0] for dependency in pyproject["dependency-groups"]["ai"]}
+    base_dependencies = {
+        dependency.split("=", maxsplit=1)[0].split(">", maxsplit=1)[0].split("<", maxsplit=1)[0]
+        for dependency in pyproject["dependency-groups"]["ai"]
+    }
 
     assert required_dependencies <= base_dependencies
     assert "ai" in pyproject["tool"]["uv"]["default-groups"]
     assert not any(dependency.startswith("chromadb") for dependency in pyproject["project"]["dependencies"])
 
-    manifest = tomllib.loads((Path(__file__).parents[2] / "app/plugin/module_ai/plugin.toml").read_text(encoding="utf-8"))
+    manifest = tomllib.loads(
+        (Path(__file__).parents[2] / "app/plugin/module_ai/plugin.toml").read_text(encoding="utf-8")
+    )
     assert "optional" not in manifest
     assert "enabled_env" not in manifest
 

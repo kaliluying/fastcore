@@ -47,7 +47,9 @@ def record(message, *, timestamp=None, level="ERROR", source="app.worker:run:42"
 
 
 def write_records(logs, messages):
-    data = ("".join(messages) + record("next record boundary", level="INFO", timestamp=NOW + timedelta(minutes=1))).encode()
+    data = (
+        "".join(messages) + record("next record boundary", level="INFO", timestamp=NOW + timedelta(minutes=1))
+    ).encode()
     (logs.LOG_DIR / "fastcore.log").write_bytes(data)
     return data
 
@@ -71,7 +73,10 @@ def test_redaction_covers_unclosed_multiline_quoted_secrets(logs, quote, tail, k
 @pytest.mark.asyncio
 async def test_complete_evidence_includes_info_casefold_and_long_exception(logs):
     trace = "Traceback\n" + "  worker frame\n" * 1000 + "ValueError: ROOT-CAUSE-END"
-    write_records(logs, [record(f"TimeoutError-{index}", level="INFO") for index in range(70)] + [record("TimeoutError\n" + trace)])
+    write_records(
+        logs,
+        [record(f"TimeoutError-{index}", level="INFO") for index in range(70)] + [record("TimeoutError\n" + trace)],
+    )
     result = await query(logs, keyword="timeouterror")
     assert result["matched_count"] == len(result["entries"]) == 71
     assert any(entry["level"] == "INFO" for entry in result["entries"])
@@ -101,11 +106,14 @@ async def test_full_active_file_and_rotated_archives_are_queried(logs):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("name", [
-    "fastcore.2026-10-01_12-00-00_123456.2.log.gz",
-    "fastcore.2026-10-01_12-00-00_123456.2.2026-10-02_12-00-00_654321.2.log.gz",
-    "fastcore.log.gz",
-])
+@pytest.mark.parametrize(
+    "name",
+    [
+        "fastcore.2026-10-01_12-00-00_123456.2.log.gz",
+        "fastcore.2026-10-01_12-00-00_123456.2.2026-10-02_12-00-00_654321.2.log.gz",
+        "fastcore.log.gz",
+    ],
+)
 async def test_loguru_archive_collision_names_are_included(logs, name):
     with gzip.open(logs.LOG_DIR / name, "wt") as archive:
         archive.write(record("COLLISION-ARCHIVE"))
@@ -162,11 +170,21 @@ async def test_cancellation_stops_background_scan(logs, monkeypatch):
 def test_query_defaults_and_independent_levels(logs):
     first = logs.RuntimeLogQuerySchema()
     second = logs.RuntimeLogQuerySchema()
-    assert first.model_dump() == {"minutes": 60, "levels": ["DEBUG", "INFO", "SUCCESS", "WARNING", "ERROR", "CRITICAL"], "keyword": "", "correlation_id": ""}
+    assert first.model_dump() == {
+        "minutes": 60,
+        "levels": ["DEBUG", "INFO", "SUCCESS", "WARNING", "ERROR", "CRITICAL"],
+        "keyword": "",
+        "correlation_id": "",
+    }
     first.levels.clear()
     assert second.levels == ["DEBUG", "INFO", "SUCCESS", "WARNING", "ERROR", "CRITICAL"]
     assert logs.RuntimeLogQuerySchema(minutes=5, correlation_id="A_b-9").minutes == 5
-    assert logs.RuntimeLogQuerySchema(minutes=1440, levels=["DEBUG", "INFO", "SUCCESS", "WARNING", "ERROR", "CRITICAL"]).minutes == 1440
+    assert (
+        logs.RuntimeLogQuerySchema(
+            minutes=1440, levels=["DEBUG", "INFO", "SUCCESS", "WARNING", "ERROR", "CRITICAL"]
+        ).minutes
+        == 1440
+    )
     assert logs.RuntimeLogQuerySchema(minutes=logs.MAX_QUERY_MINUTES).minutes == logs.MAX_QUERY_MINUTES
 
 
@@ -194,7 +212,13 @@ def test_query_validation_forbids_other_inputs(logs, values):
 @pytest.mark.asyncio
 @pytest.mark.parametrize(
     "auth",
-    [None, SimpleNamespace(), SimpleNamespace(user=None), SimpleNamespace(user=SimpleNamespace()), *[SimpleNamespace(user=SimpleNamespace(is_superuser=value)) for value in (False, None, 1, "true")]],
+    [
+        None,
+        SimpleNamespace(),
+        SimpleNamespace(user=None),
+        SimpleNamespace(user=SimpleNamespace()),
+        *[SimpleNamespace(user=SimpleNamespace(is_superuser=value)) for value in (False, None, 1, "true")],
+    ],
 )
 async def test_permission_strictly_precedes_read_and_offload(logs, monkeypatch, auth):
     read = Mock(side_effect=AssertionError("must not read"))
@@ -292,7 +316,9 @@ async def test_time_level_literal_keyword_and_cid_filters(logs):
             record("future [literal].*", timestamp=NOW + timedelta(milliseconds=1), cid="abcdefgh"),
         ],
     )
-    result = await query(logs, levels=["WARNING", "ERROR", "CRITICAL"], keyword="[literal].*", correlation_id="abcdefgh-full-request-id")
+    result = await query(
+        logs, levels=["WARNING", "ERROR", "CRITICAL"], keyword="[literal].*", correlation_id="abcdefgh-full-request-id"
+    )
     assert result["matched_count"] == 2
     assert [entry["level"] for entry in result["entries"]] == ["CRITICAL", "WARNING"]
     assert result["start_time"] == (NOW - timedelta(minutes=60)).isoformat()
@@ -305,7 +331,14 @@ async def test_time_level_literal_keyword_and_cid_filters(logs):
 
 @pytest.mark.asyncio
 async def test_full_cid_matches_exactly_and_unsafe_cid_is_not_exposed(logs):
-    write_records(logs, [record("one", cid="abcdefgh-full-one"), record("two", cid="abcdefgh-full-two"), record("phone cid", cid="13800138000")])
+    write_records(
+        logs,
+        [
+            record("one", cid="abcdefgh-full-one"),
+            record("two", cid="abcdefgh-full-two"),
+            record("phone cid", cid="13800138000"),
+        ],
+    )
     result = await query(logs, correlation_id="abcdefgh-full-one")
     assert result["matched_count"] == 1
     assert result["entries"][0]["correlation_id"] == "abcdefgh-full-one"
@@ -317,7 +350,12 @@ async def test_full_cid_matches_exactly_and_unsafe_cid_is_not_exposed(logs):
 @pytest.mark.asyncio
 async def test_multiline_utf8_and_incomplete_edges(logs, monkeypatch):
     prefix = "中文首条" * 40
-    content = (record(prefix) + record("中文异常") + 'Traceback (most recent call last):\n  File "worker.py", line 12\nValueError: 操作失败\n' + record("incomplete")[:-3]).encode()
+    content = (
+        record(prefix)
+        + record("中文异常")
+        + 'Traceback (most recent call last):\n  File "worker.py", line 12\nValueError: 操作失败\n'
+        + record("incomplete")[:-3]
+    ).encode()
     (logs.LOG_DIR / "fastcore.log").write_bytes(content)
     result = await query(logs)
     assert result["matched_count"] == 2
@@ -343,8 +381,14 @@ async def test_multiline_utf8_and_incomplete_edges(logs, monkeypatch):
         ("Set-Cookie: sid=SET_COOKIE_SECRET; HttpOnly", ["SET_COOKIE_SECRET"]),
         ('{"cookies": {"session": "JSON_COOKIE_SECRET"}}', ["JSON_COOKIE_SECRET"]),
         ('{"session": "SESSION_SECRET", "nested": {"api_key": "NESTED_SECRET"}}', ["SESSION_SECRET", "NESTED_SECRET"]),
-        ('{"password": "pword secret", "api_key": "API_SECRET", "refresh_token": "TOKEN_SECRET"}', ["pword secret", "API_SECRET", "TOKEN_SECRET"]),
-        ("passwd='spaced secret' credential=CRED_SECRET access-key=ACCESS_SECRET", ["spaced secret", "CRED_SECRET", "ACCESS_SECRET"]),
+        (
+            '{"password": "pword secret", "api_key": "API_SECRET", "refresh_token": "TOKEN_SECRET"}',
+            ["pword secret", "API_SECRET", "TOKEN_SECRET"],
+        ),
+        (
+            "passwd='spaced secret' credential=CRED_SECRET access-key=ACCESS_SECRET",
+            ["spaced secret", "CRED_SECRET", "ACCESS_SECRET"],
+        ),
         ("postgresql://account:URL_SECRET@database.example/db", ["account", "URL_SECRET"]),
         ("https://api.example/path?api_key=QUERY_SECRET&x=1", ["QUERY_SECRET"]),
         ("Bearer bare_secret Basic YW5vdGhlcl9zZWNyZXQ=", ["bare_secret", "YW5vdGhlcl9zZWNyZXQ"]),
@@ -356,8 +400,14 @@ async def test_multiline_utf8_and_incomplete_edges(logs, monkeypatch):
             ["test.person", "13800138000", "555-0123", "10.23.45.67", "2001:db8::1", "::1", "fe80::1", "::"],
         ),
         ("IPv6 2001:db8::1. IPv4 10.23.45.67:8080", ["2001:db8::1", "10.23.45.67"]),
-        ("│   └ 'ARBITRARY_LOCAL_SECRET'\n└ {'unusual': 'OTHER_LOCAL_SECRET'}", ["ARBITRARY_LOCAL_SECRET", "OTHER_LOCAL_SECRET"]),
-        ("sk-proj-STANDALONE_SECRET ghp_GITHUB_SECRET xoxb-SLACK-SECRET", ["STANDALONE_SECRET", "GITHUB_SECRET", "SLACK-SECRET"]),
+        (
+            "│   └ 'ARBITRARY_LOCAL_SECRET'\n└ {'unusual': 'OTHER_LOCAL_SECRET'}",
+            ["ARBITRARY_LOCAL_SECRET", "OTHER_LOCAL_SECRET"],
+        ),
+        (
+            "sk-proj-STANDALONE_SECRET ghp_GITHUB_SECRET xoxb-SLACK-SECRET",
+            ["STANDALONE_SECRET", "GITHUB_SECRET", "SLACK-SECRET"],
+        ),
     ],
 )
 def test_exported_redaction(logs, text, secrets):
@@ -390,7 +440,9 @@ async def test_source_and_full_record_redacted_before_keyword_matching(logs):
 
 @pytest.mark.asyncio
 async def test_all_matching_records_have_stable_ids_without_character_clipping(logs):
-    write_records(logs, [record(f"message-{index}", timestamp=NOW - timedelta(seconds=100 - index)) for index in range(70)])
+    write_records(
+        logs, [record(f"message-{index}", timestamp=NOW - timedelta(seconds=100 - index)) for index in range(70)]
+    )
     result = await query(logs)
     assert result["matched_count"] == 70
     assert len(result["entries"]) == 70
@@ -411,7 +463,9 @@ async def test_all_matching_records_have_stable_ids_without_character_clipping(l
 
 @pytest.mark.asyncio
 async def test_complete_file_is_read_in_chunks_on_background_thread(logs, monkeypatch):
-    content = b"x" * (3 * 1024 * 1024) + b"\n" + record("tail record").encode() + record("boundary", level="INFO").encode()
+    content = (
+        b"x" * (3 * 1024 * 1024) + b"\n" + record("tail record").encode() + record("boundary", level="INFO").encode()
+    )
     (logs.LOG_DIR / "fastcore.log").write_bytes(content)
     original_read = os.read
     calls = []
@@ -539,7 +593,10 @@ async def test_fstat_must_be_regular(logs, monkeypatch):
 
 
 @pytest.mark.asyncio
-@pytest.mark.parametrize("error", [PermissionError("/secret/path API_TOKEN"), OSError("credentials=secret"), FileNotFoundError("rotation race")])
+@pytest.mark.parametrize(
+    "error",
+    [PermissionError("/secret/path API_TOKEN"), OSError("credentials=secret"), FileNotFoundError("rotation race")],
+)
 async def test_read_errors_are_generic_and_do_not_audit_content(logs, monkeypatch, error):
     monkeypatch.setattr(logs, "_read_snapshot", Mock(side_effect=error))
     with pytest.raises(logs.CustomException) as caught:
@@ -567,7 +624,9 @@ async def test_audit_records_only_admin_id_and_counts(logs):
 
 @pytest.mark.asyncio
 async def test_single_complete_active_file_record_is_returned(logs):
-    data = record("LOG-ACCEPTANCE-42 retrieval failed token=fixture-secret", source="app.knowledge:index:42", cid="abcd1234").encode()
+    data = record(
+        "LOG-ACCEPTANCE-42 retrieval failed token=fixture-secret", source="app.knowledge:index:42", cid="abcd1234"
+    ).encode()
     (logs.LOG_DIR / "fastcore.log").write_bytes(data)
     result = await query(logs)
     assert result["scanned_bytes"] == len(data)

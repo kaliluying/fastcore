@@ -76,6 +76,7 @@ async def test_recovery_task_is_awaited_before_shutdown_or_failed_startup(monkey
     monkeypatch.setattr(init_app.settings, "ENVIRONMENT", EnvironmentEnum.PROD)
     monkeypatch.setattr(init_app, "bootstrap_database", AsyncMock())
     monkeypatch.setattr(init_app, "import_modules_async", AsyncMock())
+
     async def module_hooks(*, shutdown=False):
         if shutdown:
             await recovery.stop_knowledge_recovery()
@@ -255,7 +256,12 @@ async def test_schema_validation_rejects_drift_without_repairing_it(monkeypatch,
 
 def test_real_sqlite_bootstrap_is_repeatable_without_resetting_users(tmp_path):
     database_name = tmp_path / "bootstrap"
-    environment = {**os.environ, "DATABASE_TYPE": "sqlite", "DATABASE_NAME": str(database_name), "SECRET_KEY": "isolated-startup-policy-test-key-32-chars"}
+    environment = {
+        **os.environ,
+        "DATABASE_TYPE": "sqlite",
+        "DATABASE_NAME": str(database_name),
+        "SECRET_KEY": "isolated-startup-policy-test-key-32-chars",
+    }
     command = [sys.executable, "-m", "app.scripts.startup_policy", "--env", "dev"]
     first = subprocess.run(command, cwd=BASE_DIR, env=environment, capture_output=True, timeout=90)
     assert first.returncode == 0, first.stderr.decode()
@@ -268,6 +274,9 @@ def test_real_sqlite_bootstrap_is_repeatable_without_resetting_users(tmp_path):
         assert second.returncode == 0, second.stderr.decode()
         with engine.connect() as connection:
             assert connection.execute(text("SELECT COUNT(*) FROM sys_user")).scalar_one() == users
-            assert connection.execute(text("SELECT password FROM sys_user WHERE username='super'")).scalar_one() == "retained-user-password"
+            assert (
+                connection.execute(text("SELECT password FROM sys_user WHERE username='super'")).scalar_one()
+                == "retained-user-password"
+            )
     finally:
         engine.dispose()

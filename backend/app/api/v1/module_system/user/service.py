@@ -1,4 +1,4 @@
-﻿import io
+import io
 import secrets
 from typing import Any
 
@@ -278,8 +278,7 @@ class UserService:
         user_dict.modules = [module.name for module in get_modules() if module.active]
         user_dict.permissions = self._collect_permissions(menus)
         user_dict.menus = [
-            MenuTreeOutSchema.model_validate(menu)
-            for menu in traversal_to_tree([menu.model_dump() for menu in menus])
+            MenuTreeOutSchema.model_validate(menu) for menu in traversal_to_tree([menu.model_dump() for menu in menus])
         ]
         return user_dict
 
@@ -302,9 +301,7 @@ class UserService:
 
         if self.auth.menu_ids is not None:
             return sorted(
-                perm
-                for perm in self.auth.permission_map
-                if perm and menu_is_active(permission=perm, route_name=None)
+                perm for perm in self.auth.permission_map if perm and menu_is_active(permission=perm, route_name=None)
             )
 
         permissions: set[str] = set()
@@ -402,9 +399,7 @@ class UserService:
             UploadUtil.check_file_size(file)
             contents = await file.read()
             if len(contents) > settings.MAX_FILE_SIZE:
-                raise CustomException(
-                    msg=f"文件大小超过限制，最大允许 {settings.MAX_FILE_SIZE // (1024 * 1024)}MB"
-                )
+                raise CustomException(msg=f"文件大小超过限制，最大允许 {settings.MAX_FILE_SIZE // (1024 * 1024)}MB")
             await file.close()
 
             try:
@@ -464,7 +459,11 @@ class UserService:
                         raise CustomException(msg="昵称不能为空")
 
                     raw_gender = _get_val(row, "gender")
-                    if not isinstance(raw_gender, bool) and isinstance(raw_gender, (int, float)) and raw_gender in (0, 1, 2):
+                    if (
+                        not isinstance(raw_gender, bool)
+                        and isinstance(raw_gender, (int, float))
+                        and raw_gender in (0, 1, 2)
+                    ):
                         gender = str(int(raw_gender))
                     else:
                         gender = _clean_str(raw_gender) or "未知"
@@ -481,7 +480,11 @@ class UserService:
                         mobile = _clean_str(raw_mobile) or None
 
                     raw_status = _get_val(row, "status")
-                    if not isinstance(raw_status, bool) and isinstance(raw_status, (int, float)) and raw_status in (0, 1):
+                    if (
+                        not isinstance(raw_status, bool)
+                        and isinstance(raw_status, (int, float))
+                        and raw_status in (0, 1)
+                    ):
                         status = int(raw_status)
                     else:
                         status_str = _clean_str(raw_status)
@@ -523,15 +526,26 @@ class UserService:
                             user_create_schema = UserCreateSchema(**new_user_data)
                             user_create_data = user_create_schema.model_dump(exclude_unset=True, exclude={"role_ids"})
                             new_user = await UserCRUD(self.auth).create(data=user_create_data)
-                            created_passwords.append({"username": user_data["username"], "password": temporary_password})
+                            created_passwords.append(
+                                {"username": user_data["username"], "password": temporary_password}
+                            )
                             if user_create_schema.role_ids:
-                                await UserCRUD(self.auth).set_user_roles(user_ids=[new_user.id], role_ids=user_create_schema.role_ids)
+                                await UserCRUD(self.auth).set_user_roles(
+                                    user_ids=[new_user.id], role_ids=user_create_schema.role_ids
+                                )
                     success_count += 1
                 except ValidationError as error:
-                    message = "；".join(f"{'.'.join(map(str, detail['loc']))}: {detail['msg']}" for detail in error.errors(include_input=False))
+                    message = "；".join(
+                        f"{'.'.join(map(str, detail['loc']))}: {detail['msg']}"
+                        for detail in error.errors(include_input=False)
+                    )
                     errors.append({"row": row_number, "message": message})
                 except CustomException as error:
-                    message = "数据写入失败，请检查账号、邮箱或手机号是否重复" if isinstance(error.__context__, SQLAlchemyError) else error.msg
+                    message = (
+                        "数据写入失败，请检查账号、邮箱或手机号是否重复"
+                        if isinstance(error.__context__, SQLAlchemyError)
+                        else error.msg
+                    )
                     errors.append({"row": row_number, "message": message})
                 except Exception:
                     errors.append({"row": row_number, "message": "数据写入失败，请检查数据格式或唯一字段"})
@@ -605,6 +619,8 @@ class UserService:
             gender = item.get("gender")
             item["gender"] = {"0": "男", "1": "女", "2": "未知"}.get(str(gender), "未知")
             item["is_superuser"] = "是" if item.get("is_superuser") else "否"
-            item["creator"] = item.get("created_by", {}).get("name", "未知") if isinstance(item.get("created_by"), dict) else "未知"
+            item["creator"] = (
+                item.get("created_by", {}).get("name", "未知") if isinstance(item.get("created_by"), dict) else "未知"
+            )
 
         return ExcelUtil.export_list2excel(list_data=data, mapping_dict=mapping_dict)

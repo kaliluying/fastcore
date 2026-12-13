@@ -20,6 +20,7 @@ from .service import FileService
 
 FileRouter = APIRouter(route_class=OperationLogRoute, prefix="/file", tags=["公共模块", "文件管理"])
 
+
 @FileRouter.post(
     "/upload",
     summary="上传文件",
@@ -46,6 +47,7 @@ async def upload_controller(
         target_path=target_path,
     )
     return SuccessResponse(data=result, msg="上传文件成功")
+
 
 @FileRouter.post(
     "/download",

@@ -5,6 +5,7 @@
 并发写入的未完成记录与无法识别的内容通过 truncated 标明，不能证明全局无故障。
 自动脱敏并非绝对保证，输出仍应视为敏感数据。
 """
+
 import asyncio
 import gzip
 import hashlib
@@ -51,24 +52,31 @@ _HEADER = re.compile(
     re.MULTILINE,
 )
 _CID = re.compile(r"(?:\|\s*cid|\bcorrelation_id)\s*[:=]\s*([A-Za-z0-9_-]{1,64})(?=$|\s|[,}\]])")
-_PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)", re.DOTALL)
+_PRIVATE_KEY = re.compile(
+    r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)", re.DOTALL
+)
 _TRACE_VALUES = re.compile(r"(?m)^[ \t]*[│┃┆┇╎╏└┗├┣╰┌┏].*$")
 _URL_CREDENTIALS = re.compile(r"(?i)\b[a-z][a-z0-9+.-]{0,31}://[^\s/'\"<>]+@[^\s'\"<>]+")
 _QUOTED_VALUE = r""""(?:\\[\s\S]|[^"\\])*(?:"|\\?\Z)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?\Z)"""
 _HEADERS = re.compile(
     r"""(?im)(["']?\b(?:authorization|proxy-authorization|cookies?|set-cookie)["']?\s*[:=]\s*)"""
-    + "(?:" + _QUOTED_VALUE + r"|[^\r\n]+)"
+    + "(?:"
+    + _QUOTED_VALUE
+    + r"|[^\r\n]+)"
 )
 _SECRET_VALUES = re.compile(
     r"""(?i)(["']?(?<![\w.-])(?=[\w.-]*(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|token|credential|cookie|session))"""
-    r"""[\w.-]++["']?\s*[:=]\s*)"""
-    + "(?:" + _QUOTED_VALUE + r"|\{[^\r\n]*\}|\[[^\r\n]*\]|[^\s,;}\]]+)"
+    r"""[\w.-]++["']?\s*[:=]\s*)""" + "(?:" + _QUOTED_VALUE + r"|\{[^\r\n]*\}|\[[^\r\n]*\]|[^\s,;}\]]+)"
 )
 _AUTH_TOKEN = re.compile(r"(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*")
 _JWT = re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b")
-_KNOWN_TOKEN = re.compile(r"\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|xox[baprs]-[A-Za-z0-9-]+)\b")
+_KNOWN_TOKEN = re.compile(
+    r"\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|xox[baprs]-[A-Za-z0-9-]+)\b"
+)
 _EMAIL = re.compile(r"(?i)(?<![A-Z0-9._%+-])[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,253}\.[A-Z]{2,63}\b")
-_IP = re.compile(r"(?<![\w:])\d{1,3}(?:\.\d{1,3}){3}(?!\w)|(?<![\w:])(?:[0-9a-fA-F]{0,4}:){2,}[0-9a-fA-F:.]*(?:%[\w.-]+)?(?![\w:])")
+_IP = re.compile(
+    r"(?<![\w:])\d{1,3}(?:\.\d{1,3}){3}(?!\w)|(?<![\w:])(?:[0-9a-fA-F]{0,4}:){2,}[0-9a-fA-F:.]*(?:%[\w.-]+)?(?![\w:])"
+)
 _MOBILE = re.compile(r"(?<!\w)(?:\+?\d[\d ()-]{7,}\d)(?!\w)")
 
 
@@ -136,7 +144,7 @@ class _SnapshotReader(io.RawIOBase):
         chunk = os.read(self.descriptor, min(len(buffer), self.remaining, 64 * 1024))
         if not chunk:
             raise OSError("Log snapshot shortened")
-        buffer[:len(chunk)] = chunk
+        buffer[: len(chunk)] = chunk
         self.remaining -= len(chunk)
         return len(chunk)
 
@@ -179,7 +187,15 @@ def _read_snapshot(cancelled: Event) -> Iterator[tuple[str, tuple[int, int], int
         os.close(directory_fd)
 
 
-def _matching_entry(record: bytes, identity: tuple[int, int], offset: int, filename: str, query: RuntimeLogQuerySchema, start_time: datetime, end_time: datetime) -> dict | None:
+def _matching_entry(
+    record: bytes,
+    identity: tuple[int, int],
+    offset: int,
+    filename: str,
+    query: RuntimeLogQuerySchema,
+    start_time: datetime,
+    end_time: datetime,
+) -> dict | None:
     header = _HEADER.match(record)
     if header is None:
         return None
@@ -190,12 +206,15 @@ def _matching_entry(record: bytes, identity: tuple[int, int], offset: int, filen
     level = header["level"].decode("ascii")
     if not start_time <= timestamp <= end_time or level not in query.levels:
         return None
-    raw_message = record[header.start("message"):].decode("utf-8", errors="replace").rstrip()
+    raw_message = record[header.start("message") :].decode("utf-8", errors="replace").rstrip()
     cid_matches = list(_CID.finditer(raw_message))
     correlation_id = redact_log_text(cid_matches[-1][1]) if cid_matches else ""
     if not re.fullmatch(r"[A-Za-z0-9_-]{0,64}", correlation_id):
         correlation_id = ""
-    if query.correlation_id and not (correlation_id == query.correlation_id or (len(correlation_id) == 8 and len(query.correlation_id) > 8 and correlation_id == query.correlation_id[:8])):
+    if query.correlation_id and not (
+        correlation_id == query.correlation_id
+        or (len(correlation_id) == 8 and len(query.correlation_id) > 8 and correlation_id == query.correlation_id[:8])
+    ):
         return None
     source = header["source"].decode("utf-8", errors="replace")
     message = redact_log_text(f"{source} - {raw_message}")
@@ -261,7 +280,9 @@ def _query_snapshot(query: RuntimeLogQuerySchema, start_time: datetime, end_time
                 is_header = _HEADER.match(line if line_complete else line + b"\n")
                 if is_header:
                     if record:
-                        entry = _matching_entry(bytes(record), identity, record_offset, filename, query, start_time, end_time)
+                        entry = _matching_entry(
+                            bytes(record), identity, record_offset, filename, query, start_time, end_time
+                        )
                         if entry is not None:
                             entry_size = len(record)
                             if len(matched) >= MAX_MATCHED_ENTRIES or matched_bytes + entry_size > MAX_MATCHED_BYTES:

@@ -64,7 +64,8 @@ class Settings(BaseSettings):
     # ================================================= #
     SECRET_KEY: str = ""  # JWT密钥；生产环境必须显式配置
     ALGORITHM: str = "HS256"  # JWT算法
-    ACCESS_TOKEN_EXPIRE_SECONDS: int = 60 * 30  # access_token过期时间(秒) 30 分钟,泄露窗口短;依靠滑动过期和 refresh_token 续期
+    # access_token 过期时间(秒) 30 分钟：泄露窗口短，靠滑动过期与 refresh_token 续期
+    ACCESS_TOKEN_EXPIRE_SECONDS: int = 60 * 30
     REFRESH_TOKEN_EXPIRE_SECONDS: int = 60 * 60 * 12  # refresh_token过期时间(秒) 12 小时
     SESSION_MAX_LIFETIME_SECONDS: int = 60 * 60 * 24 * 7  # 单个登录会话绝对最大存活时间(秒) 7 天
     TOKEN_TYPE: str = "Bearer"  # token类型（RFC 6750 标准大小写）
@@ -249,13 +250,21 @@ class Settings(BaseSettings):
     def ASYNC_DB_URI(self) -> str:
         if self.DATABASE_TYPE == "postgresql":
             return URL.create(
-                "postgresql+asyncpg", username=self.DATABASE_USER, password=self.DATABASE_PASSWORD,
-                host=self.DATABASE_HOST, port=self.DATABASE_PORT or 5432, database=self.DATABASE_NAME,
+                "postgresql+asyncpg",
+                username=self.DATABASE_USER,
+                password=self.DATABASE_PASSWORD,
+                host=self.DATABASE_HOST,
+                port=self.DATABASE_PORT or 5432,
+                database=self.DATABASE_NAME,
             ).render_as_string(hide_password=False)
         if self.DATABASE_TYPE == "mysql":
             return URL.create(
-                "mysql+asyncmy", username=self.DATABASE_USER, password=self.DATABASE_PASSWORD,
-                host=self.DATABASE_HOST, port=self.DATABASE_PORT or 3306, database=self.DATABASE_NAME,
+                "mysql+asyncmy",
+                username=self.DATABASE_USER,
+                password=self.DATABASE_PASSWORD,
+                host=self.DATABASE_HOST,
+                port=self.DATABASE_PORT or 3306,
+                database=self.DATABASE_NAME,
                 query={"charset": "utf8mb4"},
             ).render_as_string(hide_password=False)
         return f"sqlite+aiosqlite:///{self.DATABASE_NAME}.db"
@@ -264,20 +273,30 @@ class Settings(BaseSettings):
     def DB_URI(self) -> str:
         if self.DATABASE_TYPE == "postgresql":
             return URL.create(
-                "postgresql+psycopg", username=self.DATABASE_USER, password=self.DATABASE_PASSWORD,
-                host=self.DATABASE_HOST, port=self.DATABASE_PORT or 5432, database=self.DATABASE_NAME,
+                "postgresql+psycopg",
+                username=self.DATABASE_USER,
+                password=self.DATABASE_PASSWORD,
+                host=self.DATABASE_HOST,
+                port=self.DATABASE_PORT or 5432,
+                database=self.DATABASE_NAME,
             ).render_as_string(hide_password=False)
         if self.DATABASE_TYPE == "mysql":
             return URL.create(
-                "mysql+pymysql", username=self.DATABASE_USER, password=self.DATABASE_PASSWORD,
-                host=self.DATABASE_HOST, port=self.DATABASE_PORT or 3306, database=self.DATABASE_NAME,
+                "mysql+pymysql",
+                username=self.DATABASE_USER,
+                password=self.DATABASE_PASSWORD,
+                host=self.DATABASE_HOST,
+                port=self.DATABASE_PORT or 3306,
+                database=self.DATABASE_NAME,
                 query={"charset": "utf8mb4"},
             ).render_as_string(hide_password=False)
         return f"sqlite:///{self.DATABASE_NAME}.db"
 
     @property
     def REDIS_URI(self) -> str:
-        return f"redis://{self.REDIS_USER}:{self.REDIS_PASSWORD}@{self.REDIS_HOST}:{self.REDIS_PORT}/{self.REDIS_DB_NAME}"
+        return (
+            f"redis://{self.REDIS_USER}:{self.REDIS_PASSWORD}@{self.REDIS_HOST}:{self.REDIS_PORT}/{self.REDIS_DB_NAME}"
+        )
 
     @property
     def FASTAPI_CONFIG(self) -> dict[str, Any]:

@@ -12,15 +12,13 @@ DOCS_WITH_ENFORCER_TABLE = (
 )
 
 # 只校验仓库根相对路径；示例路径、glob 和 app/、src/ 这类相对别名不在此列。
-PATH_PATTERN = re.compile(r"^(?:backend|frontend|docs|design-system)/[A-Za-z0-9_./-]+\.(?:py|cjs|mjs|ts|js|yml|yaml|toml|json|md)$")
+PATH_PATTERN = re.compile(
+    r"^(?:backend|frontend|docs|design-system)/[A-Za-z0-9_./-]+\.(?:py|cjs|mjs|ts|js|yml|yaml|toml|json|md)$"
+)
 
 
 def _referenced_paths(doc: Path) -> list[str]:
-    return [
-        token
-        for token in re.findall(r"`([^`]+)`", doc.read_text(encoding="utf-8"))
-        if PATH_PATTERN.match(token)
-    ]
+    return [token for token in re.findall(r"`([^`]+)`", doc.read_text(encoding="utf-8")) if PATH_PATTERN.match(token)]
 
 
 @pytest.mark.parametrize("doc", DOCS_WITH_ENFORCER_TABLE, ids=lambda path: path.name)

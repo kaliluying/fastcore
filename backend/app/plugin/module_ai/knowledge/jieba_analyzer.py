@@ -147,6 +147,7 @@ def preload_jieba() -> None:
         import jieba
 
         from app.core.logger import logger
+
         jieba.lcut("预热")  # 触发词典加载
         logger.info("✅ jieba 词典预加载完成")
     except ImportError:

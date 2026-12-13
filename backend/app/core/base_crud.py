@@ -39,8 +39,25 @@ OutSchemaType = TypeVar("OutSchemaType", bound=BaseModel)
 
 # 搜索条件的操作符词表：这是唯一权威定义，调用方用 (操作符, 值) 元组表达筛选。
 SearchOp = Literal[
-    "None", "not None", "date", "month", "like", "in", "between",
-    "!=", "ne", ">", "gt", ">=", "ge", "<", "lt", "<=", "le", "eq", "==",
+    "None",
+    "not None",
+    "date",
+    "month",
+    "like",
+    "in",
+    "between",
+    "!=",
+    "ne",
+    ">",
+    "gt",
+    ">=",
+    "ge",
+    "<",
+    "lt",
+    "<=",
+    "le",
+    "eq",
+    "==",
 ]
 SEARCH_OPS: frozenset[str] = frozenset(get_args(SearchOp))
 
@@ -80,11 +97,7 @@ def build_conditions(model: type[MappedBase], search: dict[str, Any]) -> list[Co
             conditions.append(attr < dt + timedelta(days=1))
         elif seq == "month" and val:
             dt = datetime.strptime(val, "%Y-%m")
-            next_month = (
-                dt.replace(year=dt.year + 1, month=1)
-                if dt.month == 12
-                else dt.replace(month=dt.month + 1)
-            )
+            next_month = dt.replace(year=dt.year + 1, month=1) if dt.month == 12 else dt.replace(month=dt.month + 1)
             conditions.append(attr >= dt)
             conditions.append(attr < next_month)
         elif seq == "like" and val:
@@ -133,9 +146,7 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
         self.auth = auth
         self.db = session if session is not None else (auth.db if auth else None)
         if self.db is None:
-            raise RuntimeError(
-                "CRUDBase 未初始化数据库会话，请传入 auth 或 session 参数"
-            )
+            raise RuntimeError("CRUDBase 未初始化数据库会话，请传入 auth 或 session 参数")
 
     def _get_pk_col(self) -> ColumnElement:
         """获取模型主键列。"""
@@ -150,9 +161,7 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
     @property
     def _supports_soft_delete(self) -> bool:
         """模型是否支持软删除。"""
-        return all(
-            hasattr(self.model, attr) for attr in ("is_deleted", "deleted_time", "deleted_id")
-        )
+        return all(hasattr(self.model, attr) for attr in ("is_deleted", "deleted_time", "deleted_id"))
 
     def _soft_delete_values(self) -> dict[str, Any]:
         """软删除时需要更新的字段值。"""
@@ -400,11 +409,7 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
                 # 保留 SQL 编译校验，避免空页静默接受非法排序。
                 data_sql.compile(bind=self.db.get_bind())
 
-            items = (
-                [out_schema.model_validate(obj).model_dump() for obj in objs]
-                if out_schema
-                else list(objs)
-            )
+            items = [out_schema.model_validate(obj).model_dump() for obj in objs] if out_schema else list(objs)
 
             return PageResultSchema(
                 page_no=offset // limit + 1 if limit else 1,
@@ -550,9 +555,7 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
         filter_obj = Permission(model=self.model, auth=self.auth)
         return await filter_obj.filter_query(sql)
 
-    def _parse_order(
-        self, order: list[dict[str, str]]
-    ) -> list[ColumnElement]:
+    def _parse_order(self, order: list[dict[str, str]]) -> list[ColumnElement]:
         """解析排序参数。
 
         Args:
@@ -568,9 +571,7 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
                 columns.append(desc(column) if direction.lower() == "desc" else asc(column))
         return columns
 
-    def __loader_options(
-        self, preload: list[str | Any] | None = None
-    ) -> list[Any]:
+    def __loader_options(self, preload: list[str | Any] | None = None) -> list[Any]:
         """构建预加载选项。
 
         Args:

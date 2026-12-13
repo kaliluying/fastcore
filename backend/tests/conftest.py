@@ -378,7 +378,9 @@ def assert_route(
         kwargs["headers"] = headers
 
     response = test_client.request(method, path, **kwargs)
-    assert response.status_code == expected_status, f"{method} {path} 期望 {expected_status}，实际 {response.status_code}"
+    assert response.status_code == expected_status, (
+        f"{method} {path} 期望 {expected_status}，实际 {response.status_code}"
+    )
 
 
 def create_user_with_permissions(
@@ -406,7 +408,13 @@ def create_user_with_permissions(
     role_resp = client.post(
         "/system/role/create",
         headers=admin_headers,
-        json={"name": f"{prefix}角色{suffix}", "code": f"{prefix}_role_{suffix}", "order": 99, "status": 0, "data_scope": 1},
+        json={
+            "name": f"{prefix}角色{suffix}",
+            "code": f"{prefix}_role_{suffix}",
+            "order": 99,
+            "status": 0,
+            "data_scope": 1,
+        },
     )
     assert role_resp.status_code == 200, role_resp.text
     role_id = role_resp.json()["data"]["id"]

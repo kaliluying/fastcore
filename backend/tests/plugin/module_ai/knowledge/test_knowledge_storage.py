@@ -78,7 +78,9 @@ def test_invalid_base_url_is_rejected(monkeypatch):
 
 async def test_save_uploads_to_prefix_and_reports_metadata(s3):
     instance, client = s3
-    stored = await instance.save(UploadFile(filename="guide.txt", file=io.BytesIO(b"hello")), owner="kb-1", suffix=".txt")
+    stored = await instance.save(
+        UploadFile(filename="guide.txt", file=io.BytesIO(b"hello")), owner="kb-1", suffix=".txt"
+    )
     assert stored.key.startswith("knowledge/kb-1-") and stored.key.endswith(".txt")
     assert stored.backend == "s3" and stored.size == 5 and stored.suffix == ".txt"
     assert client.uploaded[("docs", stored.key)] == b"hello"

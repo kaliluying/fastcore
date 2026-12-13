@@ -86,9 +86,7 @@ def get_parent_id_map(model_list: Sequence[DeclarativeBase]) -> dict[int, int]:
     return {item.id: item.parent_id for item in model_list}  # pyright: ignore[reportAttributeAccessIssue]
 
 
-def get_parent_recursion(
-    id: int, id_map: dict[int, int], ids: list[int] | None = None
-) -> list[int]:
+def get_parent_recursion(id: int, id_map: dict[int, int], ids: list[int] | None = None) -> list[int]:
     """递归获取所有父级 ID。
 
     Args:
@@ -128,9 +126,7 @@ def get_child_id_map(
     return data_map
 
 
-def get_child_recursion(
-    id: int, id_map: dict[int, list[int]], ids: list[int] | None = None
-) -> list[int]:
+def get_child_recursion(id: int, id_map: dict[int, list[int]], ids: list[int] | None = None) -> list[int]:
     """递归获取所有子级 ID。
 
     Args:
@@ -187,7 +183,6 @@ def traversal_to_tree(nodes: list[dict[str, Any]]) -> list[dict[str, Any]]:
             node["children"] = None
 
     return tree
-
 
 
 def bytes2file_response(bytes_info: bytes) -> Generator[bytes, Any, None]:

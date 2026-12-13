@@ -66,8 +66,14 @@ def ai_tool(
 
     def decorator(handler):
         handler.__ai_tool__ = AIToolSpec(
-            name=name, description=description.strip(), permission=permission,
-            args_model=args_model, handler=handler, write=write, title=title.strip(), preview=preview,
+            name=name,
+            description=description.strip(),
+            permission=permission,
+            args_model=args_model,
+            handler=handler,
+            write=write,
+            title=title.strip(),
+            preview=preview,
         )
         return handler
 

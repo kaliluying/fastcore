@@ -41,8 +41,15 @@ INDEX_LEASE_SECONDS = 300
 INDEX_RETRY_SECONDS = 60
 
 
-def build_chroma_metadata(*, knowledge_base_id: int, document_id: int, chunk_index: int, file_name: str) -> dict[str, int | str]:
-    return {"knowledge_base_id": knowledge_base_id, "document_id": document_id, "chunk_index": chunk_index, "file_name": file_name}
+def build_chroma_metadata(
+    *, knowledge_base_id: int, document_id: int, chunk_index: int, file_name: str
+) -> dict[str, int | str]:
+    return {
+        "knowledge_base_id": knowledge_base_id,
+        "document_id": document_id,
+        "chunk_index": chunk_index,
+        "file_name": file_name,
+    }
 
 
 async def index_document_in_background(document_id: int, user_id: int | None) -> None:
@@ -107,7 +114,14 @@ def document_output(document: Any) -> KnowledgeDocumentOutSchema:
 class KnowledgeDocumentLifecycle:
     """集中处理文档写入、索引状态、恢复与跨存储清理。"""
 
-    def __init__(self, auth: AuthSchema, *, store: ChromaKnowledgeStore | None = None, embedding_client: EmbeddingClient | None = None, bm25_index: BM25KnowledgeIndex | None = None) -> None:
+    def __init__(
+        self,
+        auth: AuthSchema,
+        *,
+        store: ChromaKnowledgeStore | None = None,
+        embedding_client: EmbeddingClient | None = None,
+        bm25_index: BM25KnowledgeIndex | None = None,
+    ) -> None:
         self.auth = auth
         self.store = store
         self.embedding_client = embedding_client
@@ -127,15 +141,32 @@ class KnowledgeDocumentLifecycle:
     async def recover_pending_documents(cls) -> None:
         """核对持久化任务状态；通过 SQL 认领隔离相互竞争的应用工作进程。"""
         now = datetime.now()
-        available = or_(KnowledgeDocumentModel.index_lease_until.is_(None), KnowledgeDocumentModel.index_lease_until <= now)
+        available = or_(
+            KnowledgeDocumentModel.index_lease_until.is_(None), KnowledgeDocumentModel.index_lease_until <= now
+        )
         async with async_db_session() as db:
             await db.execute(
                 update(KnowledgeDocumentModel)
-                .where(KnowledgeDocumentModel.is_deleted.is_(False), KnowledgeDocumentModel.index_status == "indexing", available, KnowledgeDocumentModel.index_attempts >= INDEX_MAX_ATTEMPTS)
-                .values(index_status="failed", index_token=None, index_lease_until=None, error_message="文档处理多次中断，已停止自动重试，请检查服务后手动重建索引。")
+                .where(
+                    KnowledgeDocumentModel.is_deleted.is_(False),
+                    KnowledgeDocumentModel.index_status == "indexing",
+                    available,
+                    KnowledgeDocumentModel.index_attempts >= INDEX_MAX_ATTEMPTS,
+                )
+                .values(
+                    index_status="failed",
+                    index_token=None,
+                    index_lease_until=None,
+                    error_message="文档处理多次中断，已停止自动重试，请检查服务后手动重建索引。",
+                )
             )
             jobs = (
-                await db.execute(select(KnowledgeDocumentModel.id, KnowledgeDocumentModel.created_id).where(*cls._automatic_index_conditions(now)).order_by(KnowledgeDocumentModel.id).limit(20))
+                await db.execute(
+                    select(KnowledgeDocumentModel.id, KnowledgeDocumentModel.created_id)
+                    .where(*cls._automatic_index_conditions(now))
+                    .order_by(KnowledgeDocumentModel.id)
+                    .limit(20)
+                )
             ).all()
             cleanup_ids = (
                 (
@@ -144,8 +175,17 @@ class KnowledgeDocumentLifecycle:
                         .where(
                             KnowledgeDocumentModel.is_deleted.is_(False),
                             available,
-                            or_(KnowledgeDocumentModel.index_cleanup_ids.is_not(None), KnowledgeDocumentModel.file_cleanup_paths.is_not(None)),
-                            or_(KnowledgeDocumentModel.index_status == "success", and_(KnowledgeDocumentModel.index_status == "failed", KnowledgeDocumentModel.index_attempts >= INDEX_MAX_ATTEMPTS)),
+                            or_(
+                                KnowledgeDocumentModel.index_cleanup_ids.is_not(None),
+                                KnowledgeDocumentModel.file_cleanup_paths.is_not(None),
+                            ),
+                            or_(
+                                KnowledgeDocumentModel.index_status == "success",
+                                and_(
+                                    KnowledgeDocumentModel.index_status == "failed",
+                                    KnowledgeDocumentModel.index_attempts >= INDEX_MAX_ATTEMPTS,
+                                ),
+                            ),
                         )
                         .order_by(KnowledgeDocumentModel.id)
                         .limit(20)
@@ -158,7 +198,11 @@ class KnowledgeDocumentLifecycle:
                 (
                     await db.execute(
                         select(KnowledgeDocumentModel.id)
-                        .where(KnowledgeDocumentModel.is_deleted.is_(True), available, KnowledgeDocumentModel.index_status == "deleting")
+                        .where(
+                            KnowledgeDocumentModel.is_deleted.is_(True),
+                            available,
+                            KnowledgeDocumentModel.index_status == "deleting",
+                        )
                         .order_by(KnowledgeDocumentModel.id)
                         .limit(20)
                     )
@@ -184,21 +228,29 @@ class KnowledgeDocumentLifecycle:
         for document_id, user_id in jobs:
             await index_document_in_background(document_id, user_id)
 
-    async def update_document_content(self, document_id: int, content: str, background_tasks: Any) -> KnowledgeDocumentOutSchema:
+    async def update_document_content(
+        self, document_id: int, content: str, background_tasks: Any
+    ) -> KnowledgeDocumentOutSchema:
         if not content.strip():
             raise CustomException(msg="文档内容不能为空")
         document = await KnowledgeDocumentCRUD(self.auth).get_or_404(id=document_id)
         filename = f"{Path(document.file_name).stem}.txt"
-        return await self.replace_document(document_id, UploadFile(filename=filename, file=BytesIO(content.encode("utf-8"))), background_tasks)
+        return await self.replace_document(
+            document_id, UploadFile(filename=filename, file=BytesIO(content.encode("utf-8"))), background_tasks
+        )
 
-    async def replace_document(self, document_id: int, file: UploadFile, background_tasks: Any) -> KnowledgeDocumentOutSchema:
+    async def replace_document(
+        self, document_id: int, file: UploadFile, background_tasks: Any
+    ) -> KnowledgeDocumentOutSchema:
         document = await KnowledgeDocumentCRUD(self.auth).get_or_404(id=document_id)
         saved = None
         commit_started = False
         try:
             # 创建文件前先阻止恢复任务介入，流尚未传输完成时也保持隔离。
             locked = await self.auth.db.execute(
-                update(KnowledgeDocumentModel).where(KnowledgeDocumentModel.id == document_id, KnowledgeDocumentModel.is_deleted.is_(False)).values(updated_time=KnowledgeDocumentModel.updated_time)
+                update(KnowledgeDocumentModel)
+                .where(KnowledgeDocumentModel.id == document_id, KnowledgeDocumentModel.is_deleted.is_(False))
+                .values(updated_time=KnowledgeDocumentModel.updated_time)
             )
             if locked.rowcount != 1:
                 raise CustomException(msg="文档正在处理，请完成后再替换", status_code=409)
@@ -221,7 +273,15 @@ class KnowledgeDocumentLifecycle:
                     KnowledgeDocumentModel.index_status.not_in(("indexing", "deleting", "pending")),
                     KnowledgeDocumentModel.index_token.is_(None),
                 )
-                .values(pending_file=pending, file_cleanup_paths=cleanup_paths or None, parse_status="pending", index_status="pending", index_attempts=0, index_lease_until=None, error_message=None)
+                .values(
+                    pending_file=pending,
+                    file_cleanup_paths=cleanup_paths or None,
+                    parse_status="pending",
+                    index_status="pending",
+                    index_attempts=0,
+                    index_lease_until=None,
+                    error_message=None,
+                )
             )
             if claimed.rowcount != 1:
                 raise CustomException(msg="文档正在处理，请完成后再替换", status_code=409)
@@ -232,7 +292,9 @@ class KnowledgeDocumentLifecycle:
                 await asyncio.shield(self._discard_uncommitted_upload(saved))
             raise
         await self.auth.db.refresh(document)
-        background_tasks.add_task(index_document_in_background, document_id, getattr(getattr(self.auth, "user", None), "id", None))
+        background_tasks.add_task(
+            index_document_in_background, document_id, getattr(getattr(self.auth, "user", None), "id", None)
+        )
         return document_output(document)
 
     async def upload_document(
@@ -243,7 +305,11 @@ class KnowledgeDocumentLifecycle:
         background_tasks: Any | None = None,
     ) -> KnowledgeDocumentOutSchema:
         await KnowledgeBaseCRUD(self.auth).get_or_404(id=knowledge_base_id, msg="knowledge base not found")
-        available = await self.auth.db.execute(update(KnowledgeBaseModel).where(KnowledgeBaseModel.id == knowledge_base_id, KnowledgeBaseModel.is_deleted.is_(False)).values(updated_time=datetime.now()))
+        available = await self.auth.db.execute(
+            update(KnowledgeBaseModel)
+            .where(KnowledgeBaseModel.id == knowledge_base_id, KnowledgeBaseModel.is_deleted.is_(False))
+            .values(updated_time=datetime.now())
+        )
         if available.rowcount != 1:
             raise CustomException(msg="knowledge base not found", status_code=404)
         saved_path = await self._save_upload_file(file, upload_owner=f"kb-{knowledge_base_id}")
@@ -278,7 +344,9 @@ class KnowledgeDocumentLifecycle:
         document = await KnowledgeDocumentCRUD(self.auth).get_or_404(id=document_id, msg="knowledge document not found")
         now = datetime.now()
         token = uuid.uuid4().hex
-        available = or_(KnowledgeDocumentModel.index_lease_until.is_(None), KnowledgeDocumentModel.index_lease_until <= now)
+        available = or_(
+            KnowledgeDocumentModel.index_lease_until.is_(None), KnowledgeDocumentModel.index_lease_until <= now
+        )
         conditions = [KnowledgeDocumentModel.id == document_id]
         if automatic:
             conditions.extend(self._automatic_index_conditions(now))
@@ -341,7 +409,9 @@ class KnowledgeDocumentLifecycle:
             failure_message = "无法读取索引记录，请联系管理员检查数据库连接后重建索引。"
             old_chunks = await KnowledgeChunkCRUD(self.auth).list_by_document(document_id)
             old_ids = [chunk.chroma_id for chunk in old_chunks]
-            chroma_ids = [f"kb-{knowledge_base_id}-doc-{document_id}-{index}-{uuid.uuid4().hex}" for index in range(len(chunks))]
+            chroma_ids = [
+                f"kb-{knowledge_base_id}-doc-{document_id}-{index}-{uuid.uuid4().hex}" for index in range(len(chunks))
+            ]
             await self._update_index_claim(document_id, token, index_cleanup_ids=chroma_ids)
             await doc_crud.update_status(document_id, parse_status="success", index_status="indexing", parsed_at=now)
             await self.auth.db.commit()
@@ -399,10 +469,21 @@ class KnowledgeDocumentLifecycle:
                 file_changes = {**pending_file, "pending_file": None, "file_cleanup_paths": cleanup_paths or None}
             # MySQL 的分块外键会锁父库；在文档行之前取得同方向的锁。
             if self.auth.db.get_bind().dialect.name == "mysql":
-                await self.auth.db.scalar(select(KnowledgeBaseModel.id).where(
-                    KnowledgeBaseModel.id == knowledge_base_id,
-                ).with_for_update(read=True))
-            await self._update_index_claim(document_id, token, index_cleanup_ids=old_ids or None, index_token=None, index_lease_until=None, **file_changes)
+                await self.auth.db.scalar(
+                    select(KnowledgeBaseModel.id)
+                    .where(
+                        KnowledgeBaseModel.id == knowledge_base_id,
+                    )
+                    .with_for_update(read=True)
+                )
+            await self._update_index_claim(
+                document_id,
+                token,
+                index_cleanup_ids=old_ids or None,
+                index_token=None,
+                index_lease_until=None,
+                **file_changes,
+            )
             await KnowledgeChunkCRUD(self.auth).replace_chunks(
                 knowledge_base_id=knowledge_base_id,
                 document_id=document_id,
@@ -410,7 +491,9 @@ class KnowledgeDocumentLifecycle:
                 chroma_ids=chroma_ids,
             )
 
-            obj = await doc_crud.update_status(document_id, index_status="success", error_message=None, indexed_at=datetime.now())
+            obj = await doc_crud.update_status(
+                document_id, index_status="success", error_message=None, indexed_at=datetime.now()
+            )
             output = document_output(obj)
             output.chunk_count = len(chunks)
             completion_started = True
@@ -475,7 +558,11 @@ class KnowledgeDocumentLifecycle:
             output.error_message = "文档已可检索，但旧索引清理失败，请联系管理员检查索引存储。"
             await self.auth.db.execute(
                 update(KnowledgeDocumentModel)
-                .where(KnowledgeDocumentModel.id == document_id, KnowledgeDocumentModel.index_status == "success", KnowledgeDocumentModel.index_cleanup_ids.is_not(None))
+                .where(
+                    KnowledgeDocumentModel.id == document_id,
+                    KnowledgeDocumentModel.index_status == "success",
+                    KnowledgeDocumentModel.index_cleanup_ids.is_not(None),
+                )
                 .values(error_message=output.error_message)
             )
             await self.auth.db.commit()
@@ -489,8 +576,14 @@ class KnowledgeDocumentLifecycle:
                 KnowledgeDocumentModel.id == document_id,
                 KnowledgeDocumentModel.is_deleted.is_(False),
                 KnowledgeDocumentModel.index_status.in_(("success", "failed")),
-                or_(KnowledgeDocumentModel.index_cleanup_ids.is_not(None), KnowledgeDocumentModel.file_cleanup_paths.is_not(None)),
-                or_(KnowledgeDocumentModel.index_token.is_(None), KnowledgeDocumentModel.index_lease_until <= datetime.now()),
+                or_(
+                    KnowledgeDocumentModel.index_cleanup_ids.is_not(None),
+                    KnowledgeDocumentModel.file_cleanup_paths.is_not(None),
+                ),
+                or_(
+                    KnowledgeDocumentModel.index_token.is_(None),
+                    KnowledgeDocumentModel.index_lease_until <= datetime.now(),
+                ),
             )
             .values(index_token=token, index_lease_until=datetime.now() + timedelta(seconds=INDEX_LEASE_SECONDS))
         )
@@ -509,7 +602,13 @@ class KnowledgeDocumentLifecycle:
             for path in file_cleanup_paths:
                 await delete_knowledge_file(path)
             await self._update_index_claim(
-                document_id, token, file_cleanup_paths=None, index_cleanup_ids=None, index_token=None, index_lease_until=None, **({"error_message": None} if successful else {})
+                document_id,
+                token,
+                file_cleanup_paths=None,
+                index_cleanup_ids=None,
+                index_token=None,
+                index_lease_until=None,
+                **({"error_message": None} if successful else {}),
             )
             await self.auth.db.commit()
         except (Exception, asyncio.CancelledError):
@@ -529,7 +628,11 @@ class KnowledgeDocumentLifecycle:
     async def _update_index_claim(self, document_id: int, token: str, **values: Any) -> None:
         result = await self.auth.db.execute(
             update(KnowledgeDocumentModel)
-            .where(KnowledgeDocumentModel.id == document_id, KnowledgeDocumentModel.index_token == token, KnowledgeDocumentModel.index_lease_until > datetime.now())
+            .where(
+                KnowledgeDocumentModel.id == document_id,
+                KnowledgeDocumentModel.index_token == token,
+                KnowledgeDocumentModel.index_lease_until > datetime.now(),
+            )
             .values(**values)
         )
         if result.rowcount != 1:
@@ -544,13 +647,27 @@ class KnowledgeDocumentLifecycle:
                     now = datetime.now()
                     result = await db.execute(
                         update(KnowledgeDocumentModel)
-                        .where(KnowledgeDocumentModel.id == document_id, KnowledgeDocumentModel.index_token == token, KnowledgeDocumentModel.index_lease_until > now)
+                        .where(
+                            KnowledgeDocumentModel.id == document_id,
+                            KnowledgeDocumentModel.index_token == token,
+                            KnowledgeDocumentModel.index_lease_until > now,
+                        )
                         .values(index_lease_until=now + timedelta(seconds=INDEX_LEASE_SECONDS))
                     )
                     await db.commit()
                     if result.rowcount != 1:
-                        completed = (await db.execute(select(KnowledgeDocumentModel.index_token, KnowledgeDocumentModel.index_status).where(KnowledgeDocumentModel.id == document_id))).first()
-                        if completed is not None and completed.index_token is None and completed.index_status in ("success", "deleted"):
+                        completed = (
+                            await db.execute(
+                                select(KnowledgeDocumentModel.index_token, KnowledgeDocumentModel.index_status).where(
+                                    KnowledgeDocumentModel.id == document_id
+                                )
+                            )
+                        ).first()
+                        if (
+                            completed is not None
+                            and completed.index_token is None
+                            and completed.index_status in ("success", "deleted")
+                        ):
                             return
                         raise RuntimeError("index lease lost")
         except Exception:
@@ -560,8 +677,12 @@ class KnowledgeDocumentLifecycle:
 
     def _index_backends_to_clean(self) -> tuple[bool, bool]:
         return (
-            settings.RETRIEVAL_MODE in ("vector", "hybrid") or self.store is not None or Path(settings.CHROMA_PERSIST_DIR).is_dir(),
-            settings.RETRIEVAL_MODE in ("bm25", "hybrid") or self.bm25_index is not None or Path(settings.BM25_INDEX_DIR or BASE_DIR / "data" / "bm25_index").is_dir(),
+            settings.RETRIEVAL_MODE in ("vector", "hybrid")
+            or self.store is not None
+            or Path(settings.CHROMA_PERSIST_DIR).is_dir(),
+            settings.RETRIEVAL_MODE in ("bm25", "hybrid")
+            or self.bm25_index is not None
+            or Path(settings.BM25_INDEX_DIR or BASE_DIR / "data" / "bm25_index").is_dir(),
         )
 
     async def _delete_index_chunks(self, ids: list[str], *, vector: bool, bm25: bool) -> None:
@@ -583,9 +704,14 @@ class KnowledgeDocumentLifecycle:
         if {base.id for base in bases} != set(ids):
             raise CustomException(msg="知识库不存在或无权访问", status_code=403)
         # 与上传共用写屏障；PostgreSQL 的非键列更新与分块外键的 KEY SHARE 兼容。
-        lock = update(KnowledgeBaseModel).where(
-            KnowledgeBaseModel.id.in_(ids), KnowledgeBaseModel.is_deleted.is_(False),
-        ).values(updated_time=KnowledgeBaseModel.updated_time)
+        lock = (
+            update(KnowledgeBaseModel)
+            .where(
+                KnowledgeBaseModel.id.in_(ids),
+                KnowledgeBaseModel.is_deleted.is_(False),
+            )
+            .values(updated_time=KnowledgeBaseModel.updated_time)
+        )
         lock = await Permission(KnowledgeBaseModel, self.auth).filter_query(lock)
         locked = await self.auth.db.execute(lock)
         if locked.rowcount != len(set(ids)):
@@ -593,7 +719,8 @@ class KnowledgeDocumentLifecycle:
         # 只级联已授权父库中的文档，保留发起人的删除审计归属。
         cascade_auth = self.auth.model_copy(update={"check_data_scope": False})
         documents = await KnowledgeDocumentCRUD(cascade_auth).get_list(
-            search={"knowledge_base_id": ("in", ids)}, for_update=True,
+            search={"knowledge_base_id": ("in", ids)},
+            for_update=True,
         )
         await self._mark_documents_deleted(documents, cascade_auth)
         await base_crud.delete(ids=ids)
@@ -652,7 +779,10 @@ class KnowledgeDocumentLifecycle:
                 KnowledgeDocumentModel.id == document_id,
                 KnowledgeDocumentModel.is_deleted.is_(True),
                 KnowledgeDocumentModel.index_status == "deleting",
-                or_(KnowledgeDocumentModel.index_lease_until.is_(None), KnowledgeDocumentModel.index_lease_until <= datetime.now()),
+                or_(
+                    KnowledgeDocumentModel.index_lease_until.is_(None),
+                    KnowledgeDocumentModel.index_lease_until <= datetime.now(),
+                ),
             )
             .values(index_token=token, index_lease_until=datetime.now() + timedelta(seconds=INDEX_LEASE_SECONDS))
         )
@@ -678,7 +808,15 @@ class KnowledgeDocumentLifecycle:
             for file_path in file_paths:
                 await delete_knowledge_file(file_path)
             await self._update_index_claim(
-                document_id, token, file_path=None, pending_file=None, file_cleanup_paths=None, index_status="deleted", index_token=None, index_lease_until=None, index_cleanup_ids=None
+                document_id,
+                token,
+                file_path=None,
+                pending_file=None,
+                file_cleanup_paths=None,
+                index_status="deleted",
+                index_token=None,
+                index_lease_until=None,
+                index_cleanup_ids=None,
             )
             await self.auth.db.commit()
         except (Exception, asyncio.CancelledError):
