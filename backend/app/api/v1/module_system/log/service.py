@@ -1,5 +1,5 @@
 from app.core.base_crud import CRUDBase
-from app.core.base_schema import AuthSchema
+from app.core.base_schema import AuthSchema, PageResultSchema
 from app.core.exceptions import CustomException
 
 from .model import LoginLogModel, OperationLogModel
@@ -31,7 +31,7 @@ class LoginLogService:
         page_size: int,
         search: LoginLogQueryParam | None = None,
         order_by: list[dict[str, str]] | None = None,
-    ) -> dict:
+    ) -> PageResultSchema:
         return await self.crud.page(
             offset=(page_no - 1) * page_size,
             limit=page_size,
@@ -78,7 +78,7 @@ class OperationLogService:
         page_size: int,
         search: OperationLogQueryParam | None = None,
         order_by: list[dict[str, str]] | None = None,
-    ) -> dict:
+    ) -> PageResultSchema:
         return await self.crud.page(
             offset=(page_no - 1) * page_size,
             limit=page_size,

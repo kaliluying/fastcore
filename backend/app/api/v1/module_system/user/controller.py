@@ -92,7 +92,7 @@ async def get_user_list_controller(
         page_no=page.page_no,
         page_size=page.page_size,
         search=search,
-        order_by=page.order_by,
+        order_by=page.order_list,
     )
     return SuccessResponse(data=result_dict, msg="查询用户成功")
 
@@ -192,7 +192,7 @@ async def export_user_list_controller(
     search: Annotated[UserQueryParam, Depends()],
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_system:user:export"]))],
 ) -> StreamingResponse:
-    user_list = await UserService(auth).get_list(search=search, order_by=page.order_by)
+    user_list = await UserService(auth).get_list(search=search, order_by=page.order_list)
     user_export_result = UserService.export_list(user_list=user_list)
 
     return StreamResponse(

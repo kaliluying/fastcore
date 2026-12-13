@@ -1,6 +1,6 @@
 from typing import Any
 
-from app.core.base_schema import AuthSchema, BatchSetAvailable
+from app.core.base_schema import AuthSchema, BatchSetAvailable, PageResultSchema
 from app.core.dependencies import require_superadmin, schedule_after_commit
 from app.core.exceptions import CustomException
 from app.core.permission_cache import clear_permission_cache
@@ -72,7 +72,7 @@ class RoleService:
         page_size: int,
         search: RoleQueryParam | None = None,
         order_by: list[dict[str, str]] | None = None,
-    ) -> dict:
+    ) -> PageResultSchema:
         """分页查询角色（数据库 OFFSET/LIMIT）。
 
         Args:
@@ -82,7 +82,7 @@ class RoleService:
             order_by (list[dict[str, str]] | None): 排序字段列表
 
         Returns:
-            dict: 分页结果（结构由 ``CRUD.page`` 返回约定）
+            PageResultSchema: 分页结果（结构由 ``CRUDBase.page`` 返回）
         """
         offset = (page_no - 1) * page_size
         return await RoleCRUD(self.auth).page(

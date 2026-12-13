@@ -22,7 +22,7 @@ async def list_categories(
     search: Annotated[CategoryQueryParam, Depends()],
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_demo:category:query"]))],
 ) -> JSONResponse:
-    result = await CategoryService(auth).page(page.page_no, page.page_size, search, page.order_by)
+    result = await CategoryService(auth).page(page.page_no, page.page_size, search, page.order_list)
     return SuccessResponse(data=result)
 
 

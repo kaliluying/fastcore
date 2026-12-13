@@ -38,8 +38,8 @@ async def get_role_list_controller(
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_system:role:query"]))],
 ) -> JSONResponse:
     order_by = [{"order": "asc"}]
-    if page.order_by:
-        order_by = page.order_by
+    if page.order_list:
+        order_by = page.order_list
     result_dict = await RoleService(auth).page(
         page_no=page.page_no,
         page_size=page.page_size,

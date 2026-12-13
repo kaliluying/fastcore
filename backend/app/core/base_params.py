@@ -1,6 +1,6 @@
 import json
 from dataclasses import dataclass
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, cast
 
 from fastapi import Query
 
@@ -64,13 +64,16 @@ class PaginationQueryParam(QueryParam):
     )
 
     def __post_init__(self) -> None:
-        if self.order_by and isinstance(self.order_by, str):
-            try:
-                self.order_by = json.loads(self.order_by)
-            except ValueError:
-                self.order_by = [{"id": "desc"}]
-        else:
-            self.order_by = [{"id": "desc"}]
+        # order_by 入参是 JSON 字符串，解析结果单独存放，避免同一字段两种形状。
+        self.order_list: list[dict[str, str]] = [{"id": "desc"}]
+        if not self.order_by or not isinstance(self.order_by, str):
+            return
+        try:
+            parsed = json.loads(self.order_by)
+        except ValueError:
+            return
+        # 形状由 CRUDBase._parse_order 校验（非法排序返回 422），这里不吞掉非法值。
+        self.order_list = cast("list[dict[str, str]]", parsed)
 
 
 @dataclass

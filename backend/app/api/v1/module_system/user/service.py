@@ -12,7 +12,7 @@ from app.api.v1.module_platform.menu.crud import MenuCRUD
 from app.api.v1.module_platform.menu.schema import MenuOutSchema, MenuTreeOutSchema
 from app.api.v1.module_system.online.service import OnlineService
 from app.config.setting import settings
-from app.core.base_schema import AuthSchema, BatchSetAvailable
+from app.core.base_schema import AuthSchema, BatchSetAvailable, PageResultSchema
 from app.core.dependencies import schedule_after_commit
 from app.core.exceptions import CustomException
 from app.core.logger import logger
@@ -112,7 +112,7 @@ class UserService:
         page_size: int,
         search: UserQueryParam | None = None,
         order_by: list[dict[str, str]] | None = None,
-    ) -> dict:
+    ) -> PageResultSchema:
         offset = (page_no - 1) * page_size
         return await UserCRUD(self.auth).page(
             offset=offset,

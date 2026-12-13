@@ -17,7 +17,7 @@
 
 from collections.abc import Sequence
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Any, Literal, TypeVar, get_args
+from typing import TYPE_CHECKING, Any, Literal, TypeVar, get_args, overload
 
 from pydantic import BaseModel
 from sqlalchemy import asc, delete, desc, false, func, literal_column, select, update
@@ -126,7 +126,7 @@ def build_conditions(model: type[MappedBase], search: dict[str, Any]) -> list[Co
     return conditions
 
 
-class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaType: BaseModel]:
+class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaType: BaseModel | None]:
     """统一数据层基类 — 有认证时自动处理权限，无认证时纯数据操作。"""
 
     def __init__(
@@ -218,6 +218,27 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
         """按主键查询。"""
         return await self.get(id=model_id)
 
+    @overload
+    async def get_or_404(
+        self,
+        id: int | None = None,
+        msg: str = "该数据不存在",
+        preload: list[str | Any] | None = None,
+        *,
+        out_schema: type[OutSchemaType],
+        **kwargs,
+    ) -> OutSchemaType: ...
+
+    @overload
+    async def get_or_404(
+        self,
+        id: int | None = None,
+        msg: str = "该数据不存在",
+        preload: list[str | Any] | None = None,
+        out_schema: None = None,
+        **kwargs,
+    ) -> ModelType: ...
+
     async def get_or_404(
         self,
         id: int | None = None,
@@ -281,7 +302,7 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
 
     async def get_list(
         self,
-        search: dict | None = None,
+        search: dict[str, Any] | None = None,
         order_by: list[dict[str, str]] | None = None,
         preload: list[str | Any] | None = None,
         *,
@@ -317,7 +338,7 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
 
     async def tree_list(
         self,
-        search: dict | None = None,
+        search: dict[str, Any] | None = None,
         order_by: list[dict[str, str]] | None = None,
         children_attr: str | None = None,
         preload: list[str | Any] | None = None,
@@ -362,7 +383,7 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
         offset: int,
         limit: int,
         order_by: list[dict[str, str]],
-        search: dict,
+        search: dict[str, Any],
         out_schema: type[OutSchemaType] | None = None,
         preload: list[str | Any] | None = None,
     ) -> PageResultSchema:
@@ -423,7 +444,7 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
         except Exception as e:
             raise CustomException(msg="分页查询失败") from e
 
-    async def create(self, data: CreateSchemaType) -> ModelType:
+    async def create(self, data: CreateSchemaType | dict[str, Any]) -> ModelType:
         """创建新对象（有认证时自动填充审计字段）。
 
         事务由 request 级 db_getter 统一管理，本方法不开启独立事务。
@@ -465,6 +486,8 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
         Returns:
             更新后的对象实例
         """
+        if data is None:
+            raise CustomException(msg="该数据不支持更新")
         try:
             obj_dict = data if isinstance(data, dict) else data.model_dump(exclude_unset=True, exclude={"id"})
             model_defaults = getattr(self.model, "__loader_options__", [])

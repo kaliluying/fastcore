@@ -41,7 +41,7 @@ async def list_knowledge_base_controller(
         page_no=page.page_no,
         page_size=page.page_size,
         search=search,
-        order_by=page.order_by,
+        order_by=page.order_list,
     )
     return SuccessResponse(data=result, msg="query knowledge bases success")
 
@@ -124,7 +124,7 @@ async def list_document_controller(
         page_no=page.page_no,
         page_size=page.page_size,
         search=search,
-        order_by=page.order_by,
+        order_by=page.order_list,
     )
     return SuccessResponse(data=result, msg="query knowledge documents success")
 

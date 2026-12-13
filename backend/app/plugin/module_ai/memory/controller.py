@@ -43,7 +43,7 @@ async def list_memory_controller(
         page_no=page.page_no,
         page_size=page.page_size,
         search=search,
-        order_by=page.order_by,
+        order_by=page.order_list,
     )
     return SuccessResponse(data=result_dict, msg="查询记忆列表成功")
 

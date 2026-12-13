@@ -22,7 +22,7 @@ async def list___RESOURCE___items(
     search: Annotated[__RESOURCE_CLASS__QueryParam, Depends()],
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module___MODULE__:__RESOURCE__:query"]))],
 ) -> JSONResponse:
-    result = await __RESOURCE_CLASS__Service(auth).page(page.page_no, page.page_size, search, page.order_by)
+    result = await __RESOURCE_CLASS__Service(auth).page(page.page_no, page.page_size, search, page.order_list)
     return SuccessResponse(data=result)
 
 

@@ -1,6 +1,7 @@
 from types import SimpleNamespace
 
 import pytest
+from pydantic import SecretStr
 
 from app.plugin.module_ai.chat.schema import ChatQuerySchema
 from app.plugin.module_ai.chat.service import ChatService
@@ -128,7 +129,7 @@ async def test_langchain_chat_model_invokes_and_streams_messages(monkeypatch, us
     assert await model.complete("hello") == "full answer"
     assert [chunk async for chunk in model.stream("hello")] == ["part ", "two"]
     assert captured["init"] == {
-        "api_key": "test_key",
+        "api_key": SecretStr("test_key"),
         "timeout": 30,
         "max_retries": 0,
         "stream_usage": True,
@@ -179,7 +180,8 @@ async def test_langchain_chat_model_uses_anthropic_protocol(monkeypatch, usage_s
     assert await model.complete("hello") == "Claude answer"
     assert [chunk async for chunk in model.stream("hello")] == ["Claude ", "stream"]
     assert captured["init"] == {
-        "api_key": "test_claude_key",
+        "api_key": SecretStr("test_claude_key"),
+        "stop": None,
         "timeout": 30,
         "max_retries": 0,
         "base_url": "https://api.anthropic.com",
@@ -221,7 +223,7 @@ async def test_langchain_chat_model_uses_openai_responses_protocol(monkeypatch, 
     assert await model.complete("hello") == "responses answer"
     assert [chunk async for chunk in model.stream("hello")] == ["responses stream"]
     assert captured == {
-        "api_key": "test-key",
+        "api_key": SecretStr("test-key"),
         "timeout": 30,
         "max_retries": 0,
         "base_url": "https://example.test/v1",
