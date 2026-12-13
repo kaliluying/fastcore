@@ -597,6 +597,9 @@ class KnowledgeDocumentLifecycle:
             await self.auth.db.rollback()
             return
         document = await self.auth.db.get(KnowledgeDocumentModel, document_id, populate_existing=True)
+        if document is None:
+            await self.auth.db.rollback()
+            return
         cleanup_ids = document.index_cleanup_ids or []
         file_cleanup_paths = document.file_cleanup_paths or []
         successful = document.index_status == "success"
@@ -800,6 +803,9 @@ class KnowledgeDocumentLifecycle:
             await self.auth.db.rollback()
             return
         document = await self.auth.db.get(KnowledgeDocumentModel, document_id, populate_existing=True)
+        if document is None:
+            await self.auth.db.rollback()
+            return
         file_paths = list(document.file_cleanup_paths or [])
         if document.file_path:
             file_paths.append(document.file_path)

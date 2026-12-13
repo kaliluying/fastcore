@@ -45,6 +45,11 @@ class ChatStreamResponse(StreamingResponse):
                     await aclose()
 
 
+def _cancelling() -> bool:
+    task = asyncio.current_task()
+    return task is not None and bool(task.cancelling())
+
+
 async def chat_events(auth, query):
     queue = asyncio.Queue(maxsize=1)
 
@@ -60,11 +65,11 @@ async def chat_events(auth, query):
                     async for event in events:
                         await queue.put({**event, "request_id": query.request_id})
         except CustomException as exc:
-            if asyncio.current_task().cancelling():
+            if _cancelling():
                 raise
             await queue.put({"type": "error", "message": exc.msg, "request_id": query.request_id})
         except Exception:
-            if asyncio.current_task().cancelling():
+            if _cancelling():
                 raise
             logger.warning("SSE 对话失败，不记录用户内容或模型异常详情")
             await queue.put({"type": "error", "message": "回答中断，请重试", "request_id": query.request_id})

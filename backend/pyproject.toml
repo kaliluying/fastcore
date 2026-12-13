@@ -164,8 +164,6 @@ addopts = "-n auto"
 # 存量错误按 scripts/pyright-baseline.json 记账，CI 只拦截新增错误；基线更新用 --update。
 [tool.pyright]
 typeCheckingMode = "basic"
-# AuthSchema.db 允许为空（权限类单测不注入会话），统一收敛前降级为警告。
-reportOptionalMemberAccess = "warning"
 include = ["app"]
 exclude = [
     "app/alembic/versions",

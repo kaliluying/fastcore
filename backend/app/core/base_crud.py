@@ -144,9 +144,10 @@ class CRUDBase[ModelType: MappedBase, CreateSchemaType: BaseModel, UpdateSchemaT
         """
         self.model = model
         self.auth = auth
-        self.db = session if session is not None else (auth.db if auth else None)
-        if self.db is None:
+        db = session if session is not None else (auth.db if auth else None)
+        if db is None:
             raise RuntimeError("CRUDBase 未初始化数据库会话，请传入 auth 或 session 参数")
+        self.db: AsyncSession = db
 
     def _get_pk_col(self) -> ColumnElement:
         """获取模型主键列。"""

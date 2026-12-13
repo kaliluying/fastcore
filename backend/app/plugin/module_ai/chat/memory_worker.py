@@ -221,6 +221,9 @@ async def _retry_job(job: Job, *, immediate: bool = False) -> None:
 
 
 async def _run_worker() -> None:
+    wake = _wake
+    if wake is None:
+        raise RuntimeError("记忆任务队列未初始化")
     while not _stopping:
         try:
             claim = asyncio.create_task(claim_memory_job())
@@ -238,10 +241,10 @@ async def _run_worker() -> None:
         except Exception:
             logger.warning("记忆任务队列暂不可用，稍后重试")
         try:
-            await asyncio.wait_for(_wake.wait(), timeout=MEMORY_POLL_SECONDS)
+            await asyncio.wait_for(wake.wait(), timeout=MEMORY_POLL_SECONDS)
         except TimeoutError:
             pass
-        _wake.clear()
+        wake.clear()
 
 
 async def initialize_memory_worker() -> None:

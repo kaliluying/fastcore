@@ -5,6 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.module_platform.menu import service as menu_service
 from app.api.v1.module_platform.menu.model import MenuModel
@@ -71,7 +72,7 @@ async def test_menu_permission_filter_keeps_active_directory_nodes() -> None:
 
     condition = await Permission(
         MenuModel,
-        AuthSchema(user=user, permission_map={"module:page:query": page.id}),
+        AuthSchema(db=AsyncSession(), user=user, permission_map={"module:page:query": page.id}),
     ).permission_condition()
 
     assert condition is not None
@@ -145,7 +146,7 @@ async def test_menu_service_rejects_descendant_as_parent(monkeypatch) -> None:
             return menus
 
     monkeypatch.setattr(menu_service, "MenuCRUD", FakeMenuCRUD)
-    service = menu_service.MenuService(AuthSchema(user=SimpleNamespace(is_superuser=True)))
+    service = menu_service.MenuService(AuthSchema(db=AsyncSession(), user=SimpleNamespace(is_superuser=True)))
 
     with pytest.raises(CustomException, match="当前菜单的子菜单"):
         await service._validate_menu_definition(_directory(parent_id=3), existing_id=1)
@@ -174,7 +175,7 @@ async def test_menu_service_rejects_a_type_change_that_orphans_children(monkeypa
             return menus
 
     monkeypatch.setattr(menu_service, "MenuCRUD", FakeMenuCRUD)
-    service = menu_service.MenuService(AuthSchema(user=SimpleNamespace(is_superuser=True)))
+    service = menu_service.MenuService(AuthSchema(db=AsyncSession(), user=SimpleNamespace(is_superuser=True)))
     page = MenuCreateSchema(
         name="根页面",
         type=2,
@@ -192,7 +193,7 @@ async def test_menu_service_rejects_a_type_change_that_orphans_children(monkeypa
 @pytest.mark.asyncio
 async def test_system_superadmin_role_cannot_be_reauthorized() -> None:
     """The built-in super-administrator role must stay immutable through services."""
-    service = RoleService(AuthSchema(user=SimpleNamespace(is_superuser=True)))
+    service = RoleService(AuthSchema(db=AsyncSession(), user=SimpleNamespace(is_superuser=True)))
     data = RolePermissionSettingSchema(role_ids=[1], menu_ids=[], data_scope=4)
 
     with pytest.raises(CustomException, match="系统默认角色不可修改"):
@@ -256,7 +257,7 @@ async def test_non_superadmin_cannot_change_roles_before_user_write(monkeypatch)
             raise AssertionError(f"unauthorized role update reached persistence for user {id}: {data}")
 
     monkeypatch.setattr(user_service, "UserCRUD", FakeUserCRUD)
-    service = user_service.UserService(AuthSchema(user=SimpleNamespace(is_superuser=False)))
+    service = user_service.UserService(AuthSchema(db=AsyncSession(), user=SimpleNamespace(is_superuser=False)))
 
     with pytest.raises(CustomException, match="仅超级管理员可以分配用户角色"):
         await service.update(id=target_user.id, data=UserUpdateSchema(username="target", role_ids=[]))

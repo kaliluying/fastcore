@@ -5,6 +5,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.module_system.user.service import UserService
 from app.common.enums import EnvironmentEnum
@@ -59,6 +60,6 @@ def test_legacy_demo_grants_are_not_returned_in_production(monkeypatch, environm
             )
         ],
     )
-    permissions = UserService(AuthSchema(user=user))._collect_permissions()
+    permissions = UserService(AuthSchema(db=AsyncSession(), user=user))._collect_permissions()
     assert ("module_demo:category:query" in permissions) == (environment == EnvironmentEnum.DEV)
     assert "module_system:user:query" in permissions

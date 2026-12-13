@@ -33,7 +33,7 @@ def test_index_cleanup_does_not_initialize_absent_inactive_stores(monkeypatch, t
     monkeypatch.setattr(service_module.settings, "RETRIEVAL_MODE", mode)
     monkeypatch.setattr(service_module.settings, "CHROMA_PERSIST_DIR", str(tmp_path / "absent-chroma"))
     monkeypatch.setattr(service_module.settings, "BM25_INDEX_DIR", str(tmp_path / "absent-bm25"))
-    assert KnowledgeDocumentLifecycle(AuthSchema())._index_backends_to_clean() == expected
+    assert KnowledgeDocumentLifecycle(AuthSchema(db=AsyncSession()))._index_backends_to_clean() == expected
 
 
 def test_knowledge_base_output_exposes_index_status_counts():
@@ -257,7 +257,7 @@ async def test_bm25_retrieval_test_skips_vector_dependencies(monkeypatch):
         AsyncMock(side_effect=lambda results, _ids: results),
     )
     result = await KnowledgeService(
-        AuthSchema(),
+        AuthSchema(db=AsyncSession()),
         store=VectorDependency(),
         embedding_client=VectorDependency(),
         bm25_index=Bm25Index(),
@@ -356,7 +356,7 @@ async def test_hybrid_retrieval_response_uses_knowledge_search_results(monkeypat
         AsyncMock(side_effect=lambda results, _ids: results),
     )
     result = await KnowledgeService(
-        AuthSchema(),
+        AuthSchema(db=AsyncSession()),
         store=ChromaStore(),
         embedding_client=EmbeddingClient(),
         bm25_index=Bm25Index(),

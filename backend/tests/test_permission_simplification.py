@@ -8,6 +8,7 @@ from unittest.mock import AsyncMock
 
 import pytest
 from pydantic import ValidationError
+from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.api.v1.module_system.role import crud as role_crud
 from app.api.v1.module_system.role.crud import RoleCRUD
@@ -185,7 +186,7 @@ async def test_current_info_returns_flat_permissions_from_enabled_role_menus(mon
     monkeypatch.setattr(user_service, "UserCRUD", FakeUserCRUD)
     monkeypatch.setattr(user_service, "MenuCRUD", FakeMenuCRUD)
 
-    result = await user_service.UserService(AuthSchema(user=current_user)).current_info()
+    result = await user_service.UserService(AuthSchema(db=AsyncSession(), user=current_user)).current_info()
 
     expected_permissions = (
         []
@@ -233,7 +234,7 @@ async def test_current_info_queries_only_current_menu_columns(monkeypatch):
     monkeypatch.setattr(user_service, "UserCRUD", FakeUserCRUD)
     monkeypatch.setattr(user_service, "MenuCRUD", FakeMenuCRUD)
 
-    await user_service.UserService(AuthSchema(user=current_user)).current_info()
+    await user_service.UserService(AuthSchema(db=AsyncSession(), user=current_user)).current_info()
 
     assert searches == [{"id": ("in", [menu.id])}]
     assert all("client" not in search and "scope" not in search for search in searches)
@@ -321,7 +322,7 @@ async def test_update_user_clears_roles_when_an_empty_list_is_submitted(monkeypa
 
     monkeypatch.setattr(user_service, "UserCRUD", FakeUserCRUD)
 
-    result = await user_service.UserService(AuthSchema(user=_user(is_superuser=True))).update(
+    result = await user_service.UserService(AuthSchema(db=AsyncSession(), user=_user(is_superuser=True))).update(
         id=target_user.id,
         data=UserUpdateSchema(username=target_user.username, role_ids=[]),
     )

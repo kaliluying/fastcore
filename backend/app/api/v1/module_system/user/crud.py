@@ -66,6 +66,8 @@ class UserCRUD(CRUDBase[UserModel, UserCreateSchema, UserUpdateSchema]):
         Returns:
             UserModel: 更新后的用户信息
         """
+        if self.auth is None:
+            raise CustomException(msg="需要认证信息才能修改密码")
         user = await self.get_or_404(id=id)
         user.password = password_hash
         user.must_change_password = False
