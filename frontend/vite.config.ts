@@ -1,10 +1,8 @@
-import { defineConfig, loadEnv } from "vite";
+import { defineConfig, loadEnv, type ConfigEnv } from "vite";
 import vue from "@vitejs/plugin-vue";
 import autoprefixer from "autoprefixer";
 import fs from "node:fs";
 import path from "node:path";
-import { promisify } from "node:util";
-import zlib from "node:zlib";
 import { fileURLToPath } from "url";
 import vueDevTools from "vite-plugin-vue-devtools";
 import viteCompression from "vite-plugin-compression";
@@ -18,14 +16,15 @@ import vitePluginIconifySubset from "./build/vitePluginIconifySubset.ts";
 import { sourceAliases } from "./build/sourceAliases.mjs";
 import pkg from "./package.json" with { type: "json" };
 
-const { name, version, engines, dependencies, devDependencies } = pkg;
+const { version } = pkg;
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
 const buildTimestamp = Date.now();
 
 const __APP_INFO__ = {
-  pkg: { name, version, engines, dependencies, devDependencies },
+  // 仅向客户端暴露运行时需要的版本与构建时间，避免泄露依赖列表。
+  pkg: { version },
   buildTimestamp,
 };
 
@@ -46,13 +45,14 @@ function elementPlusStyleIncludes(): string[] {
   const sourceDir = path.join(__dirname, "src");
   try {
     const componentNames = new Set<string>();
-    const sourceFiles = fs.readdirSync(sourceDir, { recursive: true });
+    const sourceFiles = fs.readdirSync(sourceDir, { encoding: "utf-8", recursive: true });
 
     for (const sourceFile of sourceFiles) {
       if (!/\.(ts|vue)$/.test(sourceFile)) continue;
 
       const source = fs.readFileSync(path.join(sourceDir, sourceFile), "utf-8");
       for (const match of source.matchAll(/\bEl([A-Z][A-Za-z0-9]*)\b/g)) {
+        if (!match[1]) continue;
         const componentName = match[1]
           .replace(/([a-z0-9])([A-Z])/g, "$1-$2")
           .replace(/([A-Z])([A-Z][a-z])/g, "$1-$2")
@@ -74,10 +74,10 @@ function elementPlusStyleIncludes(): string[] {
   }
 }
 
-export default ({ mode }: { mode: string }) => {
+export default ({ command, mode }: ConfigEnv) => {
   const root = process.cwd();
   const env = loadEnv(mode, root);
-  const isProduction = mode === "production";
+  const shouldMinify = command === "build" && mode !== "dev" && mode !== "development";
 
   return defineConfig({
     define: {
@@ -90,14 +90,16 @@ export default ({ mode }: { mode: string }) => {
       host: true,
       port: Number(env.VITE_PORT),
       open: true,
-      proxy: {
-        [env.VITE_APP_BASE_API]: {
-          target: env.VITE_API_BASE_URL, // 代理目标地址：https://后端地址
-          secure: false, // 请求是否https
-          changeOrigin: true, // 是否跨域
-          // rewrite: (path: string) => path.replace(new RegExp("^" + env.VITE_APP_BASE_API), ""),
-        },
-      },
+      proxy: env.VITE_APP_BASE_API
+        ? {
+            [env.VITE_APP_BASE_API]: {
+              target: env.VITE_API_BASE_URL, // 代理目标地址：https://后端地址
+              secure: false, // 请求是否https
+              changeOrigin: true, // 是否跨域
+              // rewrite: (path: string) => path.replace(new RegExp("^" + env.VITE_APP_BASE_API), ""),
+            },
+          }
+        : undefined,
     },
     resolve: {
       alias: sourceAliases,
@@ -106,8 +108,8 @@ export default ({ mode }: { mode: string }) => {
       target: "es2024",
       outDir: "dist",
       chunkSizeWarningLimit: 4000,
-      minify: isProduction ? "terser" : false,
-      terserOptions: isProduction
+      minify: shouldMinify ? "terser" : false,
+      terserOptions: shouldMinify
         ? {
             compress: {
               keep_infinity: true,
@@ -163,14 +165,15 @@ export default ({ mode }: { mode: string }) => {
           },
           entryFileNames: "js/[name].[hash].js",
           chunkFileNames: "js/[name].[hash].js",
-          assetFileNames: (assetInfo: any) => {
-            const info = assetInfo.name.split(".");
-            let extType = info[info.length - 1];
-            if (/\.(mp4|webm|ogg|mp3|wav|flac|aac)(\?.*)?$/i.test(assetInfo.name)) {
+          assetFileNames: (assetInfo: { name?: string }) => {
+            const name = assetInfo.name ?? "";
+            const info = name.split(".");
+            let extType = info[info.length - 1] ?? "assets";
+            if (/\.(mp4|webm|ogg|mp3|wav|flac|aac)(\?.*)?$/i.test(name)) {
               extType = "media";
-            } else if (/\.(png|jpe?g|gif|svg)(\?.*)?$/.test(assetInfo.name)) {
+            } else if (/\.(png|jpe?g|gif|svg)(\?.*)?$/.test(name)) {
               extType = "img";
-            } else if (/\.(woff2?|eot|ttf|otf)(\?.*)?$/i.test(assetInfo.name)) {
+            } else if (/\.(woff2?|eot|ttf|otf)(\?.*)?$/i.test(name)) {
               extType = "fonts";
             }
             return `${extType}/[name].[hash].[ext]`;
@@ -233,42 +236,8 @@ export default ({ mode }: { mode: string }) => {
         compressionOptions: { level: 9 },
         deleteOriginFile: false,
       }),
-      {
-        name: "fastcore-brotli-compression",
-        apply: "build",
-        enforce: "post",
-        async closeBundle() {
-          const outDir = path.resolve(__dirname, "dist");
-          if (!fs.existsSync(outDir)) return;
-          const brotli = promisify(zlib.brotliCompress);
-          const brotliOpts = {
-            params: {
-              [zlib.constants.BROTLI_PARAM_QUALITY]: 9,
-              [zlib.constants.BROTLI_PARAM_MODE]: zlib.constants.BROTLI_MODE_TEXT,
-            },
-          };
-          const targets: string[] = [];
-          const collect = (dir: string) => {
-            for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
-              const full = path.join(dir, entry.name);
-              if (entry.isDirectory()) collect(full);
-              else if (/\.(js|mjs|json|css|html|svg)$/i.test(entry.name)) targets.push(full);
-            }
-          };
-          collect(outDir);
-          await Promise.all(
-            targets.map(async (filePath) => {
-              const stat = await fs.promises.stat(filePath);
-              if (stat.size < 1024) return;
-              const raw = await fs.promises.readFile(filePath);
-              const compressed = await brotli(raw, brotliOpts);
-              await fs.promises.writeFile(`${filePath}.br`, compressed);
-            })
-          );
-        },
-      },
-      /** 仅开发启用：避免生产包体积膨胀与运行期 DevTools 开销 */
-      ...(isProduction ? [] : [vueDevTools()]),
+      /** 仅开发服务启用：避免构建产物引入 DevTools 开销 */
+      ...(command === "serve" ? [vueDevTools()] : []),
     ],
     optimizeDeps: {
       include: [
@@ -318,7 +287,7 @@ export default ({ mode }: { mode: string }) => {
           {
             postcssPlugin: "internal:charset-removal",
             AtRule: {
-              charset: (atRule: any) => {
+              charset: (atRule: { name: string; remove: () => void }) => {
                 if (atRule.name === "charset") {
                   atRule.remove();
                 }

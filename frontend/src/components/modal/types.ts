@@ -6,14 +6,7 @@ import type {
   PaginationProps,
 } from "element-plus";
 import type { FormProps, ColProps, ButtonProps, CardProps } from "element-plus";
-import type CrudContent from "./CrudContent.vue";
-import type CrudFormModal from "./CrudFormModal.vue";
-import type CrudSearch from "./CrudSearch.vue";
 import type { CSSProperties } from "vue";
-
-export type CrudSearchInstance = InstanceType<typeof CrudSearch>;
-export type CrudContentInstance = InstanceType<typeof CrudContent>;
-export type CrudFormModalInstance = InstanceType<typeof CrudFormModal>;
 
 /**
  * 通用对象类型
@@ -240,8 +233,6 @@ export interface IContentConfig<T = unknown> {
    * **tableVariant: 'art'** 时刷新/列设置等由 `FaTableHeader` 自带；导入导出请用 `#toolbar` 插槽自建。
    */
   defaultToolbar?: Array<ToolbarRight | IToolsButton>;
-  /** 为 true 时隐藏 FaTableHeader「列筛选」按钮（默认 false，显示列筛选） */
-  hideColumnFilter?: boolean;
   /**
    * 表格栈：`art` 时使用 FaTableHeader + FaTable；
    * `legacy` 为内置 el-table（默认）。
@@ -253,10 +244,6 @@ export interface IContentConfig<T = unknown> {
   cardShadow?: "always" | "hover" | "never";
   /** 是否显示表格上方工具条（默认 true；纯卡片/无按钮时可设为 false） */
   showToolbar?: boolean;
-  /** FaTableHeader 布局（不传则用内置默认） */
-  artToolbarLayout?: string;
-  /** 表格全屏区域 class，传给 FaTableHeader fullClass */
-  artFullScreenClass?: string;
   /** 更多操作按钮配置 */
   moreButtons?: Array<IToolsButton>;
   /** table组件列属性(额外的属性templet,operat,slotName) */

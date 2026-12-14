@@ -14,7 +14,11 @@ BASELINE = pathlib.Path(__file__).with_name("pyright-baseline.json")
 
 
 def current_errors() -> collections.Counter[str]:
-    proc = subprocess.run([sys.executable, "-m", "pyright", "--outputjson"], cwd=ROOT, capture_output=True, text=True)
+    # 显式指定解释器，避免 pyright 未识别 venv 时把第三方导入误报为缺失。
+    proc = subprocess.run(
+        [sys.executable, "-m", "pyright", "--pythonpath", sys.executable, "--outputjson"],
+        cwd=ROOT, capture_output=True, text=True,
+    )
     if proc.returncode not in (0, 1):
         sys.exit(f"pyright 执行失败（exit={proc.returncode}）：{proc.stderr[-2000:]}")
     report = json.loads(proc.stdout)

@@ -162,7 +162,7 @@ defineSlots<{
 
 import { ref, reactive, computed } from "vue";
 import { ArrowDown, Refresh, Search } from "@element-plus/icons-vue";
-import { useResizeObserver } from "@vueuse/core";
+import { onClickOutside, useResizeObserver } from "@vueuse/core";
 import type { FormInstance, PopoverProps, TableInstance } from "element-plus";
 import { ElMessage } from "element-plus";
 import { t } from "@/locales";
@@ -258,7 +258,7 @@ const queryParams = reactive<{
 });
 
 // 计算popover的宽度
-const tableSelectRef = ref();
+const tableSelectRef = ref<HTMLElement | null>(null);
 const popoverWidth = ref<string>(props.selectConfig.width ?? "100%");
 useResizeObserver(tableSelectRef, (entries) => {
   popoverWidth.value = `${entries[0]!.contentRect.width}px`;
@@ -363,10 +363,10 @@ function handleClear() {
 function handleClose() {
   popoverVisible.value = false;
 }
-const popoverContentRef = ref();
-/* onClickOutside(tableSelectRef, () => (popoverVisible.value = false), {
-  ignore: [popoverContentRef],
-}); */
+const popoverContentRef = ref<HTMLElement | null>(null);
+onClickOutside(tableSelectRef, () => (popoverVisible.value = false), {
+  ignore: [popoverContentRef, ".el-select__popper"],
+});
 </script>
 
 <style scoped lang="scss">

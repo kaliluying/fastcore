@@ -56,6 +56,9 @@ from .usage import track_chat_usage, track_stream_usage
 
 MAX_CHAT_LOG_ENTRIES = 100
 MAX_CHAT_LOG_ENTRY_CHARS = 64_000
+# 单批证据累计上限：条目数×单条上限可达 6.4MB，会撑爆模型上下文；
+# 取值高于单条上限，保证第一条总能进入证据。
+MAX_CHAT_LOG_TOTAL_CHARS = 120_000
 _CHAT_LOG_TRUNCATION_NOTICE = "\n[日志证据为控制模型上下文已截断]"
 
 
@@ -426,6 +429,8 @@ class ChatService:
                         result = await query_runtime_logs(self.auth, log_query)
                         await self._authorize_log_analysis()
                         evidence = []
+                        evidence_chars = 0
+                        budget_exceeded = False
                         for original_entry in result["entries"][:MAX_CHAT_LOG_ENTRIES]:
                             message = original_entry["message"]
                             if len(message) > MAX_CHAT_LOG_ENTRY_CHARS:
@@ -433,6 +438,10 @@ class ChatService:
                                     message[: MAX_CHAT_LOG_ENTRY_CHARS - len(_CHAT_LOG_TRUNCATION_NOTICE)]
                                     + _CHAT_LOG_TRUNCATION_NOTICE
                                 )
+                            if evidence_chars + len(message) > MAX_CHAT_LOG_TOTAL_CHARS:
+                                budget_exceeded = True
+                                break
+                            evidence_chars += len(message)
                             entry = {**original_entry, "message": message}
                             citation_id = str(len(citations) + 1)
                             title = f"{entry['timestamp']} {entry['level']}"
@@ -448,8 +457,10 @@ class ChatService:
                             )
                             evidence.append({"citation": citation_id, **entry})
                         metadata = {key: value for key, value in result.items() if key != "entries"}
-                        if len(result["entries"]) > MAX_CHAT_LOG_ENTRIES or any(
-                            len(entry["message"]) > MAX_CHAT_LOG_ENTRY_CHARS for entry in result["entries"]
+                        if (
+                            budget_exceeded
+                            or len(result["entries"]) > MAX_CHAT_LOG_ENTRIES
+                            or any(len(entry["message"]) > MAX_CHAT_LOG_ENTRY_CHARS for entry in result["entries"])
                         ):
                             metadata["truncated"] = True
                         yield {

@@ -97,8 +97,6 @@ async def _decode_token_info(token: str, redis: Redis) -> tuple[dict, str]:
         raise CustomException(msg="认证已失效", code=10401, status_code=401)
 
     user_info = json.loads(raw)
-    if not session_id:
-        raise CustomException(msg="认证已失效", code=10401, status_code=401)
 
     return user_info, session_id
 

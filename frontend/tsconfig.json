@@ -39,7 +39,10 @@
     "src/types/import/*.d.ts",
     "src/**/*.tsx",
     "src/**/*.vue",
-    "build/vitePluginStart.ts"
+    "vite.config.ts",
+    "build/vitePluginStart.ts",
+    "build/vitePluginIconifySubset.ts",
+    "build/sourceAliases.d.mts"
   ],
   "exclude": ["node_modules", "dist"]
 }

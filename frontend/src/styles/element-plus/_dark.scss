@@ -36,7 +36,7 @@ html.dark {
 // ============================ 暗色精修（C6） ============================
 // 表格头在深色下原为硬编码浅色 #f6f9fd（app.scss:763），改为深色冷调
 .dark .el-table th.el-table__cell {
-  color: var(--fa-gray-300) !important;
+  color: var(--fa-color-text-muted) !important;
   background: #11171d !important;
 }
 

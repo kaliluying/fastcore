@@ -1,13 +1,12 @@
 import { ref, watch } from "vue";
+import { LOGIN_PANEL_ALIGN_KEY } from "@/constants/storage-keys";
 
 /** 左侧插画背景与右侧登录区的分栏比例 */
 export type LoginPanelAlign = "left" | "center" | "right";
 
-const STORAGE_KEY = "login-panel-align";
-
 function readInitial(): LoginPanelAlign {
   try {
-    const v = localStorage.getItem(STORAGE_KEY);
+    const v = localStorage.getItem(LOGIN_PANEL_ALIGN_KEY);
     if (v === "left" || v === "center" || v === "right") return v;
   } catch {
     /* 本地存储不可用时沿用默认布局。 */
@@ -26,7 +25,7 @@ export function useLoginPanelAlign() {
 
   watch(panelAlign, (v) => {
     try {
-      localStorage.setItem(STORAGE_KEY, v);
+      localStorage.setItem(LOGIN_PANEL_ALIGN_KEY, v);
     } catch {
       /* 持久化失败时保留本次会话中的布局选择。 */
     }

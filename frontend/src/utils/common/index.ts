@@ -14,6 +14,7 @@
 
 import dayjs from "dayjs";
 import { ElMessage } from "element-plus";
+import { QUICK_START_LINKS_KEY } from "@/constants/storage-keys";
 
 /**
  * 树形节点基础接口
@@ -272,7 +273,7 @@ export interface QuickLink {
  */
 class QuickStartManager {
   /** 本地存储键名 */
-  private storageKey = "quick-start-links";
+  private storageKey = QUICK_START_LINKS_KEY;
 
   /** 监听器列表 */
   private listeners: Array<(links: QuickLink[]) => void> = [];

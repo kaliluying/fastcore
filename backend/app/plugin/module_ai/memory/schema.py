@@ -92,6 +92,13 @@ class MemoryExtractAction(BaseModel):
     source_quote: str = Field("", max_length=5000, description="支持操作的用户原文，不得引用助手或资料内容")
     reason: str = Field("", description="操作理由，便于调试")
 
+    @field_validator("memory_type")
+    @classmethod
+    def validate_memory_type(cls, v: str | None) -> str | None:
+        if v is not None and v not in MEMORY_TYPE_CHOICES:
+            raise ValueError(f"memory_type must be one of: {MEMORY_TYPE_CHOICES}")
+        return v
+
 
 class MemoryExtractResult(BaseModel):
     """LLM 记忆提取的完整返回."""

@@ -2,6 +2,7 @@ import os
 from functools import lru_cache
 from pathlib import Path
 from typing import Any, Literal, cast
+from urllib.parse import quote
 
 from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
@@ -131,7 +132,7 @@ class Settings(BaseSettings):
     # ***************** 第三方 OAuth 登录（可选）********* #
     # ================================================= #
     # 回调异常时回跳的前端地址（与前端实际 /login 一致，含协议与端口）
-    OAUTH_FRONTEND_FALLBACK: str = "http://127.0.0.1:5173/login"
+    OAUTH_FRONTEND_FALLBACK: str = "http://127.0.0.1:5173/#/login"
     # OAuth 回调地址白名单（scheme://host[:port] 格式），空时仅允许 OAUTH_FRONTEND_FALLBACK 同源
     OAUTH_ALLOWED_REDIRECT_ORIGINS: list[str] = []
     OAUTH_GITHUB_CLIENT_ID: str = ""
@@ -294,9 +295,11 @@ class Settings(BaseSettings):
 
     @property
     def REDIS_URI(self) -> str:
-        return (
-            f"redis://{self.REDIS_USER}:{self.REDIS_PASSWORD}@{self.REDIS_HOST}:{self.REDIS_PORT}/{self.REDIS_DB_NAME}"
-        )
+        if self.REDIS_URL.strip():
+            return self.REDIS_URL.strip()
+        user = quote(self.REDIS_USER, safe="")
+        password = quote(self.REDIS_PASSWORD, safe="")
+        return f"redis://{user}:{password}@{self.REDIS_HOST}:{self.REDIS_PORT}/{self.REDIS_DB_NAME}"
 
     @property
     def FASTAPI_CONFIG(self) -> dict[str, Any]:

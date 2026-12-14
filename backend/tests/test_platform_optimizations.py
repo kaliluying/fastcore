@@ -414,7 +414,9 @@ async def test_web_oauth_and_auto_login_preserve_remembered_cookie_on_refresh(te
             follow_redirects=False,
         )
     assert callback_resp.status_code == 302
-    ticket = parse_qs(urlparse(callback_resp.headers["location"]).query)["oauth_ticket"][0]
+    location = urlparse(callback_resp.headers["location"])
+    assert location.fragment.startswith("/login?")
+    ticket = parse_qs(urlparse(location.fragment).query)["oauth_ticket"][0]
 
     exchange_resp = test_client.post(
         "/system/auth/oauth/exchange",

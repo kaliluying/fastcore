@@ -28,6 +28,12 @@ def run(args: list[str], cwd: Path, log: Path, env=None) -> None:
         subprocess.run(args, cwd=cwd, env=env, stdout=output, stderr=output, check=True)
 
 
+def _replace_required(text: str, old: str, new: str, *, context: str) -> str:
+    if old not in text:
+        raise RuntimeError(f"骨架改写未命中目标片段（{context}）: {old!r}")
+    return text.replace(old, new, 1)
+
+
 def prepare_copy(stage: Path) -> tuple[Path, Path]:
     backend, frontend = stage / "backend", stage / "frontend"
     backend.mkdir()
@@ -42,7 +48,14 @@ def prepare_copy(stage: Path) -> tuple[Path, Path]:
             shutil.copy2(path, frontend / path.name)
     (frontend / "node_modules").symlink_to(ROOT / "frontend/node_modules", target_is_directory=True)
     vite = frontend / "vite.config.ts"
-    vite.write_text(vite.read_text().replace("return defineConfig({", 'return defineConfig({\n    cacheDir: ".vite-cache",'))
+    vite.write_text(
+        _replace_required(
+            vite.read_text(),
+            "return defineConfig({",
+            'return defineConfig({\n    cacheDir: ".vite-cache",',
+            context="vite.config.ts",
+        )
+    )
 
     run(
         [str(ROOT / "backend/.venv/bin/python"), "main.py", "generate-module", "--module", "business",
@@ -62,28 +75,67 @@ def prepare_copy(stage: Path) -> tuple[Path, Path]:
 
     # 真实修改：新增联系邮箱字段，并将名称上限从 64 改为 32。
     model = business / "supplier/model.py"
-    model.write_text(
-        model.read_text().replace("String(64)", "String(32)").replace("    order: Mapped", "    contact_email: Mapped[str | None] = mapped_column(String(254), nullable=True)\n    order: Mapped")
+    model_text = _replace_required(model.read_text(), "String(64)", "String(32)", context="supplier/model.py")
+    model_text = _replace_required(
+        model_text,
+        "    order: Mapped",
+        "    contact_email: Mapped[str | None] = mapped_column(String(254), nullable=True)\n    order: Mapped",
+        context="supplier/model.py",
     )
+    model.write_text(model_text)
     schema = business / "supplier/schema.py"
-    schema.write_text(
-        schema.read_text()
-        .replace("ConfigDict, Field", "ConfigDict, EmailStr, Field")
-        .replace("max_length=64", "max_length=32")
-        .replace("    order: int", "    contact_email: EmailStr | None = None\n    order: int")
+    schema_text = _replace_required(
+        schema.read_text(), "ConfigDict, Field", "ConfigDict, EmailStr, Field", context="supplier/schema.py"
     )
+    schema_text = _replace_required(schema_text, "max_length=64", "max_length=32", context="supplier/schema.py")
+    schema_text = _replace_required(
+        schema_text, "    order: int", "    contact_email: EmailStr | None = None\n    order: int", context="supplier/schema.py"
+    )
+    schema.write_text(schema_text)
     api_file = api / "supplier.ts"
-    api_file.write_text(api_file.read_text().replace("  name: string;", "  name: string;\n  contact_email: string | null;"))
-    page = view / "index.vue"
-    source = page.read_text().replace('maxlength="64"', 'maxlength="32"')
-    source = source.replace('<ElTableColumn prop="order"', '<ElTableColumn prop="contact_email" label="联系邮箱" min-width="180" />\n        <ElTableColumn prop="order"')
-    source = source.replace(
-        '<ElFormItem label="显示排序"', '<ElFormItem label="联系邮箱" prop="contact_email"><ElInput v-model="form.contact_email" /></ElFormItem>\n        <ElFormItem label="显示排序"'
+    api_file.write_text(
+        _replace_required(
+            api_file.read_text(),
+            "  name: string;",
+            "  name: string;\n  contact_email: string | null;",
+            context="api/supplier.ts",
+        )
     )
-    source = source.replace('{ name: "", order:', '{ name: "", contact_email: null, order:')
-    source = source.replace("    name: row.name,", "    name: row.name,\n    contact_email: row.contact_email,")
-    source = source.replace("const rules: FormRules = {", 'const rules: FormRules = {\n  contact_email: [{ type: "email", message: "请输入有效邮箱地址", trigger: "blur" }],')
-    source = source.replace("const data = { ...form, name:", "const data = { ...form, contact_email: form.contact_email?.trim() || null, name:")
+    page = view / "index.vue"
+    source = _replace_required(page.read_text(), 'maxlength="64"', 'maxlength="32"', context="supplier/index.vue")
+    source = _replace_required(
+        source,
+        '<ElTableColumn prop="order"',
+        '<ElTableColumn prop="contact_email" label="联系邮箱" min-width="180" />\n        <ElTableColumn prop="order"',
+        context="supplier/index.vue",
+    )
+    source = _replace_required(
+        source,
+        '<ElFormItem label="显示排序"',
+        '<ElFormItem label="联系邮箱" prop="contact_email"><ElInput v-model="form.contact_email" /></ElFormItem>\n        <ElFormItem label="显示排序"',
+        context="supplier/index.vue",
+    )
+    source = _replace_required(
+        source, "{ name: \"\", order:", "{ name: \"\", contact_email: null, order:", context="supplier/index.vue"
+    )
+    source = _replace_required(
+        source,
+        "    name: row.name,",
+        "    name: row.name,\n    contact_email: row.contact_email,",
+        context="supplier/index.vue",
+    )
+    source = _replace_required(
+        source,
+        "const rules: FormRules = {",
+        'const rules: FormRules = {\n  contact_email: [{ type: "email", message: "请输入有效邮箱地址", trigger: "blur" }],',
+        context="supplier/index.vue",
+    )
+    source = _replace_required(
+        source,
+        "const data = { ...form, name:",
+        "const data = { ...form, contact_email: form.contact_email?.trim() || null, name:",
+        context="supplier/index.vue",
+    )
     page.write_text(source)
     return backend, frontend
 

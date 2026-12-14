@@ -132,9 +132,6 @@
   --fa-card-border: #e7ecf2;
   --default-border: #e7ecf2;
   --default-border-dashed: #d6dee8;
-  --fa-soft-shadow: 0 1px 3px rgb(15 23 42 / 6%);
-  --fa-panel-shadow: 0 8px 18px rgb(15 23 42 / 6%);
-  --fa-focus-ring: 0 0 0 3px color-mix(in srgb, var(--theme-color) 18%, transparent);
 
   /* 表面高光：浅色为温润白渐变，深色转透明（让底色透出，仅留极淡顶光做纵深） */
   --fa-surface-sheen-top: rgb(255 255 255 / 96%);
@@ -191,9 +188,6 @@
   --fa-card-border: rgb(255 255 255 / 8%);
   --default-border: rgb(255 255 255 / 10%);
   --default-border-dashed: #363843;
-  --fa-soft-shadow: 0 1px 2px rgb(0 0 0 / 22%);
-  --fa-panel-shadow: 0 1px 2px rgb(0 0 0 / 18%);
-  --fa-focus-ring: 0 0 0 3px color-mix(in srgb, var(--theme-color) 24%, transparent);
 
   /* 深色：高光转透明 + 极淡冷调顶光，避免浮白并建立层叠感 */
   --fa-surface-sheen-top: rgb(255 255 255 / 5%);

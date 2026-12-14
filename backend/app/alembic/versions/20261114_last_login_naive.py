@@ -10,7 +10,10 @@ depends_on = None
 
 
 def upgrade() -> None:
-    if "sys_user" not in set(sa.inspect(op.get_bind()).get_table_names()):
+    bind = op.get_bind()
+    if bind.dialect.name == "sqlite":
+        return
+    if "sys_user" not in set(sa.inspect(bind).get_table_names()):
         return
     op.alter_column(
         "sys_user",
@@ -23,7 +26,10 @@ def upgrade() -> None:
 
 
 def downgrade() -> None:
-    if "sys_user" not in set(sa.inspect(op.get_bind()).get_table_names()):
+    bind = op.get_bind()
+    if bind.dialect.name == "sqlite":
+        return
+    if "sys_user" not in set(sa.inspect(bind).get_table_names()):
         return
     op.alter_column(
         "sys_user",

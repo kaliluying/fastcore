@@ -241,12 +241,12 @@ const updateColumnVisibility = (col: ColumnOption, value: boolean | string | num
   col.visible = boolValue;
 };
 
-/** 表格大小选项配置 */
-const tableSizeOptions = [
+/** 表格大小选项配置（响应式跟随语言切换） */
+const tableSizeOptions = computed(() => [
   { value: TableSizeEnum.SMALL, label: t("table.sizeOptions.small") },
   { value: TableSizeEnum.DEFAULT, label: t("table.sizeOptions.default") },
   { value: TableSizeEnum.LARGE, label: t("table.sizeOptions.large") },
-];
+]);
 
 const tableStore = useTableStore();
 const { tableSize, isZebra, isBorder, isHeaderBackground, isRowDrag, highlightCurrentRow } =

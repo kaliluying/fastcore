@@ -110,15 +110,21 @@ export const useWorktabStore = defineStore(
     };
 
     /**
-     * 批量关标签后：若当前 URL 已不在 opened 中，则跳到 `current` 对应标签（避免路由与工作栏脱节）。
+     * 批量关标签后：当前路由仍在 opened 中时保留并同步 current；
+     * 仅当当前路由已被关掉时，才切换 current 到保留标签并导航。
      */
-    const ensureRouterMatchesOpenedTab = (): void => {
+    const syncCurrentAndRouter = (fallbackTab?: WorkTab): void => {
       if (!opened.value.length) return;
       const locPath = router.currentRoute.value.path;
-      if (opened.value.some((t) => t.path === locPath)) return;
-      const tab = current.value as Partial<WorkTab>;
-      if (tab.path) {
-        safeRouterPush(tab as WorkTab);
+      const activeTab = getTab(locPath);
+      if (activeTab) {
+        current.value = activeTab;
+        return;
+      }
+      const nextTab = fallbackTab && getTab(fallbackTab.path) ? fallbackTab : opened.value[0];
+      if (nextTab) {
+        current.value = nextTab;
+        safeRouterPush(nextTab);
       }
     };
 
@@ -260,12 +266,8 @@ export const useWorktabStore = defineStore(
         (tab, index) => index >= targetIndex || !isTabClosable(tab)
       );
 
-      // 确保当前标签是激活状态
-      const targetTab = getTab(path);
-      if (targetTab) {
-        current.value = targetTab;
-      }
-      ensureRouterMatchesOpenedTab();
+      // 仅当当前路由已被关掉时才把激活标签切到目标标签
+      syncCurrentAndRouter(getTab(path));
     };
 
     /**
@@ -296,12 +298,8 @@ export const useWorktabStore = defineStore(
         (tab, index) => index <= targetIndex || !isTabClosable(tab)
       );
 
-      // 确保当前标签是激活状态
-      const targetTab = getTab(path);
-      if (targetTab) {
-        current.value = targetTab;
-      }
-      ensureRouterMatchesOpenedTab();
+      // 仅当当前路由已被关掉时才把激活标签切到目标标签
+      syncCurrentAndRouter(getTab(path));
     };
 
     /**
@@ -330,9 +328,8 @@ export const useWorktabStore = defineStore(
       // 只保留当前标签和固定标签
       opened.value = opened.value.filter((tab) => tab.path === path || !isTabClosable(tab));
 
-      // 确保当前标签是激活状态
-      current.value = targetTab;
-      ensureRouterMatchesOpenedTab();
+      // 仅当当前路由已被关掉时才把激活标签切到目标标签
+      syncCurrentAndRouter(targetTab);
     };
 
     /**

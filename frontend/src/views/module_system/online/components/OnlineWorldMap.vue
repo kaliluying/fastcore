@@ -480,16 +480,24 @@ let worldRegisterPromise: Promise<void> | null = null;
 async function registerWorld(): Promise<void> {
   if (registered) return;
   if (!worldRegisterPromise) {
-    worldRegisterPromise = import("@/assets/map/world.json").then(({ default: worldGeo }) => {
-      echarts.registerMap("world", worldGeo as never);
-      registered = true;
-    });
+    worldRegisterPromise = import("@/assets/map/world.json")
+      .then(({ default: worldGeo }) => {
+        echarts.registerMap("world", worldGeo as never);
+        registered = true;
+      })
+      // 失败后清掉缓存，下次挂载才能重试，否则地图永久空白。
+      .catch((error: unknown) => {
+        worldRegisterPromise = null;
+        throw error;
+      });
   }
   await worldRegisterPromise;
 }
 
 onMounted(() => {
-  void Promise.all([registerWorld(), loadMapUsers()]).then(() => render());
+  void Promise.all([registerWorld(), loadMapUsers()])
+    .then(() => render())
+    .catch((error: unknown) => console.error(error));
   resizeObserver = new ResizeObserver(() => chart?.resize());
   if (chartRef.value) resizeObserver.observe(chartRef.value);
 });

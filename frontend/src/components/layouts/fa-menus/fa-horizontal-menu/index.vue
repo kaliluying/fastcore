@@ -58,9 +58,22 @@ const filteredMenuItems = computed(() => {
  */
 const routerPath = computed(() => String(route.meta.activePath || route.path));
 
+const isNavigableRoute = (item: AppRouteRecord): boolean => {
+  if (item.meta?.isHide) {
+    return false;
+  }
+  if (item.meta?.shellRoute && item.path?.trim()) {
+    return true;
+  }
+  return !!(
+    ((item.path && item.path.trim()) || item.meta.link || item.meta.isIframe === true) &&
+    (item.component || item.meta.link || item.meta.isIframe === true)
+  );
+};
+
 /**
  * 递归过滤菜单项，移除隐藏的菜单
- * 如果一个父菜单的所有子菜单都被隐藏，则父菜单也会被隐藏
+ * 如果一个父菜单的所有子菜单都被隐藏，仅在父菜单自身不可导航时隐藏
  * @param items 菜单项数组
  * @returns 过滤后的菜单项数组
  */
@@ -75,8 +88,8 @@ const filterMenuItems = (items: AppRouteRecord[]): AppRouteRecord[] => {
       // 如果有子菜单，递归过滤子菜单
       if (item.children && item.children.length > 0) {
         const filteredChildren = filterMenuItems(item.children);
-        // 如果所有子菜单都被过滤掉了，则隐藏父菜单
-        return filteredChildren.length > 0;
+        // 目录菜单要求有可见子菜单；页面菜单则允许仅保留自身
+        return filteredChildren.length > 0 || isNavigableRoute(item);
       }
 
       // 叶子节点且未被隐藏，保留

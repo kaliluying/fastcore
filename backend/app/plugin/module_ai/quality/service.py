@@ -10,7 +10,11 @@ from app.core.base_schema import AuthSchema
 from app.core.database import execute_dml
 from app.core.exceptions import CustomException
 from app.plugin.module_ai.chat.public import get_saved_answer
-from app.plugin.module_ai.knowledge.public import accessible_knowledge_base_ids, validate_document_scope
+from app.plugin.module_ai.knowledge.public import (
+    accessible_knowledge_base_ids,
+    validate_document_scope,
+    visible_knowledge_base_ids,
+)
 from app.plugin.module_ai.knowledge.schema import RetrievalTestSchema
 from app.plugin.module_ai.knowledge.service import KnowledgeService
 
@@ -251,24 +255,20 @@ class QualityService:
         statement = select(RetrievalEvaluationModel).where(
             RetrievalEvaluationModel.user_id == self.user_id, RetrievalEvaluationModel.is_deleted.is_(False)
         )
-        total = (await self.db.execute(select(func.count()).select_from(statement.subquery()))).scalar_one()
         rows = (
             (
                 await self.db.execute(
                     statement.order_by(RetrievalEvaluationModel.created_time.desc(), RetrievalEvaluationModel.id.desc())
-                    .offset((page_no - 1) * page_size)
-                    .limit(page_size)
                 )
             )
             .scalars()
             .all()
         )
-        # 返回已保存的查询和证据数据前，重新检查当前授权。
-        visible = []
-        for row in rows:
-            try:
-                await accessible_knowledge_base_ids(self.auth, row.knowledge_base_ids)
-            except CustomException:
-                continue
-            visible.append(self.evaluation_output(row))
-        return {"items": visible, "total": total}
+        # 先按当前授权过滤可见记录，再计算 total 与分页切片，避免总数与可见项不一致。
+        all_kb_ids = [kb_id for row in rows for kb_id in (row.knowledge_base_ids or [])]
+        visible_ids = await visible_knowledge_base_ids(self.auth, all_kb_ids)
+        visible_rows = [row for row in rows if set(row.knowledge_base_ids or []).issubset(visible_ids)]
+        total = len(visible_rows)
+        start = (page_no - 1) * page_size
+        page_rows = visible_rows[start : start + page_size]
+        return {"items": [self.evaluation_output(row) for row in page_rows], "total": total}

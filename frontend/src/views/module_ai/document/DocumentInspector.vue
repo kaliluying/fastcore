@@ -213,7 +213,7 @@ const download = async () => {
   }
 };
 const beforeUpload = (file: File) => {
-  if (!isSupportedDocument(file.name) || file.size > 50 * 1024 * 1024) {
+  if (!isSupportedDocument(file.name) || file.size > 10 * 1024 * 1024) {
     ElMessage.error(
       t("ai.documentInspector.unsupportedReplaceFile", { formats: DOCUMENT_FORMAT_LABEL })
     );

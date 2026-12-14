@@ -24,7 +24,8 @@ def run_isolated(command: list[str], *, timeout: float, **kwargs) -> subprocess.
             descendants |= children
         # Chrome 等后代可能自行创建会话，需要连同这些进程组一起回收。
         groups = {group for pid, _, group in rows if pid in descendants} | {process.pid}
-        assert os.getpgrp() not in groups, "拒绝向验收器自身的进程组发送信号"
+        if os.getpgrp() in groups:
+            raise RuntimeError("拒绝向验收器自身的进程组发送信号")
         signalled = False
         for group in groups:
             with suppress(ProcessLookupError):

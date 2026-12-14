@@ -466,8 +466,8 @@ export function useMenuManagement() {
     if (!allowed.length) return;
     submitLoading.value = true;
     try {
-      const t = formData.value.type as MenuTypeEnum;
-      if (!allowed.includes(t)) formData.value.type = allowed[0] as MenuForm["type"];
+      const nextType = formData.value.type as MenuTypeEnum;
+      if (!allowed.includes(nextType)) formData.value.type = allowed[0] as MenuForm["type"];
       const valid = await dataFormRef.value.validate()?.catch(() => false);
       if (!valid) return;
       const id = formData.value.id;

@@ -24,7 +24,7 @@ const AuthAPI = {
     });
   },
 
-  refreshToken(body?: Partial<RefreshToekenBody>) {
+  refreshToken(body?: Partial<RefreshTokenBody>) {
     return request<ApiResponse<JWTOut>>({
       url: `${API_PATH}/token/refresh`,
       method: "post",
@@ -109,7 +109,7 @@ export interface LoginUserInfo {
 }
 
 /** 刷新 Token 请求体 */
-export interface RefreshToekenBody {
+export interface RefreshTokenBody {
   refresh_token: string;
 }
 

@@ -95,3 +95,4 @@ task_plan.md
 /.worktrees/
 /.superpowers/
 frontend/.vitest
+.local/

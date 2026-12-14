@@ -272,6 +272,31 @@ async def test_chat_session_crud_persists_session_messages_with_sqlalchemy() -> 
         assert total == 1
         assert [item.session_id for item in listed] == [session.session_id]
 
+        # 审计时间/创建人筛选必须真正生效（前端高级搜索依赖这些条件）
+        stale, stale_total = await crud.page_crud(
+            offset=0,
+            limit=10,
+            search={"created_time": ("between", ("2000-01-01 00:00:00", "2000-01-02 00:00:00"))},
+        )
+        assert stale_total == 0
+        assert stale == []
+        fresh, fresh_total = await crud.page_crud(
+            offset=0,
+            limit=10,
+            search={"created_time": ("between", ("2000-01-01 00:00:00", "2999-01-01 00:00:00"))},
+        )
+        assert fresh_total == 1
+        assert fresh[0].session_id == session.session_id
+
+        # ChatSessionModel 无 created_id/updated_id 列，传这些键不能在 build_conditions 里抛 AttributeError
+        with_audit_user, with_audit_user_total = await crud.page_crud(
+            offset=0,
+            limit=10,
+            search={"created_id": 1, "updated_id": 1},
+        )
+        assert with_audit_user_total == 1
+        assert [item.session_id for item in with_audit_user] == [session.session_id]
+
         await crud.delete_crud([session.session_id])
         assert await crud.get_by_id_crud(session.session_id) is None
 

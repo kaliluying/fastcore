@@ -46,7 +46,6 @@ class RET(Enum):
     PARAMERR = (4103, "参数错误")
     IOERR = (4302, "IO错误")
     SERVERERR = (4500, "服务错误")
-    UNKOWNERR = (4501, "未知错误")
     TIMEOUT = (4502, "请求超时")
     RATE_LIMIT_EXCEEDED = (4503, "访问频率超限")
 

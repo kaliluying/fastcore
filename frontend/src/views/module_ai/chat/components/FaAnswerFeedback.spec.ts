@@ -59,3 +59,36 @@ it("retains the dialog and explanation after failed feedback", async () => {
   expect(wrapper.findComponent({ name: "ElInput" }).attributes("modelvalue")).toBe("来源不正确");
   wrapper.unmount();
 });
+
+it("shows inline alert without opening the issue dialog when helpful fails", async () => {
+  api.feedback.mockRejectedValue(new Error("offline"));
+  const wrapper = mountFeedback();
+  await wrapper.findAll("button")[0]!.trigger("click");
+  await flushPromises();
+  expect(wrapper.get('[role="alert"]').text()).toContain("保存失败");
+  expect(wrapper.findComponent({ name: "ElInput" }).exists()).toBe(false);
+  wrapper.unmount();
+});
+
+it("submits incorrect rating with comment after previously voting helpful", async () => {
+  api.feedback.mockResolvedValue(undefined);
+  const wrapper = mountFeedback();
+  await wrapper.findAll("button")[0]!.trigger("click");
+  await flushPromises();
+
+  await wrapper.findAll("button")[1]!.trigger("click");
+  wrapper.findComponent({ name: "ElInput" }).vm.$emit("update:modelValue", "答案存在错误");
+  await wrapper
+    .findAll("button")
+    .find((item) => item.text() === "保存反馈")!
+    .trigger("click");
+  await flushPromises();
+
+  expect(api.feedback).toHaveBeenLastCalledWith({
+    session_id: "session",
+    run_id: "answer",
+    rating: "incorrect",
+    comment: "答案存在错误",
+  });
+  wrapper.unmount();
+});

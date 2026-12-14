@@ -497,7 +497,12 @@
       "liteVersion": "精简版本",
       "oldVersion": "v2.6.1 版本"
     },
-    "home": "首页"
+    "home": "首页",
+    "group": {
+      "overview": "总览",
+      "system": "系统",
+      "ai": "AI 中枢"
+    }
   },
   "table": {
     "form": {

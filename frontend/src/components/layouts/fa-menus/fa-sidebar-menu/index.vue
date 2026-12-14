@@ -206,14 +206,15 @@ const firstLevelMenus = computed(() => {
  */
 function injectMenuGroup(menus: AppRouteRecord[]): AppRouteRecord[] {
   const groupMap: Record<string, string> = {
-    home: "总览",
-    monitor: "总览",
-    dashboard: "总览",
-    system: "系统",
-    ai: "AI 中枢",
+    home: "menus.group.overview",
+    monitor: "menus.group.overview",
+    dashboard: "menus.group.overview",
+    system: "menus.group.system",
+    ai: "menus.group.ai",
   };
 
   return menus.map((menu) => {
+    if (menu.meta.group) return menu;
     const key = menu.path?.replace(/^\//, "").split("/")[0];
     if (!key || !groupMap[key]) return menu;
     return {

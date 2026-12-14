@@ -7,9 +7,9 @@
     @clear-click="handleClearSelection"
   >
     <template #status="scope">
-      <ElTag :type="scope.row?.[scope.prop ?? ''] === '0' ? 'success' : 'danger'">
+      <ElTag :type="scope.row?.[scope.prop ?? ''] === 0 ? 'success' : 'danger'">
         {{
-          scope.row?.[scope.prop ?? ""] === "0" ? t("userSelect.enabled") : t("userSelect.disabled")
+          scope.row?.[scope.prop ?? ""] === 0 ? t("userSelect.enabled") : t("userSelect.disabled")
         }}
       </ElTag>
     </template>
@@ -51,7 +51,7 @@ const selectConfig = computed<ISelectConfig<UserPageQuery>>(() => ({
       type: "select",
       label: t("userSelect.statusLabel"),
       prop: "status",
-      initialValue: "0",
+      initialValue: 0,
       attrs: {
         placeholder: t("userSelect.allPlaceholder"),
         clearable: true,
@@ -60,14 +60,14 @@ const selectConfig = computed<ISelectConfig<UserPageQuery>>(() => ({
         },
       },
       options: [
-        { label: t("userSelect.enabled"), value: "0" },
-        { label: t("userSelect.disabled"), value: "1" },
+        { label: t("userSelect.enabled"), value: 0 },
+        { label: t("userSelect.disabled"), value: 1 },
       ],
     },
   ],
   async indexAction(params: UserPageQuery) {
     // 映射查询参数到后端接口
-    const query: UserPageQuery & { status?: string | boolean } = { ...params };
+    const query: UserPageQuery = { ...params };
     // 清理空字符串/空值，避免后端 422
     (Object.keys(query) as Array<keyof typeof query>).forEach((k) => {
       const v = query[k];
@@ -75,11 +75,6 @@ const selectConfig = computed<ISelectConfig<UserPageQuery>>(() => ({
         delete query[k];
       }
     });
-    // 规范化状态为布尔值
-    if (typeof query.status === "string") {
-      if (query.status === "true") query.status = true;
-      else if (query.status === "false") query.status = false;
-    }
     // 请求用户分页列表并适配 TableSelect 需要的结构
     const res = await UserAPI.listUser(query);
     return {

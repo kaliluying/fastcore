@@ -480,6 +480,9 @@ class KnowledgeDocumentLifecycle:
                     )
                     .with_for_update(read=True)
                 )
+            # 先停心跳再释放租约：否则心跳可能在 token 已清、状态仍为 indexing 时触发
+            # 续期失败分支，反向取消主任务。
+            await self._stop_index_heartbeat(heartbeat)
             await self._update_index_claim(
                 document_id,
                 token,
@@ -551,9 +554,7 @@ class KnowledgeDocumentLifecycle:
             logger.error("索引知识库文档失败: document_id={}, stage={}", document_id, stage)
             raise CustomException(msg=failure_message) from None
         finally:
-            heartbeat.cancel()
-            with suppress(asyncio.CancelledError):
-                await heartbeat
+            await self._stop_index_heartbeat(heartbeat)
 
         try:
             if old_ids or pending_file or document.file_cleanup_paths:
@@ -610,6 +611,7 @@ class KnowledgeDocumentLifecycle:
             await self._delete_index_chunks(cleanup_ids, vector=vector, bm25=bm25)
             for path in file_cleanup_paths:
                 await delete_knowledge_file(path)
+            await self._stop_index_heartbeat(heartbeat)
             await self._update_index_claim(
                 document_id,
                 token,
@@ -630,9 +632,7 @@ class KnowledgeDocumentLifecycle:
             await self.auth.db.commit()
             raise
         finally:
-            heartbeat.cancel()
-            with suppress(asyncio.CancelledError):
-                await heartbeat
+            await self._stop_index_heartbeat(heartbeat)
 
     async def _update_index_claim(self, document_id: int, token: str, **values: Any) -> None:
         result = await execute_dml(
@@ -823,6 +823,7 @@ class KnowledgeDocumentLifecycle:
                 await bm25_index.delete_by_document(document_id)
             for file_path in file_paths:
                 await delete_knowledge_file(file_path)
+            await self._stop_index_heartbeat(heartbeat)
             await self._update_index_claim(
                 document_id,
                 token,
@@ -845,9 +846,13 @@ class KnowledgeDocumentLifecycle:
             await self.auth.db.commit()
             raise
         finally:
-            heartbeat.cancel()
-            with suppress(asyncio.CancelledError):
-                await heartbeat
+            await self._stop_index_heartbeat(heartbeat)
+
+    @staticmethod
+    async def _stop_index_heartbeat(heartbeat: asyncio.Task) -> None:
+        heartbeat.cancel()
+        with suppress(asyncio.CancelledError):
+            await heartbeat
 
     async def _discard_uncommitted_upload(self, saved: StoredUpload | None) -> None:
         try:

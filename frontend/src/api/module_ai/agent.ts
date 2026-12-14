@@ -1,5 +1,5 @@
 import { request } from "@/utils/http";
-import type { ChatCitation } from "@/views/module_ai/chat/types";
+import type { ChatCitation } from "./chat";
 
 const API_PATH = "/ai/agent";
 

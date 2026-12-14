@@ -39,8 +39,6 @@ const { hasAuth } = useAuth();
 interface Props {
   /** 下拉项列表 */
   list: ButtonMoreItem[];
-  /** 整体权限控制 */
-  auth?: string;
 }
 
 const props = withDefaults(defineProps<Props>(), {});

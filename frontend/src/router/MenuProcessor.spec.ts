@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 
+import { MenuProcessor } from "./MenuProcessor";
 import { backendMenusToAppRoutes } from "./menuRoutes";
 
 describe("backendMenusToAppRoutes", () => {
@@ -49,5 +50,43 @@ describe("backendMenusToAppRoutes", () => {
     expect(routes[0]?.children?.[0]?.component).toBe("/module_system/user/index");
     expect(menus).toEqual(original);
     expect(routes[0]?.children).not.toBe(menus[0].children);
+  });
+});
+
+describe("MenuProcessor.filterEmptyMenus", () => {
+  it("drops the children key when every child is filtered out", () => {
+    const processor = new MenuProcessor();
+    const routes = processor.filterEmptyMenus([
+      {
+        path: "/system",
+        name: "System",
+        meta: { title: "System" },
+        children: [{ path: "hidden", name: "Hidden", meta: { title: "Hidden" }, component: "" }],
+      },
+    ]);
+
+    // 空目录整项丢弃；绝不能带着 children: [] 进入路由校验。
+    expect(routes).toEqual([]);
+  });
+
+  it("keeps a directory that still has visible children", () => {
+    const processor = new MenuProcessor();
+    const routes = processor.filterEmptyMenus([
+      {
+        path: "/system",
+        name: "System",
+        meta: { title: "System" },
+        children: [
+          {
+            path: "user",
+            name: "User",
+            meta: { title: "User" },
+            component: "/module_system/user/index",
+          },
+        ],
+      },
+    ]);
+
+    expect(routes[0]?.children).toHaveLength(1);
   });
 });

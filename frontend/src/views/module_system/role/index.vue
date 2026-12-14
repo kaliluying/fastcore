@@ -312,8 +312,8 @@ const searchBarRef = ref<InstanceType<typeof FaSearchBar> | null>(null);
 const searchBarRules: Record<string, unknown> = {};
 
 const statusOptions = computed(() => [
-  { label: t("system.crud.enabled"), value: "true" },
-  { label: t("system.crud.disabled"), value: "false" },
+  { label: t("system.crud.enabled"), value: 0 },
+  { label: t("system.crud.disabled"), value: 1 },
 ]);
 
 const roleSearchItems = computed<SearchFormItem[]>(() => [

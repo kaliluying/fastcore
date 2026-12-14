@@ -212,7 +212,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from "vue";
+import { onActivated, onMounted, reactive, ref } from "vue";
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from "element-plus";
 import { Refresh, Search, Upload } from "@element-plus/icons-vue";
 import { useRoute } from "vue-router";
@@ -254,6 +254,32 @@ const uploadForm = reactive({
   knowledge_base_id: undefined as number | undefined,
 });
 
+const openUploadDialog = () => {
+  uploadForm.knowledge_base_id =
+    query.knowledge_base_id || (bases.value.length === 1 ? bases.value[0]?.id : undefined);
+  uploadDialogVisible.value = true;
+};
+
+let appliedRouteQuery = "";
+// 返回 false 表示路由 query 没变（如从其它标签切回），避免重复触发上传框等深链动作。
+const applyRouteQuery = (): boolean => {
+  if (route.fullPath === appliedRouteQuery) return false;
+  appliedRouteQuery = route.fullPath;
+  const knowledgeBaseId = Number(route.query.knowledge_base_id);
+  if (Number.isFinite(knowledgeBaseId) && knowledgeBaseId > 0) {
+    query.knowledge_base_id = knowledgeBaseId;
+    uploadForm.knowledge_base_id = knowledgeBaseId;
+  }
+  return true;
+};
+
+// 页面被 KeepAlive 缓存后 onMounted 不再触发，需在激活时重新应用路由 query；
+// 必须注册在 useIndexingList 之前，否则其 onActivated 会先用旧 query 刷新。
+onActivated(() => {
+  if (!applyRouteQuery()) return;
+  if (route.query.upload === "1") openUploadDialog();
+});
+
 const loadBases = async () => {
   const res = await KnowledgeAPI.optionselect();
   bases.value = (res.data?.data || []).filter((item) => item.id != null);
@@ -280,21 +306,8 @@ const resetQuery = () => {
   loadData();
 };
 
-const openUploadDialog = () => {
-  uploadForm.knowledge_base_id =
-    query.knowledge_base_id || (bases.value.length === 1 ? bases.value[0]?.id : undefined);
-  uploadDialogVisible.value = true;
-};
-
-const applyRouteQuery = () => {
-  const knowledgeBaseId = Number(route.query.knowledge_base_id);
-  if (Number.isFinite(knowledgeBaseId) && knowledgeBaseId > 0) {
-    query.knowledge_base_id = knowledgeBaseId;
-    uploadForm.knowledge_base_id = knowledgeBaseId;
-  }
-};
-
-const MAX_UPLOAD_MB = 50;
+// 与后端 MAX_FILE_SIZE（setting.py，10MB）保持一致，否则 11-50MB 文件会先通过前端再被服务端拒绝。
+const MAX_UPLOAD_MB = 10;
 
 const beforeUpload = (file: File): boolean => {
   if (!isSupportedDocument(file.name)) {
@@ -346,7 +359,7 @@ const reindex = async (row: KnowledgeDocument) => {
       ElMessage.warning(t("ai.document.reindexPending"));
     }
   } catch {
-    loadError.value = true;
+    // 错误提示已由全局响应拦截器处理；保持列表已加载态，避免把列表置为“加载失败”。
   } finally {
     reindexingIds.value.delete(row.id);
     await loadData();
@@ -355,14 +368,18 @@ const reindex = async (row: KnowledgeDocument) => {
 
 const remove = async (row: KnowledgeDocument) => {
   if (!row.id) return;
-  await ElMessageBox.confirm(
-    t("ai.document.deleteConfirmMessage", { name: row.file_name }),
-    t("ai.common.deleteConfirmTitle"),
-    { type: "warning" }
-  );
-  await KnowledgeAPI.deleteDocument([row.id]);
-  ElMessage.success(t("ai.common.deleteSuccess"));
-  await loadData();
+  try {
+    await ElMessageBox.confirm(
+      t("ai.document.deleteConfirmMessage", { name: row.file_name }),
+      t("ai.common.deleteConfirmTitle"),
+      { type: "warning" }
+    );
+    await KnowledgeAPI.deleteDocument([row.id]);
+    ElMessage.success(t("ai.common.deleteSuccess"));
+    await loadData();
+  } catch (error: unknown) {
+    if (error === "cancel" || error === "close") return;
+  }
 };
 
 const formatSize = (size: number) => {

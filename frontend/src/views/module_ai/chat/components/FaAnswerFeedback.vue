@@ -14,10 +14,11 @@
       :type="rating === 'incorrect' ? 'warning' : undefined"
       :disabled="saving"
       :aria-pressed="rating === 'incorrect'"
-      @click="dialogOpen = true"
+      @click="openIssueDialog"
       >{{ t("ai.feedback.reportIssue") }}</ElButton
     >
     <span v-if="rating" role="status">{{ t("ai.feedback.submitted") }}</span>
+    <span v-if="!dialogOpen && error" role="alert">{{ error }}</span>
     <ElDialog
       v-model="dialogOpen"
       :title="t('ai.feedback.dialogTitle')"
@@ -73,6 +74,11 @@ watch(
   }
 );
 
+function openIssueDialog() {
+  error.value = "";
+  dialogOpen.value = true;
+}
+
 async function submit(value: AnswerFeedback["rating"]) {
   if (saving.value) return;
   saving.value = true;
@@ -89,7 +95,9 @@ async function submit(value: AnswerFeedback["rating"]) {
     dialogOpen.value = false;
   } catch {
     error.value = t("ai.feedback.saveFailed");
-    dialogOpen.value = true;
+    if (value === "incorrect") {
+      dialogOpen.value = true;
+    }
   } finally {
     saving.value = false;
   }

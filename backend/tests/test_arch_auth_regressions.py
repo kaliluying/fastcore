@@ -127,6 +127,19 @@ async def test_legacy_session_cannot_acquire_current_credential_binding(arch_ses
     assert error.value.status_code == 401
 
 
+async def test_auto_login_skips_soft_deleted_users(arch_sessions, arch_redis):
+    from app.api.v1.module_system.auth.service import AutoLoginService
+
+    async with arch_sessions() as db:
+        user = UserModel(username="auto-deleted", name="Gone", password="fixture", status=0, is_deleted=True)
+        db.add(user)
+        await db.commit()
+
+        assert await AutoLoginService.get_auto_login_users(db) == []
+        with pytest.raises(CustomException):
+            await AutoLoginService.create_auto_login_token(arch_redis, db, user.id)
+
+
 @pytest.mark.parametrize("operation", ["change", "reset", "legacy"])
 async def test_auto_login_ticket_keeps_issued_credential_binding(
     arch_sessions,

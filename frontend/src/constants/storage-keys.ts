@@ -34,6 +34,8 @@ export const THEME_KEY = "theme";
 export const THEME_COLOR_KEY = "themeColor";
 export const GRAY_MODE_KEY = "grayMode";
 export const PAGE_SWITCHING_ANIMATION_KEY = "pageSwitchingAnimation";
+export const LOGIN_PANEL_ALIGN_KEY = "login-panel-align";
+export const QUICK_START_LINKS_KEY = "quick-start-links";
 
 // 🎯 功能分组的键映射对象
 
@@ -72,4 +74,6 @@ export const SETTINGS_KEYS = {
   THEME: THEME_KEY,
   GRAY_MODE: GRAY_MODE_KEY,
   PAGE_SWITCHING_ANIMATION: PAGE_SWITCHING_ANIMATION_KEY,
+  LOGIN_PANEL_ALIGN: LOGIN_PANEL_ALIGN_KEY,
+  QUICK_START_LINKS: QUICK_START_LINKS_KEY,
 } as const;

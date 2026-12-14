@@ -400,12 +400,19 @@ async function run() {
             .getAttributeNames()
             .filter((name) => name.startsWith("data-v-")),
         })),
-      }));
+      }))
+      .catch(() => null);
+    const visibleText = (
+      await page
+        .locator("body")
+        .innerText()
+        .catch(() => "")
+    ).slice(0, 1500);
     const failure = {
       passed: false,
       error: error.message,
       url: page.url().split("?")[0],
-      visibleText: (await page.locator("body").innerText()).slice(0, 1500),
+      visibleText,
       artifacts,
       pageErrors: errors,
       layout,
@@ -432,10 +439,12 @@ async function run() {
   }
 }
 
-async function main(runCheck = run) {
+async function main(runCheck = run, options = {}) {
   if (process.env.UX_E2E_EXTERNAL_SERVICES === "1" && !process.argv.includes("--preflight"))
     return runCheck();
   const root = path.resolve(__dirname, "../..");
+  const artifactRoot = options.root || root;
+  const ports = options.ports || [8009, 5179];
   for (const [command, args, hint] of [
     [
       path.join(root, "backend/.venv/bin/python"),
@@ -464,7 +473,7 @@ async function main(runCheck = run) {
   let spawnError;
   let passed = false;
   try {
-    for (const port of [8009, 5179]) {
+    for (const port of ports) {
       await new Promise((resolve, reject) => {
         const probe = net.createServer();
         probe.once("error", () =>
@@ -563,7 +572,7 @@ async function main(runCheck = run) {
       )
     );
     for (const log of logs) fs.closeSync(log);
-    retainArtifacts(artifacts, root, passed);
+    retainArtifacts(artifacts, artifactRoot, passed);
   }
 }
 

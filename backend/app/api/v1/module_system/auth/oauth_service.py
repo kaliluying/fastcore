@@ -169,7 +169,7 @@ async def _http_fetch(method: str, url: str, *, parse: str = "json", **kwargs: A
             return r.json()
         except json.JSONDecodeError:
             text = r.text
-            logger.error(f"OAuth 非 JSON 响应: {text[:500]}")
+            logger.error("OAuth 非 JSON 响应: {}", text[:500])
             raise CustomException(msg="OAuth 接口返回异常")
 
 

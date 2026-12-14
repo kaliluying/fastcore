@@ -26,7 +26,9 @@ test("日期格式常量只有一处定义", () => {
     const relative = path.relative(SRC, file);
     if (relative === OWNER) continue;
     const source = fs.readFileSync(file, "utf8");
-    const hits = FORMATS.filter((format) => source.includes(`"${format}"`));
+    const hits = FORMATS.filter((format) =>
+      [`"${format}"`, `'${format}'`, `\`${format}\``].some((literal) => source.includes(literal))
+    );
     if (hits.length) offenders.push(`${relative}: ${hits.join(", ")}`);
   }
   assert.deepEqual(offenders, [], "请改用 @/utils/common 的 DATE_FORMAT / DATE_TIME_FORMAT");

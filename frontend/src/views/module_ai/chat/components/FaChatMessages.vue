@@ -46,7 +46,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref, nextTick, watch, onMounted, onUnmounted } from "vue";
+import { ref, nextTick, watch, onUnmounted } from "vue";
 import { ElScrollbar } from "element-plus";
 import { t } from "@/locales";
 import WelcomeScreen from "./FaWelcomeScreen.vue";
@@ -144,16 +144,22 @@ const handleErrorClose = () => {
   emit("error-close");
 };
 
-onMounted(() => {
-  if (typeof ResizeObserver !== "undefined" && messagesListRef.value) {
-    listResizeObserver = new ResizeObserver(() => {
-      if (!isUserScrolledUp.value) {
-        scrollToBottom(false);
-      }
-    });
-    listResizeObserver.observe(messagesListRef.value);
-  }
-});
+watch(
+  messagesListRef,
+  (el) => {
+    listResizeObserver?.disconnect();
+    listResizeObserver = null;
+    if (el && typeof ResizeObserver !== "undefined") {
+      listResizeObserver = new ResizeObserver(() => {
+        if (!isUserScrolledUp.value) {
+          scrollToBottom(false);
+        }
+      });
+      listResizeObserver.observe(el);
+    }
+  },
+  { immediate: true }
+);
 
 onUnmounted(() => {
   listResizeObserver?.disconnect();

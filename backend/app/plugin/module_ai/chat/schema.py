@@ -5,7 +5,7 @@ from typing import Annotated, Any, Literal
 from fastapi import Query
 from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
 
-from app.core.base_params import BaseQueryParam, UserByQueryParam
+from app.core.base_params import BaseQueryParam
 from app.plugin.module_ai.config import validate_model_base_url
 
 from .runtime_logs import RuntimeLogQuerySchema
@@ -55,7 +55,7 @@ class ChatSessionUpdateSchema(BaseModel):
 
 
 @dataclass
-class ChatSessionQueryParam(BaseQueryParam, UserByQueryParam):
+class ChatSessionQueryParam(BaseQueryParam):
     """聊天会话列表查询。"""
 
     title: str | None = Query(None, description="Session title")

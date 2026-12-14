@@ -5,7 +5,7 @@
     :show-close="false"
     :mask="true"
     :z-index="3100"
-    append-to="body"
+    :append-to="teleport ?? 'body'"
     @change="handleChange"
     @finish="handleTourFinish"
     @close="handleTourClose"

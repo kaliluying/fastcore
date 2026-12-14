@@ -95,7 +95,7 @@ async def _write_login_log(
     except Exception as exc:
         if settings.DATABASE_TYPE == "sqlite":
             await db.rollback()
-        logger.warning(f"登录日志写入失败: {exc}")
+        logger.warning("登录日志写入失败: {}", exc)
 
 
 def _resolve_request_ip(request: Request) -> str:
@@ -431,8 +431,8 @@ class LoginService:
 
         try:
             session_data = json.loads(session_info)
-        except (TypeError, json.JSONDecodeError):
-            raise CustomException(msg="会话已失效，请重新登录")
+        except (TypeError, json.JSONDecodeError) as err:
+            raise CustomException(msg="会话已失效，请重新登录") from err
 
         user_id = session_data.get("user_id")
 
@@ -511,7 +511,7 @@ class LoginService:
 
         await delete_session_keys(redis, session_id)
 
-        logger.info(f"用户退出登录成功,会话编号:{session_id}")
+        logger.info("用户退出登录成功,会话编号:{}", session_id)
 
         return True
 
@@ -587,7 +587,7 @@ class AutoLoginService:
 
         from app.api.v1.module_system.user.model import UserModel
 
-        stmt = select(UserModel).where(UserModel.status == 0)
+        stmt = select(UserModel).where(UserModel.status == 0, UserModel.is_deleted.is_(False))
         stmt = stmt.order_by(UserModel.id)
         result = await db.execute(stmt)
         users = result.scalars().all()
@@ -614,7 +614,7 @@ class AutoLoginService:
 
         from app.api.v1.module_system.user.model import UserModel
 
-        stmt = select(UserModel).where(UserModel.id == user_id)
+        stmt = select(UserModel).where(UserModel.id == user_id, UserModel.is_deleted.is_(False))
         result = await db.execute(stmt)
         user = result.scalar_one_or_none()
 
@@ -641,7 +641,7 @@ class AutoLoginService:
             expire=cls.TOKEN_EXPIRE,
         )
 
-        logger.info(f"创建免登录Token成功,用户:{user.username}")
+        logger.info("创建免登录Token成功,用户:{}", user.username)
 
         return AutoLoginTokenSchema(
             token=token,
@@ -678,7 +678,7 @@ class AutoLoginService:
         token_data = json.loads(token_data_str)
         user_id = token_data.get("user_id")
 
-        stmt = select(UserModel).where(UserModel.id == user_id)
+        stmt = select(UserModel).where(UserModel.id == user_id, UserModel.is_deleted.is_(False))
         result = await db.execute(stmt)
         user = result.scalar_one_or_none()
 
@@ -699,6 +699,6 @@ class AutoLoginService:
             remember=True,
         )
 
-        logger.info(f"用户{user.username}免登录成功")
+        logger.info("用户{}免登录成功", user.username)
 
         return jwt_token

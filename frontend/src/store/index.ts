@@ -28,12 +28,10 @@ export async function refreshAppCaches(opts: RefreshCacheOptions = {}) {
 
   const userStore = useUserStore(store);
 
-  const tasks: Promise<unknown>[] = [];
-
+  // 失败必须向上抛：调用方据此提示失败，而不是在旧权限/旧菜单上提示「刷新完成」。
   if (refreshUser) {
-    tasks.push(userStore.getUserInfo());
+    await userStore.getUserInfo();
   }
-  await Promise.allSettled(tasks);
 
   if (refreshRoutes) {
     const { refreshMenuAndRoutes } = await import("@/router/beforeEach");

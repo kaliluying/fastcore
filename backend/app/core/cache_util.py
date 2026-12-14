@@ -24,7 +24,12 @@ async def init(redis: Redis, prefix: str = "fastcore-cache", expire: int = 300, 
 
 
 def _build_key(namespace: str, func: Callable, *args: Any, **kwargs: Any) -> str:
-    raw = f"{func.__module__}:{func.__qualname__}:{args}:{kwargs}"
+    # AuthSchema 携带 Session/ORM/Redis 实例，repr 含内存地址，直接入 key 会永不命中；
+    # 用用户 id 区分身份，其余参数照常参与哈希。
+    auth = kwargs.pop("auth", None)
+    user = getattr(auth, "user", None)
+    identity = getattr(user, "id", "")
+    raw = f"{func.__module__}:{func.__qualname__}:{identity}:{args}:{kwargs}"
     return f"{_PREFIX}:{namespace}:{hashlib.md5(raw.encode()).hexdigest()}"
 
 

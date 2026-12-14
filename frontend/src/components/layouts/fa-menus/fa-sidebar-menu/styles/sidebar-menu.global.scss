@@ -325,6 +325,7 @@ $popup-menu-radius: 6px;
 
   /* ---------------------- 亮色主题菜单 ---------------------- */
   .el-menu-light {
+    @include theme-menu-base;
     @include menu-active(
       var(--fa-color-accent-text),
       color-mix(in srgb, var(--theme-color) 10%, var(--default-box-color))
@@ -443,8 +444,8 @@ $popup-menu-radius: 6px;
     }
 
     &.is-active {
-      color: #1f4fc4 !important;
-      background: #eaf0fe !important;
+      color: var(--fa-color-accent-text) !important;
+      background: var(--fa-active-color) !important;
       border-radius: var(--fa-radius-control);
 
       &::before {
@@ -467,7 +468,7 @@ $popup-menu-radius: 6px;
       }
 
       .menu-name {
-        color: #1f4fc4 !important;
+        color: var(--fa-color-accent-text) !important;
       }
     }
   }
@@ -475,13 +476,13 @@ $popup-menu-radius: 6px;
   .menu-icon {
     width: 28px;
     height: 28px;
-    background: #eef2f7;
+    background: var(--fa-color-surface-raised);
     border-radius: 8px;
   }
 }
 
 .dark .layout-sidebar .el-menu-dark:not(.el-menu--collapse) .el-menu-item.is-active {
-  background: #1a2540 !important;
+  background: color-mix(in srgb, var(--theme-color) 16%, var(--fa-color-surface)) !important;
   border-radius: var(--fa-radius-control);
 }
 

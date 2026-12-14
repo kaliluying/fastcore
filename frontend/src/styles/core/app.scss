@@ -246,7 +246,7 @@
   .page-content,
   .fa-table-card {
     border: 1px solid var(--fa-color-border) !important;
-    box-shadow: none !important;
+    box-shadow: var(--fa-soft-shadow) !important;
   }
 
   .layout-sidebar {
@@ -254,15 +254,15 @@
   }
 
   .fa-card {
-    @include fa-card-base(var(--fa-color-border));
+    @include fa-card-base(var(--fa-color-border), var(--fa-panel-shadow));
   }
 
   .fa-card-sm {
-    @include fa-card-base(var(--fa-color-border));
+    @include fa-card-base(var(--fa-color-border), var(--fa-soft-shadow));
   }
 
   .fa-card-xs {
-    @include fa-card-base(var(--fa-color-border));
+    @include fa-card-base(var(--fa-color-border), var(--fa-soft-shadow));
   }
 }
 

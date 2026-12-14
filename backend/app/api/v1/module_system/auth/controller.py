@@ -75,7 +75,7 @@ async def login_for_access_token_controller(
 ) -> JSONResponse | dict | LoginSchema:
     login_result = await LoginService.authenticate_user(request=request, redis=redis, login_form=login_form, db=db)
 
-    logger.info(f"用户{login_form.username}登录成功")
+    logger.info("用户{}登录成功", login_form.username)
 
     if settings.DOCS_URL in request.headers.get("referer", ""):
         return login_result

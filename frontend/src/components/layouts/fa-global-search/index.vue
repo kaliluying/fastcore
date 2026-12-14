@@ -47,7 +47,7 @@
 
         <div v-show="!searchVal && searchResult.length === 0 && historyResult.length > 0">
           <p class="text-xs text-g-500">{{ $t("search.historyTitle") }}</p>
-          <div class="mt-1.5 w-full">
+          <div class="history-result mt-1.5 w-full">
             <div
               class="box mt-2 h-12 cursor-pointer flex items-center justify-between rounded-custom-sm bg-g-200/80 px-4 text-sm text-g-800"
               v-for="(item, index) in historyResult"

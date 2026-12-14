@@ -183,6 +183,15 @@ export const AiChatAPI = {
 
 export default AiChatAPI;
 
+export interface ChatCitation {
+  id: string;
+  title: string;
+  snippet?: string;
+  knowledge_base_id?: number;
+  document_id?: number;
+  chunk_index?: number;
+}
+
 export interface ChatRunMessage {
   role?: string;
   content?: string;

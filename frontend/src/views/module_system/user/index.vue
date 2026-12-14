@@ -762,7 +762,7 @@ const rules = computed(() => ({
   ],
   mobile: [
     {
-      pattern: /^1[3|4|5|6|7|8|9][0-9]\d{8}$/,
+      pattern: /^1[3-9]\d{9}$/,
       message: t("system.user.mobileInvalid"),
       trigger: "blur",
     },

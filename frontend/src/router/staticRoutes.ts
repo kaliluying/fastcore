@@ -8,7 +8,8 @@
  */
 import type { AppRouteRecordRaw } from "@/utils/navigation";
 import type { AppRouteRecord } from "@/types/router";
-import { defineComponent, h, onMounted, ref } from "vue";
+import { defineComponent, h, onMounted, ref, withDirectives } from "vue";
+import { vLoading } from "element-plus";
 import { useRoute } from "vue-router";
 
 import { IFRAME_ROUTES_KEY } from "@/constants";
@@ -115,17 +116,20 @@ const IframeView = defineComponent({
     };
 
     return () =>
-      h("div", { class: "box-border w-full h-full", "v-loading": isLoading.value }, [
-        h("iframe", {
-          ref: iframeRef,
-          src: iframeUrl.value,
-          frameborder: "0",
-          sandbox: "allow-forms allow-popups allow-scripts",
-          referrerpolicy: "no-referrer",
-          class: "w-full h-full min-h-[calc(100vh-120px)] border-none",
-          onLoad: handleIframeLoad,
-        }),
-      ]);
+      withDirectives(
+        h("div", { class: "box-border w-full h-full" }, [
+          h("iframe", {
+            ref: iframeRef,
+            src: iframeUrl.value,
+            frameborder: "0",
+            sandbox: "allow-forms allow-popups allow-scripts",
+            referrerpolicy: "no-referrer",
+            class: "w-full h-full min-h-[calc(100vh-120px)] border-none",
+            onLoad: handleIframeLoad,
+          }),
+        ]),
+        [[vLoading, isLoading.value]]
+      );
   },
 });
 

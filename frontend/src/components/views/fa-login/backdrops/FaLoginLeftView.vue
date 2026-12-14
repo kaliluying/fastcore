@@ -2,7 +2,7 @@
 <template>
   <div class="login-left-view">
     <div v-if="!hideTopBranding" class="logo">
-      <FaLogo class="icon" size="46" :src="webLogoSrc" />
+      <FaLogo class="icon" size="46" />
       <div class="logo-title-wrap">
         <div class="logo-title-inline">
           <h1 class="title">{{ siteTitle }}</h1>
@@ -44,12 +44,12 @@
       ></div>
 
       <!-- 背景泡泡 -->
-      <div class="geo-element bg-bubble animate-scale-in" :style="'animation-delay: 0.5'"></div>
+      <div class="geo-element bg-bubble animate-scale-in" :style="'animation-delay: 0.5s'"></div>
 
       <!-- 太阳/月亮 -->
       <div
         class="geo-element circle-top-right animate-fade-in-down"
-        :style="'animation-delay: 0.5'"
+        :style="'animation-delay: 0.5s'"
         @click="themeAnimation"
       ></div>
 
@@ -95,18 +95,13 @@ import { themeAnimation } from "@/utils/ui";
 defineOptions({ name: "FaLoginLeftView" });
 
 interface Props {
-  hideContent?: boolean;
   /** 顶栏已展示 Logo/标题/版本时隐藏左侧重复顶栏 */
   hideTopBranding?: boolean;
 }
 
 withDefaults(defineProps<Props>(), {
-  hideContent: false,
   hideTopBranding: false,
 });
-
-/** 使用内置 Logo，站点名称取应用默认值 */
-const webLogoSrc = computed(() => undefined);
 
 const siteTitle = computed(() => AppConfig.systemInfo.name);
 

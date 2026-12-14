@@ -156,7 +156,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, onActivated, onMounted, reactive, ref } from "vue";
 import { useMediaQuery } from "@vueuse/core";
 import { ElMessage } from "element-plus";
 import { Search } from "@element-plus/icons-vue";
@@ -234,6 +234,9 @@ onMounted(async () => {
   await loadBases();
   applyRouteQuery();
 });
+
+// KeepAlive 缓存后 onMounted 不再触发，激活时重新应用路由 query。
+onActivated(applyRouteQuery);
 </script>
 
 <style scoped>

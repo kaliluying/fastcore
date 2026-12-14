@@ -24,15 +24,21 @@ export class MenuProcessor {
     return [];
   }
 
-  private filterEmptyMenus(menuList: AppRouteRecord[]): AppRouteRecord[] {
+  filterEmptyMenus(menuList: AppRouteRecord[]): AppRouteRecord[] {
     return menuList
       .map((item) => {
         if (item.children && item.children.length > 0) {
           const filteredChildren = this.filterEmptyMenus(item.children);
-          return {
-            ...item,
-            children: filteredChildren,
-          };
+          if (filteredChildren.length > 0) {
+            return {
+              ...item,
+              children: filteredChildren,
+            };
+          }
+          // 子菜单全部被过滤掉时必须连 children 键一起删掉，否则会带着空 children 进入路由校验。
+          const rest = { ...item };
+          delete rest.children;
+          return rest;
         }
         return item;
       })

@@ -31,6 +31,14 @@ class TestQueryAnalyzer:
         analysis = analyzer.analyze("文档编号ABC123")
         assert analysis.query_type == "exact"
 
+    def test_document_number_pattern_is_grouped(self):
+        """文档类编号必须整词命中，不能退化成单个汉字的字符类匹配。"""
+        analyzer = QueryAnalyzer()
+
+        assert analyzer.analyze("合同编号 HT2024").query_type == "exact"
+        # 旧写法 [文档|合同|协议|政策]\s*[号编码] 会把「文号 12」误判为精确查询。
+        assert analyzer.analyze("文号 12").query_type != "exact"
+
     def test_semantic_query_detection(self):
         """测试语义查询识别"""
         analyzer = QueryAnalyzer()

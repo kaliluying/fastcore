@@ -184,6 +184,47 @@ async def test_evaluation_persists_reusable_dataset_and_comparable_metrics(quali
         await service.evaluate(request)
 
 
+async def test_list_evaluations_total_and_pagination_match_visible_bases(quality_auth, monkeypatch):
+    visible_base = KnowledgeBaseModel(name="可见知识库", created_id=1)
+    hidden_base = KnowledgeBaseModel(name="已删除知识库", created_id=1)
+    quality_auth.db.add_all([visible_base, hidden_base])
+    await quality_auth.db.flush()
+    doc1 = KnowledgeDocumentModel(knowledge_base_id=visible_base.id, file_name="a.txt", file_type="txt", created_id=1)
+    doc2 = KnowledgeDocumentModel(knowledge_base_id=hidden_base.id, file_name="b.txt", file_type="txt", created_id=1)
+    quality_auth.db.add_all([doc1, doc2])
+    await quality_auth.db.flush()
+
+    async def retrieve(_self, data):
+        return {"retrieval_mode": "bm25", "results": []}
+
+    monkeypatch.setattr("app.plugin.module_ai.quality.service.KnowledgeService.query_retrieval", retrieve)
+    service = QualityService(quality_auth)
+    await service.evaluate(
+        EvaluationSchema(
+            name="评测一",
+            knowledge_base_ids=[visible_base.id],
+            cases=[{"query": "q1", "expected_document_ids": [doc1.id]}],
+        )
+    )
+    await service.evaluate(
+        EvaluationSchema(
+            name="评测二",
+            knowledge_base_ids=[hidden_base.id],
+            cases=[{"query": "q2", "expected_document_ids": [doc2.id]}],
+        )
+    )
+
+    hidden_base.is_deleted = True
+    await quality_auth.db.flush()
+
+    page1 = await service.list_evaluations(1, 1)
+    page2 = await service.list_evaluations(2, 1)
+    assert page1["total"] == 1
+    assert [item["name"] for item in page1["items"]] == ["评测一"]
+    assert page2["total"] == 1
+    assert page2["items"] == []
+
+
 def test_feedback_http_chain_requires_auth_and_commits_real_sql(ai_client, auth_headers):
     created = ai_client.post("/ai/chat/create", headers=auth_headers, json={"title": "反馈验收"})
     assert created.status_code == 200

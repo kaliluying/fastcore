@@ -175,7 +175,7 @@ class OnlineService:
             raise CustomException(msg="会话不存在或已下线", status_code=404)
 
         await delete_session_keys(redis, session_id)
-        logger.info(f"强制下线用户会话: {session_id}")
+        logger.info("强制下线用户会话: {}", session_id)
 
     @staticmethod
     async def delete_current_user_session(redis: Redis, user_id: int, session_id: str) -> None:
@@ -194,7 +194,7 @@ class OnlineService:
             raise CustomException(msg="会话不存在或无权操作", status_code=404)
 
         await delete_session_keys(redis, session_id)
-        logger.info(f"用户主动下线设备会话: user_id={user_id}, session_id={session_id}")
+        logger.info("用户主动下线设备会话: user_id={}, session_id={}", user_id, session_id)
 
     @staticmethod
     async def revoke_user_sessions(
@@ -248,7 +248,11 @@ class OnlineService:
             await RedisCURD(redis).clear(f"{RedisInitKeyConfig.REFRESH_TOKEN.key}:*")
             await RedisCURD(redis).clear(f"{RedisInitKeyConfig.USER_SESSION.key}:*")
 
-        logger.info(f"批量强制下线会话完成，共清理 {cleared_count} 条会话 (exclude_current={bool(exclude_session_id)})")
+        logger.info(
+            "批量强制下线会话完成，共清理 {} 条会话 (exclude_current={})",
+            cleared_count,
+            bool(exclude_session_id),
+        )
         return cleared_count
 
     @staticmethod

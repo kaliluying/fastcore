@@ -40,9 +40,10 @@ def get_http_router():
 
 def get_backup_sources() -> dict[str, Path]:
     from app.plugin.module_ai.config import settings
+    from app.plugin.module_ai.knowledge.document_lifecycle import UPLOAD_DIR
 
     return {
-        "knowledge": BASE_DIR / "storage" / "knowledge",
+        "knowledge": UPLOAD_DIR,
         "chroma": Path(settings.CHROMA_PERSIST_DIR),
         "bm25": Path(settings.BM25_INDEX_DIR or BASE_DIR / "data" / "bm25_index"),
     }

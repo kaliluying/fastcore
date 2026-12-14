@@ -12,7 +12,6 @@ import { ElMessage } from "element-plus";
 import { ResultEnum } from "@/enums/api/result.enum";
 import { Auth } from "@/utils/auth";
 import { redirectToLogin } from "@/utils/auth";
-import { $t } from "@/locales";
 
 declare module "axios" {
   interface AxiosRequestConfig {
@@ -93,62 +92,6 @@ export class HttpError extends Error {
       method: this.method,
       stack: this.stack,
     };
-  }
-}
-
-const getErrorMessage = (status: number): string => {
-  const errorMap: Record<number, string> = {
-    [ApiStatus.unauthorized]: "httpMsg.unauthorized",
-    [ApiStatus.forbidden]: "httpMsg.forbidden",
-    [ApiStatus.notFound]: "httpMsg.notFound",
-    [ApiStatus.methodNotAllowed]: "httpMsg.methodNotAllowed",
-    [ApiStatus.requestTimeout]: "httpMsg.requestTimeout",
-    [ApiStatus.internalServerError]: "httpMsg.internalServerError",
-    [ApiStatus.badGateway]: "httpMsg.badGateway",
-    [ApiStatus.serviceUnavailable]: "httpMsg.serviceUnavailable",
-    [ApiStatus.gatewayTimeout]: "httpMsg.gatewayTimeout",
-  };
-
-  return $t(errorMap[status] || "httpMsg.internalServerError");
-};
-
-export function handleError(error: AxiosError<ApiResponse>): never {
-  if (error.code === "ERR_CANCELED") {
-    console.warn("Request cancelled:", error.message);
-    throw new HttpError($t("httpMsg.requestCancelled"), ApiStatus.error);
-  }
-
-  const statusCode = error.response?.status;
-  const errorMessage = error.response?.data?.msg || error.message;
-  const requestConfig = error.config;
-
-  if (!error.response) {
-    throw new HttpError($t("httpMsg.networkError"), ApiStatus.error, {
-      url: requestConfig?.url,
-      method: requestConfig?.method?.toUpperCase(),
-    });
-  }
-
-  const message = statusCode
-    ? getErrorMessage(statusCode)
-    : errorMessage || $t("httpMsg.requestFailed");
-  throw new HttpError(message, statusCode || ApiStatus.error, {
-    data: error.response.data,
-    url: requestConfig?.url,
-    method: requestConfig?.method?.toUpperCase(),
-  });
-}
-
-export function showError(error: HttpError, showMessage: boolean = true): void {
-  if (showMessage) {
-    ElMessage.error(error.message);
-  }
-  console.error("[HTTP Error]", error.toLogData());
-}
-
-export function showSuccess(message: string, showMessage: boolean = true): void {
-  if (showMessage) {
-    ElMessage.success(message);
   }
 }
 

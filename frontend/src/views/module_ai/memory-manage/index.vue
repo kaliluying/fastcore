@@ -159,9 +159,6 @@
 </template>
 
 <script setup lang="ts">
-/** 提取异步错误信息；ElMessageBox 取消会以字符串 "cancel" 拒绝，由调用方过滤。 */
-const resolveErrorMessage = (error: unknown, fallback: string): string =>
-  error instanceof Error && error.message ? error.message : fallback;
 import { ref, reactive, computed, watch } from "vue";
 import { useMediaQuery } from "@vueuse/core";
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
@@ -356,9 +353,8 @@ async function handleBatchDelete() {
     ElMessage.success(t("ai.memoryManage.batchDeleteSuccess"));
     selectedIds.value = [];
     loadData();
-  } catch (error) {
-    if (error !== "cancel")
-      ElMessage.error(resolveErrorMessage(error, t("ai.memoryManage.deleteFailed")));
+  } catch {
+    /* 取消确认或已由全局 HTTP 拦截器提示 */
   } finally {
     batchDeleting.value = false;
   }
@@ -374,16 +370,14 @@ async function handleDeleteOne(row: AiMemoryItem) {
     await AiMemoryAPI.delete([row.id]);
     ElMessage.success(t("ai.common.deleteSuccess"));
     loadData();
-  } catch (error) {
-    if (error !== "cancel")
-      ElMessage.error(resolveErrorMessage(error, t("ai.memoryManage.deleteFailed")));
+  } catch {
+    /* 取消确认或已由全局 HTTP 拦截器提示 */
   }
 }
 
 // ── 对话框 ──
 const dialogVisible = reactive({
   visible: false,
-  title: "",
   type: "create" as "create" | "update",
 });
 const dialogTitle = computed(() =>
@@ -412,7 +406,6 @@ const formRules = computed<FormRules>(() => ({
 
 function handleAdd() {
   dialogVisible.type = "create";
-  dialogVisible.title = t("ai.memoryManage.createDialogTitle");
   formData.memory_type = "fact";
   formData.category = null;
   formData.key = "";
@@ -425,7 +418,6 @@ function handleAdd() {
 
 function handleEdit(row: AiMemoryItem) {
   dialogVisible.type = "update";
-  dialogVisible.title = t("ai.memoryManage.editDialogTitle");
   formData.memory_type = row.memory_type;
   formData.category = row.category;
   formData.key = row.key;
@@ -468,8 +460,8 @@ async function handleDialogConfirm() {
     }
     dialogVisible.visible = false;
     loadData();
-  } catch (error) {
-    ElMessage.error(resolveErrorMessage(error, t("ai.memoryManage.operationFailed")));
+  } catch {
+    /* 错误提示已由全局 HTTP 拦截器统一展示 */
   } finally {
     submitLoading.value = false;
   }
@@ -482,8 +474,8 @@ async function handleToggleActive(row: AiMemoryItem, val: boolean) {
       val ? t("ai.memoryManage.enabledSuccess") : t("ai.memoryManage.disabledSuccess")
     );
     row.is_active = val;
-  } catch (error) {
-    ElMessage.error(resolveErrorMessage(error, t("ai.memoryManage.toggleFailed")));
+  } catch {
+    /* 错误提示已由全局 HTTP 拦截器统一展示 */
   }
 }
 

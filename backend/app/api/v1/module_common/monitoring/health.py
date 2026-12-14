@@ -37,7 +37,7 @@ async def _check_database() -> DependencyStatus:
         latency = (time.perf_counter() - start) * 1000
         return DependencyStatus(status=1, enabled=True, latency_ms=round(latency, 2))
     except Exception as e:
-        logger.warning(f"数据库健康检查失败: {e}")
+        logger.warning("数据库健康检查失败: {}", e)
         return DependencyStatus(status=0, enabled=True)
 
 
@@ -56,7 +56,7 @@ async def _check_redis(request: Request) -> DependencyStatus:
         latency = (time.perf_counter() - start) * 1000
         return DependencyStatus(status=1, enabled=True, latency_ms=round(latency, 2))
     except Exception as e:
-        logger.warning(f"Redis 健康检查失败: {e}")
+        logger.warning("Redis 健康检查失败: {}", e)
         return DependencyStatus(status=0, enabled=True)
 
 

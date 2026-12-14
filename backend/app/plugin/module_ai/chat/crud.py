@@ -9,6 +9,7 @@ from typing import Any
 
 from sqlalchemy import delete, func, select, update
 
+from app.core.base_crud import build_conditions
 from app.core.base_schema import AuthSchema
 from app.core.logger import logger
 
@@ -106,11 +107,17 @@ class ChatSessionCRUD:
         limit: int,
         search: dict[str, Any] | None = None,
     ) -> tuple[list[ChatSession], int]:
+        search = search or {}
+        audit_conditions = {
+            key: search[key]
+            for key in ("created_time", "updated_time")
+            if search.get(key) is not None
+        }
         filters = [
             ChatSessionModel.user_id == self.user_id,
-            ChatSessionModel.is_deleted.is_(False),
+            *build_conditions(ChatSessionModel, audit_conditions),
         ]
-        if title := (search or {}).get("title"):
+        if title := search.get("title"):
             filters.append(ChatSessionModel.session_data["session_name"].as_string().like(f"%{title}%"))
         total = await self.db.scalar(select(func.count(ChatSessionModel.id)).where(*filters))
         result = await self.db.scalars(

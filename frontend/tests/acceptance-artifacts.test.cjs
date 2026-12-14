@@ -122,29 +122,49 @@ test("scoped checks stop on the first failure and retain a failed result", () =>
 });
 
 test("occupied acceptance port fails before running checks and retains the cause", async () => {
-  const root = path.resolve(__dirname, "../..");
-  const parent = path.join(root, ".local/acceptance");
-  fs.mkdirSync(parent, { recursive: true });
-  const before = new Set(fs.readdirSync(parent));
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), "acceptance-occupied-"));
   const server = net.createServer();
-  await new Promise((resolve, reject) => {
-    server.once("error", reject);
-    server.listen(8009, "127.0.0.1", resolve);
-  });
   let ran = false;
   try {
+    execFileSync("git", ["init", "-q"], { cwd: root });
+    execFileSync(
+      "git",
+      [
+        "-c",
+        "user.name=Fixture",
+        "-c",
+        "user.email=fixture@example.invalid",
+        "-c",
+        "core.hooksPath=/dev/null",
+        "commit",
+        "--allow-empty",
+        "-qm",
+        "fixture",
+      ],
+      { cwd: root }
+    );
+    await new Promise((resolve, reject) => {
+      server.once("error", reject);
+      server.listen(0, "127.0.0.1", resolve);
+    });
+    const occupiedPort = server.address().port;
+    const parent = path.join(root, ".local/acceptance");
     await assert.rejects(
-      runAcceptance(async () => {
-        ran = true;
-      }),
-      /port 8009 is occupied/
+      runAcceptance(
+        async () => {
+          ran = true;
+        },
+        { root, ports: [occupiedPort] }
+      ),
+      new RegExp(`port ${occupiedPort} is occupied`)
     );
     assert.equal(ran, false);
-    const name = fs.readdirSync(parent).find((entry) => !before.has(entry));
+    const name = fs.readdirSync(parent)[0];
     const result = JSON.parse(fs.readFileSync(path.join(parent, name, "acceptance-results.json")));
     assert.equal(result.passed, false);
-    assert.match(result.error.message, /port 8009 is occupied/);
+    assert.match(result.error.message, new RegExp(`port ${occupiedPort} is occupied`));
   } finally {
-    await new Promise((resolve) => server.close(resolve));
+    if (server.listening) await new Promise((resolve) => server.close(resolve));
+    fs.rmSync(root, { recursive: true, force: true });
   }
 });

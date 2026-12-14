@@ -97,22 +97,11 @@ export function useMenuTreeTable(rawProps: MenuTreeTableProps) {
     }
   }
 
-  function findRawNode(id: number, nodes: MenuTreeNode[]): MenuTreeNode | undefined {
+  function findNode(id: number, nodes: MenuTreeNode[]): MenuTreeNode | undefined {
     for (const node of nodes) {
       if (node.id === id) return node;
       if (node.children) {
-        const found = findRawNode(id, node.children);
-        if (found) return found;
-      }
-    }
-    return undefined;
-  }
-
-  function findTableNode(id: number, nodes: MenuTreeNode[]): MenuTreeNode | undefined {
-    for (const node of nodes) {
-      if (node.id === id) return node;
-      if (node.children) {
-        const found = findTableNode(id, node.children);
+        const found = findNode(id, node.children);
         if (found) return found;
       }
     }
@@ -142,14 +131,14 @@ export function useMenuTreeTable(rawProps: MenuTreeTableProps) {
   }
 
   function getMenuBtns(row: MenuTreeNode): MenuTreeNode[] {
-    const fullNode = findRawNode(row.id, props.menuTree);
+    const fullNode = findNode(row.id, props.menuTree);
     if (!fullNode?.children) return [];
     return fullNode.children.filter((c) => isPermission(c.type));
   }
 
   function hasAnySelectedDescendant(node: MenuTreeNode): boolean {
     if ((checkedBtns.value[node.id]?.length ?? 0) > 0) return true;
-    const tableNode = findTableNode(node.id, tableData.value);
+    const tableNode = findNode(node.id, tableData.value);
     if (tableNode?.children) {
       for (const child of tableNode.children) {
         if (isDirOrMenu(child.type) && hasAnySelectedDescendant(child)) return true;
@@ -172,7 +161,7 @@ export function useMenuTreeTable(rawProps: MenuTreeTableProps) {
       return [];
     }
     return collectAncestorIds(props.menuTree, nodeId)
-      .map((id) => findTableNode(id, tableData.value))
+      .map((id) => findNode(id, tableData.value))
       .filter(Boolean) as MenuTreeNode[];
   }
 
@@ -194,7 +183,7 @@ export function useMenuTreeTable(rawProps: MenuTreeTableProps) {
   function cascadeSelect(node: MenuTreeNode) {
     permTableRef.value?.toggleRowSelection(node, true);
     collectBtnState(node);
-    const tableNode = findTableNode(node.id, tableData.value);
+    const tableNode = findNode(node.id, tableData.value);
     if (tableNode?.children) {
       for (const child of tableNode.children) {
         if (isDirOrMenu(child.type)) cascadeSelect(child);
@@ -205,7 +194,7 @@ export function useMenuTreeTable(rawProps: MenuTreeTableProps) {
   function cascadeDeselect(node: MenuTreeNode) {
     permTableRef.value?.toggleRowSelection(node, false);
     checkedBtns.value[node.id] = [];
-    const tableNode = findTableNode(node.id, tableData.value);
+    const tableNode = findNode(node.id, tableData.value);
     if (tableNode?.children) {
       for (const child of tableNode.children) {
         if (isDirOrMenu(child.type)) cascadeDeselect(child);
@@ -262,7 +251,7 @@ export function useMenuTreeTable(rawProps: MenuTreeTableProps) {
 
   function onSelect(selection: MenuTreeNode[], row: MenuTreeNode) {
     if (isHandlingCascade.value || !parentChildLinked.value) return;
-    const tableRow = findTableNode(row.id, tableData.value);
+    const tableRow = findNode(row.id, tableData.value);
     if (!tableRow) return;
     const isSelected = selection.some((r) => r.id === tableRow.id);
     withCascadeGuard(() => {

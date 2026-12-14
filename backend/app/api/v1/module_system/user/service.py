@@ -1,3 +1,4 @@
+import asyncio
 import io
 import secrets
 from collections.abc import Sequence
@@ -126,6 +127,8 @@ class UserService:
     async def create(self, data: UserCreateSchema) -> UserOutSchema:
         if not data.username:
             raise CustomException(msg="用户名不能为空")
+        if not data.password:
+            raise CustomException(msg="密码不能为空")
         if data.is_superuser:
             raise CustomException(msg="不允许创建超级管理员")
         if data.role_ids:
@@ -135,7 +138,7 @@ class UserService:
             raise CustomException(msg="已存在相同用户名称的账号")
 
         if data.password:
-            data.password = PwdUtil.hash_password(password=data.password)
+            data.password = await asyncio.to_thread(PwdUtil.hash_password, password=data.password)
         user_dict = data.model_dump(exclude_unset=True, exclude={"role_ids"})
         new_user = await UserCRUD(self.auth).create(data=user_dict)
         if data.role_ids and len(data.role_ids) > 0:
@@ -362,10 +365,12 @@ class UserService:
         user = await UserCRUD(self.auth).get(id=self.auth.user.id)
         if not user:
             raise CustomException(msg="该数据不存在")
-        if not PwdUtil.verify_password(plain_password=data.old_password, password_hash=user.password):
+        if not await asyncio.to_thread(
+            PwdUtil.verify_password, plain_password=data.old_password, password_hash=user.password
+        ):
             raise CustomException(msg="原密码输入错误")
 
-        new_password_hash = PwdUtil.hash_password(password=data.new_password)
+        new_password_hash = await asyncio.to_thread(PwdUtil.hash_password, password=data.new_password)
         new_user = await UserCRUD(self.auth).change_password(id=user.id, password_hash=new_password_hash)
         await self._schedule_user_cleanup(revoke_user_ids=[user.id])
         return UserOutSchema.model_validate(new_user)
@@ -381,7 +386,7 @@ class UserService:
         if user.is_superuser:
             raise CustomException(msg="超级管理员密码不能重置")
 
-        new_password_hash = PwdUtil.hash_password(password=data.password)
+        new_password_hash = await asyncio.to_thread(PwdUtil.hash_password, password=data.password)
         new_user = await UserCRUD(self.auth).change_password(id=data.id, password_hash=new_password_hash)
         await self._schedule_user_cleanup(revoke_user_ids=[data.id])
         return UserOutSchema.model_validate(new_user)
@@ -521,7 +526,7 @@ class UserService:
                             temporary_password = secrets.token_urlsafe(9)
                             new_user_data = {
                                 **user_data,
-                                "password": PwdUtil.hash_password(temporary_password),
+                                "password": await asyncio.to_thread(PwdUtil.hash_password, temporary_password),
                                 "must_change_password": True,
                             }
                             user_create_schema = UserCreateSchema(**new_user_data)
@@ -568,7 +573,7 @@ class UserService:
             }
 
         except Exception as e:
-            logger.error(f"批量导入用户失败: {e!s}")
+            logger.error("批量导入用户失败: {}", e)
             raise CustomException(msg=f"导入失败: {e!s}") from e
 
     @staticmethod

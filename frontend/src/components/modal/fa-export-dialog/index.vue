@@ -141,9 +141,10 @@ const exportsFormRules = computed<FormRules>(() => ({
   origin: [{ required: true, message: t("exportDialog.originRequired") }],
 }));
 
-// 表格列
+// 表格列（拷贝后再补默认值，避免在 computed 内原地修改 props）
 const cols = computed(() =>
-  props.contentConfig.cols.map((col) => {
+  props.contentConfig.cols.map((rawCol) => {
+    const col = { ...rawCol };
     if (col.initFn) {
       col.initFn(col);
     }

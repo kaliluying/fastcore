@@ -195,7 +195,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from "vue";
+import { computed, nextTick, onMounted, reactive, ref } from "vue";
 import { ElMessage, ElMessageBox, type FormInstance, type FormRules } from "element-plus";
 import {
   Delete,
@@ -260,6 +260,7 @@ const openCreate = () => {
   editingId.value = null;
   Object.assign(form, { name: "", description: "", is_enabled: true });
   dialogVisible.value = true;
+  void nextTick(() => formRef.value?.clearValidate());
 };
 
 const openUpdate = (row: KnowledgeBase) => {
@@ -270,10 +271,12 @@ const openUpdate = (row: KnowledgeBase) => {
     is_enabled: row.is_enabled,
   });
   dialogVisible.value = true;
+  void nextTick(() => formRef.value?.clearValidate());
 };
 
 const submit = async () => {
-  await formRef.value?.validate();
+  const valid = await formRef.value?.validate().catch(() => false);
+  if (!valid) return;
   saving.value = true;
   try {
     let created: KnowledgeBase | undefined;
@@ -330,14 +333,18 @@ const handleRowAction = (command: string, row: KnowledgeBase) => {
 
 const remove = async (row: KnowledgeBase) => {
   if (!row.id) return;
-  await ElMessageBox.confirm(
-    t("ai.knowledge.deleteConfirmMessage", { name: row.name }),
-    t("ai.common.deleteConfirmTitle"),
-    { type: "warning" }
-  );
-  await KnowledgeAPI.deleteKnowledgeBase([row.id]);
-  ElMessage.success(t("ai.common.deleteSuccess"));
-  await loadData();
+  try {
+    await ElMessageBox.confirm(
+      t("ai.knowledge.deleteConfirmMessage", { name: row.name }),
+      t("ai.common.deleteConfirmTitle"),
+      { type: "warning" }
+    );
+    await KnowledgeAPI.deleteKnowledgeBase([row.id]);
+    ElMessage.success(t("ai.common.deleteSuccess"));
+    await loadData();
+  } catch (error: unknown) {
+    if (error === "cancel" || error === "close") return;
+  }
 };
 
 onMounted(loadData);

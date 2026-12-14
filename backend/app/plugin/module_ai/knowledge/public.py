@@ -38,14 +38,23 @@ class KnowledgeSearch(Protocol):
         ...
 
 
+async def visible_knowledge_base_ids(auth: Any, ids: list[int]) -> set[int]:
+    """返回请求 ID 中当前用户实际可见的知识库 ID 集合。"""
+    normalized = list(dict.fromkeys(ids))
+    if not normalized or not getattr(auth, "user", None) or not getattr(auth, "db", None):
+        return set(normalized)
+
+    visible = await KnowledgeBaseCRUD(auth).get_list(search={"id": ("in", normalized)})
+    return {item.id for item in visible}
+
+
 async def accessible_knowledge_base_ids(auth: Any, ids: list[int]) -> list[int]:
     """对请求中的 ID 去重，并拒绝调用方无权访问或不存在的知识库。"""
     normalized = list(dict.fromkeys(ids))
     if not normalized or not getattr(auth, "user", None) or not getattr(auth, "db", None):
         return normalized
 
-    visible = await KnowledgeBaseCRUD(auth).get_list(search={"id": ("in", normalized)})
-    visible_ids = {item.id for item in visible}
+    visible_ids = await visible_knowledge_base_ids(auth, normalized)
     if visible_ids != set(normalized):
         raise CustomException(msg="知识库不存在或无权访问", status_code=403)
     return normalized
@@ -104,4 +113,5 @@ __all__ = [
     "set_active_embedding_config",
     "sync_runtime_embedding_config",
     "validate_document_scope",
+    "visible_knowledge_base_ids",
 ]

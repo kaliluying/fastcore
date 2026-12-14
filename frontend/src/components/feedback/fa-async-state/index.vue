@@ -103,16 +103,10 @@ const defaultTitles = computed<Record<string, string>>(() => ({
 
   &--alert {
     display: flex;
-    flex-direction: column;
-    align-items: center;
-    padding: 32px 16px;
-    text-align: center;
-  }
-
-  &--alert {
     flex-direction: row;
     align-items: flex-start;
     justify-content: space-between;
+    padding: 32px 16px;
     text-align: left;
     background: var(--el-color-danger-light-9, #fef0f0);
     border: 1px solid var(--el-color-danger-light-5, #fab6b6);

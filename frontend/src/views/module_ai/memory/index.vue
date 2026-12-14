@@ -19,6 +19,7 @@
       :disabled-search="false"
       :default-expanded="false"
       include-audit
+      :audit-item-options="{ showCreatedBy: false, showUpdatedBy: false }"
       @search="handleSearchBarSearch"
       @reset="onResetSearch"
     />
@@ -192,24 +193,25 @@ import { t } from "@/locales";
 
 type MemorySearchForm = {
   title?: string;
-  created_at?: string[];
-  updated_at?: string[];
+  created_time?: string[];
+  updated_time?: string[];
 };
 
 const isNarrowViewport = useMediaQuery("(max-width: 640px)");
 
 function buildMemoryReplaceParams(u: MemorySearchForm): Record<string, unknown> {
+  const range = (v?: string[]) => (Array.isArray(v) && v.length === 2 ? v : undefined);
   return {
     title: u.title,
-    created_at: Array.isArray(u.created_at) && u.created_at.length === 2 ? u.created_at : undefined,
-    updated_at: Array.isArray(u.updated_at) && u.updated_at.length === 2 ? u.updated_at : undefined,
+    created_time: range(u.created_time),
+    updated_time: range(u.updated_time),
   };
 }
 
 const searchForm = ref<MemorySearchForm>({
   title: undefined,
-  created_at: undefined,
-  updated_at: undefined,
+  created_time: undefined,
+  updated_time: undefined,
 });
 
 const showSearchBar = ref(true);
@@ -417,8 +419,8 @@ async function handleSearchBarSearch(params: MemorySearchForm) {
 async function onResetSearch() {
   searchForm.value = {
     title: undefined,
-    created_at: undefined,
-    updated_at: undefined,
+    created_time: undefined,
+    updated_time: undefined,
   };
   await resetSearchParams();
 }

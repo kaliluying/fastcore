@@ -6,9 +6,11 @@ conftest — 模块化 API 接口测试共享 fixture。
 - assert_route: 验证接口返回明确的预期状态码，异常直接失败
 """
 
+import math
 import os
 import sys
 import tempfile
+import time
 from collections.abc import AsyncGenerator
 from contextlib import asynccontextmanager
 from pathlib import Path
@@ -51,13 +53,34 @@ settings.CAPTCHA_ENABLE = False  # 测试环境关闭验证码
 
 _mock_redis_store: dict[bytes | str, bytes | str] = {}
 _mock_redis_sets: dict[str, set[str]] = {}
+# 真实 TTL：键过期必须真的取不到，否则会话/租约/去重键的过期逻辑在测试里永远测不出问题。
+_mock_redis_expiry: dict[str, float] = {}
 
 
 def _as_str(value: bytes | str) -> str:
     return value.decode("utf-8", errors="ignore") if isinstance(value, bytes) else str(value)
 
 
+def _expired(name: bytes | str) -> bool:
+    deadline = _mock_redis_expiry.get(_as_str(name))
+    if deadline is None or deadline > time.monotonic():
+        return False
+    _mock_redis_store.pop(name, None)
+    _mock_redis_expiry.pop(_as_str(name), None)
+    return True
+
+
+def _set_expiry(name: bytes | str, ex: int | float | None) -> None:
+    if ex:
+        seconds = ex.total_seconds() if hasattr(ex, "total_seconds") else float(ex)
+        _mock_redis_expiry[_as_str(name)] = time.monotonic() + seconds
+    else:
+        _mock_redis_expiry.pop(_as_str(name), None)
+
+
 def _redis_get(name: bytes | str) -> bytes | str | None:
+    if _expired(name):
+        return None
     return _mock_redis_store.get(name)
 
 
@@ -66,19 +89,22 @@ async def _redis_mget(*names: bytes | str | list[bytes | str] | tuple[bytes | st
         keys = names[0]
     else:
         keys = names
-    return [_mock_redis_store.get(k) for k in keys]
+    return [_redis_get(k) for k in keys]
 
 
-async def _redis_set(name: bytes | str, value: bytes | str, ex: int | None = None, nx: bool = False) -> bool | None:
-    if nx and name in _mock_redis_store:
+async def _redis_set(
+    name: bytes | str, value: bytes | str, ex: int | float | None = None, nx: bool = False
+) -> bool | None:
+    if nx and _redis_get(name) is not None:
         return None
     _mock_redis_store[name] = value
+    _set_expiry(name, ex)
     return True
 
 
 async def _redis_incr(name: bytes) -> int:
     """Increment a mock Redis counter using the same byte representation as Redis."""
-    current = _mock_redis_store.get(name, b"0")
+    current = _redis_get(name) or b"0"
     if isinstance(current, bytes):
         current = current.decode("utf-8")
     value = int(current) + 1
@@ -88,7 +114,10 @@ async def _redis_incr(name: bytes) -> int:
 
 async def _redis_getdel(name: bytes) -> bytes | None:
     """Atomically read and remove one mock Redis value."""
-    return _mock_redis_store.pop(name, None)
+    value = _redis_get(name)
+    _mock_redis_store.pop(name, None)
+    _mock_redis_expiry.pop(_as_str(name), None)
+    return value
 
 
 async def _redis_delete(*names: bytes | str) -> int:
@@ -96,12 +125,15 @@ async def _redis_delete(*names: bytes | str) -> int:
     for n in names:
         if _mock_redis_store.pop(n, None) is not None:
             count += 1
+        _mock_redis_expiry.pop(_as_str(n), None)
         if _mock_redis_sets.pop(_as_str(n), None) is not None:
             count += 1
     return count
 
 
 def _redis_keys(pattern: bytes | str | None = None) -> list[bytes | str]:
+    for key in list(_mock_redis_store):
+        _expired(key)
     if pattern in (None, "*", b"*"):
         return list(_mock_redis_store.keys())
     prefix = _as_str(pattern).replace("*", "")
@@ -142,26 +174,36 @@ async def _redis_smembers(name: bytes | str) -> set[str]:
 
 
 def _redis_exists(*names: bytes) -> int:
-    return sum(1 for n in names if n in _mock_redis_store)
+    return sum(1 for n in names if not _expired(n) and n in _mock_redis_store)
 
 
 def _redis_ttl(name: bytes) -> int:
-    return 3600 if name in _mock_redis_store else -2
+    if _expired(name) or name not in _mock_redis_store:
+        return -2
+    deadline = _mock_redis_expiry.get(_as_str(name))
+    if deadline is None:
+        return -1
+    return max(math.ceil(deadline - time.monotonic()), 1)
 
 
 async def _redis_expire(name: bytes, time: int) -> bool:
-    return name in _mock_redis_store
+    if _expired(name) or name not in _mock_redis_store:
+        return False
+    _set_expiry(name, time)
+    return True
 
 
 async def _redis_flushall(asynchronous: bool = False) -> bool:
     _mock_redis_store.clear()
     _mock_redis_sets.clear()
+    _mock_redis_expiry.clear()
     return True
 
 
 async def _redis_flushdb(asynchronous: bool = False) -> bool:
     _mock_redis_store.clear()
     _mock_redis_sets.clear()
+    _mock_redis_expiry.clear()
     return True
 
 
@@ -200,7 +242,7 @@ def _redis_info(section: str | None = None) -> dict:
 
 
 def _redis_dbsize() -> int:
-    return len(_mock_redis_store)
+    return len(_redis_keys())
 
 
 _mock_redis = AsyncMock()
@@ -231,10 +273,6 @@ _mock_redis.hdel = AsyncMock(side_effect=_redis_hdel)
 _mock_redis.info = AsyncMock(side_effect=_redis_info)
 _mock_redis.dbsize = AsyncMock(side_effect=_redis_dbsize)
 
-patch("redis.asyncio.Redis.from_url", return_value=_mock_redis).start()
-patch("app.init_app.FastAPILimiter.init", new=AsyncMock()).start()
-patch("app.init_app.FastAPILimiter.close", new=AsyncMock()).start()
-
 # RateLimiter → no-op（需匹配 FastAPI 依赖注入签名）
 from fastapi_limiter.depends import RateLimiter
 from starlette.requests import Request
@@ -245,7 +283,15 @@ async def _noop_rate_limit(request: Request, response: Response) -> None:
     pass
 
 
-RateLimiter.__call__ = _noop_rate_limit
+ORIGINAL_RATE_LIMITER_CALL = RateLimiter.__call__
+_CONFTEST_PATCHES: list[Any] = [
+    patch("redis.asyncio.Redis.from_url", return_value=_mock_redis),
+    patch("app.init_app.FastAPILimiter.init", new=AsyncMock()),
+    patch("app.init_app.FastAPILimiter.close", new=AsyncMock()),
+    patch.object(RateLimiter, "__call__", _noop_rate_limit),
+]
+for _patcher in _CONFTEST_PATCHES:
+    _patcher.start()
 
 # ============================================================
 # 精简 lifespan — 仅做数据库初始化
@@ -311,6 +357,14 @@ _ai_app.router.lifespan_context = _test_lifespan
 # ============================================================
 # Fixtures
 # ============================================================
+
+
+@pytest.fixture(autouse=True)
+def _reset_mock_redis() -> None:
+    """每个测试从干净缓存开始，避免会话/缓存/去重键跨测试泄漏。"""
+    _mock_redis_store.clear()
+    _mock_redis_sets.clear()
+    _mock_redis_expiry.clear()
 
 
 @pytest.fixture(scope="session")
@@ -442,3 +496,9 @@ def create_user_with_permissions(
     )
     assert user_resp.status_code == 200, user_resp.text
     return user_resp.json()["data"]["id"], role_id, username, password
+
+
+def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
+    """测试会话结束时恢复模块级补丁，避免跨进程复用或同进程后续运行污染全局状态。"""
+    for patcher in reversed(_CONFTEST_PATCHES):
+        patcher.stop()

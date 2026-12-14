@@ -72,7 +72,8 @@ export function useTheme() {
     const currentTheme = AppConfig.systemThemeStyles[theme as keyof SystemThemeTypes];
 
     if (currentTheme) {
-      el.setAttribute("class", currentTheme.className);
+      // 切换而不是整体覆盖 class，否则会清掉 color-weak 等可访问性类。
+      el.classList.toggle("dark", currentTheme.className === SystemThemeEnum.DARK);
     }
 
     settingStore.setGlopTheme(theme, themeMode);
@@ -134,20 +135,14 @@ export function initializeTheme() {
     // 设置主题 class
     const currentTheme = AppConfig.systemThemeStyles[actualTheme as keyof SystemThemeTypes];
     if (currentTheme) {
-      el.setAttribute("class", currentTheme.className);
+      el.classList.toggle("dark", currentTheme.className === SystemThemeEnum.DARK);
     }
 
     // 设置主题颜色
     setElementThemeColor(settingStore.systemThemeColor!, settingStore.isDark);
 
-    // 设置圆角
-    const radius = Number(settingStore.customRadius);
-    const normalizedRadius =
-      Number.isFinite(radius) && radius > 0.5 ? "0.5" : settingStore.customRadius;
-    if (normalizedRadius !== settingStore.customRadius) {
-      settingStore.customRadius = normalizedRadius;
-    }
-    document.documentElement.style.setProperty("--custom-radius", `${normalizedRadius}rem`);
+    // 设置圆角（复用 store 归一化逻辑）
+    settingStore.setCustomRadius(settingStore.customRadius);
   };
 
   // 应用主题

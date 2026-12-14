@@ -49,7 +49,7 @@
                   </span>
                   <FaSvgIcon
                     icon="ri:arrow-right-s-line"
-                    class="ubmenu-arrow ml-auto mr-0 text-base text-g-500 transition-transform duration-150"
+                    class="submenu-arrow ml-auto mr-0 text-base text-g-500 transition-transform duration-150"
                   />
                 </div>
                 <ul

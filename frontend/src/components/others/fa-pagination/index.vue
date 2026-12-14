@@ -34,7 +34,6 @@ interface Props {
   pagerCount?: number;
   /** 分页器尺寸（透传 ElPagination） */
   size?: "" | "default" | "small" | "large";
-  autoScroll?: boolean;
   hidden?: boolean;
 }
 
@@ -46,7 +45,6 @@ const props = withDefaults(defineProps<Props>(), {
   disabled: false,
   pagerCount: undefined,
   size: undefined,
-  autoScroll: true,
   hidden: false,
 });
 

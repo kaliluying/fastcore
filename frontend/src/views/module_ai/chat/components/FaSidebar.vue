@@ -24,7 +24,6 @@
               :aria-label="t('ai.sidebar.searchAria')"
               :prefix-icon="Search"
               clearable
-              @input="handleSearch"
             />
           </div>
           <div class="history-groups">
@@ -182,9 +181,8 @@ const groupedSessions = computed<SessionGroup[]>(() => {
   const earlierSessions: ChatSession[] = [];
 
   filteredSessions.value.forEach((session) => {
-    if (!session.updated_at) return;
-    // Unix 时间戳（秒）转换为毫秒
-    const updatedTime = session.updated_at * 1000;
+    // 历史数据可能没有 updated_at，归入「更早」而不是直接丢弃。
+    const updatedTime = session.updated_at ? session.updated_at * 1000 : 0;
 
     if (updatedTime >= todayStart) {
       todaySessions.push(session);
@@ -221,8 +219,6 @@ const groupedSessions = computed<SessionGroup[]>(() => {
 
   return groups;
 });
-
-const handleSearch = () => {};
 
 const toggleGroup = (groupId: string) => {
   const newCollapsed = new Set(collapsedGroups.value);

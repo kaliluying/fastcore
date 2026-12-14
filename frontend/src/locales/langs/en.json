@@ -497,7 +497,12 @@
       "liteVersion": "Lite Version",
       "oldVersion": "v2.6.1 Version"
     },
-    "home": "Home"
+    "home": "Home",
+    "group": {
+      "overview": "Overview",
+      "system": "System",
+      "ai": "AI Hub"
+    }
   },
   "table": {
     "form": {

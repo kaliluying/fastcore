@@ -612,6 +612,7 @@ const {
   core: {
     apiFn: LoginLogAPI.list,
     apiParams: { page_no: 1, page_size: 10 },
+    immediate: false,
     columnsFactory: resolveStatusColumns<LoginLogTable>(() => [
       { type: "selection", width: 48, fixed: "left" },
       { type: "globalIndex", width: 56, label: t("system.crud.index") },
@@ -770,7 +771,7 @@ async function handleLoginBatchDelete() {
   }
 }
 
-// 修复：登录日志 tab 在组件挂载时数据已请求但 DOM 未就绪，首次切换到时重新请求
+// 仅在首次切换到登录日志页签时懒加载，避免挂载阶段重复请求
 const loginTabLoaded = ref(false);
 watch(activeTab, (tab) => {
   if (tab === "login" && !loginTabLoaded.value) {

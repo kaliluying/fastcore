@@ -1,3 +1,7 @@
+import type { ChatCitation } from "@/api/module_ai/chat";
+
+export type { ChatCitation };
+
 /** 聊天消息类型 */
 export interface ChatMessage {
   id: string;
@@ -45,15 +49,6 @@ export interface RuntimeLogResult {
   scanned_files?: string[];
   query?: RuntimeLogQuery;
   query_index?: number;
-}
-
-export interface ChatCitation {
-  id: string;
-  title: string;
-  snippet?: string;
-  knowledge_base_id?: number;
-  document_id?: number;
-  chunk_index?: number;
 }
 
 /** 上传文件类型 */

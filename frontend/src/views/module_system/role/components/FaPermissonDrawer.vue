@@ -15,7 +15,7 @@
             <h2>{{ t("system.role.dataScopeHeading") }}</h2>
             <p>{{ t("system.role.dataScopeHint") }}</p>
             <div class="mt-3">
-              <ElForm ref="dataFormRef" :model="permissionState">
+              <ElForm :model="permissionState">
                 <ElFormItem prop="data_scope">
                   <ElSelect
                     v-model="permissionState.data_scope"
@@ -96,7 +96,6 @@ const drawerVisible = computed({
   },
 });
 
-const dataFormRef = ref();
 const loading = ref(false);
 const rawMenuTree = ref<MenuTable[]>([]);
 const menuCheckedIds = ref<number[]>([]);

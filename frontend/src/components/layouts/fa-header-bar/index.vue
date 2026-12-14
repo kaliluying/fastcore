@@ -27,16 +27,9 @@
             @click="toHome"
             v-if="isTopMenu && showAppLogo"
           >
-            <FaLogo class="pl-4.5" :src="headerLogoSrc" />
+            <FaLogo class="pl-4.5" />
             <p v-if="width >= 1400" class="my-0 mx-2 ml-2 text-lg">{{ headerSystemName }}</p>
           </div>
-
-          <FaLogo
-            v-if="showAppLogo"
-            class="hidden! pl-3.5 overflow-hidden align-[-0.15em] fill-current"
-            :src="headerLogoSrc"
-            @click="toHome"
-          />
 
           <!-- 菜单按钮 -->
           <FaIconButton
@@ -181,9 +174,6 @@ const { width } = useWindowSize();
 const settingStore = useSettingsStore();
 const userStore = useUserStore();
 const menuStore = useMenuStore();
-
-/** 使用应用内置站点名称与 Logo */
-const headerLogoSrc = computed(() => undefined);
 
 const headerSystemName = computed(() => AppConfig.systemInfo.name);
 
@@ -359,10 +349,6 @@ html.dark .relative.box-border {
   :deep(.fa-icon-button) {
     min-width: 44px;
     min-height: 44px;
-  }
-
-  .logo2 {
-    display: block !important;
   }
 }
 

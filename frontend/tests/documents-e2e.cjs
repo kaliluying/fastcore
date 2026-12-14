@@ -255,6 +255,14 @@ doc.add_paragraph('AFTERTABLE7250');doc.save(out/'quotation.docx')
       )
     );
     assert.equal(sql.documents.length, 3);
+    assert.deepEqual(
+      [...sql.documents].sort((a, b) => a[0] - b[0]).map((item) => [item[0], item[1]]),
+      [
+        [original.id, "replaced.txt"],
+        [quote.id, "quotation.docx"],
+        [scan.id, "scanned.pdf"],
+      ].sort((a, b) => a[0] - b[0])
+    );
     assert.ok(sql.documents.every((item) => item[2] === "success" && item[3] == null));
     const final = await (await fetch(`${backend}/__ux_e2e/evidence`)).json();
     assert.equal(final.model_calls, 0);

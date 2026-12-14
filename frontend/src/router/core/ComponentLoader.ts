@@ -2,7 +2,8 @@
  * 组件加载器 —— 菜单字符串路径 → views 懒加载。
  * 菜单组件路径必须与实际视图目录一致，避免历史回退掩盖配置错误。
  */
-import { defineComponent, h, onMounted, ref } from "vue";
+import { defineComponent, h, onMounted, ref, withDirectives } from "vue";
+import { vLoading } from "element-plus";
 import { useRoute } from "vue-router";
 import { IframeRouteManager, ROUTE_COMPONENT_LAYOUT } from "../staticRoutes";
 
@@ -62,16 +63,19 @@ export class ComponentLoader {
             };
 
             return () =>
-              h("div", { class: "box-border w-full h-full", "v-loading": isLoading.value }, [
-                h("iframe", {
-                  src: iframeUrl.value,
-                  frameborder: "0",
-                  sandbox: "allow-forms allow-popups allow-scripts",
-                  referrerpolicy: "no-referrer",
-                  class: "w-full h-full min-h-[calc(100vh-120px)] border-none",
-                  onLoad: handleIframeLoad,
-                }),
-              ]);
+              withDirectives(
+                h("div", { class: "box-border w-full h-full" }, [
+                  h("iframe", {
+                    src: iframeUrl.value,
+                    frameborder: "0",
+                    sandbox: "allow-forms allow-popups allow-scripts",
+                    referrerpolicy: "no-referrer",
+                    class: "w-full h-full min-h-[calc(100vh-120px)] border-none",
+                    onLoad: handleIframeLoad,
+                  }),
+                ]),
+                [[vLoading, isLoading.value]]
+              );
           },
         })
       );

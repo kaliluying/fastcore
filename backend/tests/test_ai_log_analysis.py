@@ -187,10 +187,12 @@ async def test_chat_log_evidence_is_bounded_before_model_context(log_chat, monke
     events = await collect(auth)
     assert events[-1]["type"] == "done"
     result = next(event for event in events if event["type"] == "log_result")
-    assert result["returned_count"] == service.MAX_CHAT_LOG_ENTRIES and result["truncated"] is True
+    assert result["returned_count"] == 1 and result["truncated"] is True
     payload = json.loads(captured["messages"][-1].content)
-    assert len(payload["entries"]) == service.MAX_CHAT_LOG_ENTRIES
+    assert len(payload["entries"]) == 1
     assert all(len(entry["message"]) <= service.MAX_CHAT_LOG_ENTRY_CHARS for entry in payload["entries"])
+    # 单批累计上限：否则 100 条×64k 字符会把模型上下文撑爆。
+    assert sum(len(entry["message"]) for entry in payload["entries"]) <= service.MAX_CHAT_LOG_TOTAL_CHARS
 
 
 @pytest.mark.parametrize("scenario", ["ordinary", "logged-out", "missing-session", "revoked", "unavailable"])

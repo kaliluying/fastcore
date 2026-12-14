@@ -132,6 +132,9 @@ html.dark {
   --fa-soft-shadow: 0 1px 2px rgb(0 0 0 / 30%), 0 2px 6px rgb(0 0 0 / 18%);
   --fa-panel-shadow: 0 2px 4px rgb(0 0 0 / 28%), 0 10px 24px -4px rgb(0 0 0 / 32%);
   --fa-overlay-shadow: 0 8px 20px -4px rgb(0 0 0 / 42%), 0 24px 48px -8px rgb(0 0 0 / 52%);
+  --fa-focus-ring:
+    0 0 0 1px var(--fa-color-surface),
+    0 0 0 3.5px color-mix(in srgb, var(--theme-color) 28%, transparent);
 
   // Next-Gen Dark Tokens
   --fa-glass-bg: rgb(17 24 39 / 75%);

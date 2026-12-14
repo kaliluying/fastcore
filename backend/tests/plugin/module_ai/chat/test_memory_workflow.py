@@ -3,6 +3,7 @@ from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
+from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.plugin.module_ai.chat import service as chat_service
@@ -175,6 +176,12 @@ async def test_extracted_update_targets_owned_id_without_creating_memory(memory_
         assert memories[0]["category"] == "profile"
         assert memories[0]["is_active"] is active
         assert [entry["value"] for entry in await MemoryService.for_user(db, 2).get_active_memories()] == ["FOREIGN"]
+
+
+def test_extract_action_rejects_unknown_memory_type():
+    """提取动作的 memory_type 必须与创建/更新 schema 一样受约束，避免 LLM 返回值直接落库。"""
+    with pytest.raises(ValidationError):
+        MemoryExtractAction(action="create", key="偏好", value="简洁", memory_type="preference")
 
 
 def test_chat_only_wakes_workers_without_calling_the_provider(monkeypatch):
