@@ -35,6 +35,7 @@
 
 | 规则 | 谁在拦 |
 | --- | --- |
+| 后端日志调用禁止用 f-string 插值，改用 Loguru 参数化格式（`logger.info("text {}", value)`） | Ruff `G004` + `backend/scripts/check_ruff_baseline.py`，CI 同步运行 |
 | 后端布尔列过滤用 `.is_(False)` / `.is_(True)`，禁止 `== False` 比较 | `ruff` 的 `E712`（`backend/pyproject.toml`） |
 | 未使用的 `noqa` 必须删除，不为已忽略的规则写豁免 | `ruff` 的 `RUF100` |
 | 前端禁止 `any`，未知来源用 `unknown` 并收窄 | ESLint `no-restricted-syntax`（`TSAnyKeyword`，error） |
