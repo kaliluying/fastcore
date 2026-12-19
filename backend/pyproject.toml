@@ -127,6 +127,7 @@ extend-include = ["*.pyw"]
 select = [
     "FAST",
     "F",
+    "G",
     "E",
     "W",
     "I",
@@ -135,6 +136,7 @@ select = [
     "UP",
     "RUF100",
 ]
+logger-objects = ["app.core.logger.logger"]
 ignore = [
     "E501",  # 长行：ruff format 不拆分超长字符串/注释，测试用例与日志文案里仍有必要保留
     "B008",  # do not perform function calls in argument defaults
