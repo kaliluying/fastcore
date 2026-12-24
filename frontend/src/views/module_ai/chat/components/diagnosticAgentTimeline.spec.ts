@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import type { AgentEvent, AgentRun } from "@/api/module_ai/agent";
+import type { ChatAgentEvent as AgentEvent, ChatAgentRun as AgentRun } from "@/api/module_ai/chat";
 import {
   agentDuration,
   agentTimeline,

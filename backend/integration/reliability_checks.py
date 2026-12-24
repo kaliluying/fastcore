@@ -77,14 +77,9 @@ async def verify_reliability() -> dict:
         finally:
             concurrent -= 1
 
-    async def ordinary_routing(*_args, **_kwargs):
-        if False:
-            yield
-
     worker.get_cached_chat_model = lambda: SimpleNamespace(complete=complete)
     worker.async_validate_model_base_url = AsyncMock()
     chat.ChatService._validate_ai_config = staticmethod(AsyncMock(return_value=None))
-    chat.ChatService._stream_log_analysis = ordinary_routing
     chat.create_rag_chain = lambda **_: SimpleNamespace(ainvoke=AsyncMock(return_value="accepted"))
     settings.CAPTCHA_ENABLE = False
     settings.RATE_LIMITER_TIMES = 100

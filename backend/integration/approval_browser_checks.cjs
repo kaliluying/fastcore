@@ -93,17 +93,15 @@ export default (env) => {
     if (!(await menu.isVisible()))
       await page.locator(".el-sub-menu__title").filter({ hasText: "AI 知识库" }).click();
     await menu.click();
-    const entry = page.getByRole("button", { name: /诊断 Agent|诊断任务/ });
-    await entry.click();
-    const drawer = page.getByRole("dialog", { name: "诊断 Agent", exact: true });
-    await drawer.waitFor();
-    await drawer.getByRole("textbox", { name: "诊断目标", exact: true }).fill(`浏览器审批：删除分类 ${name}`);
-    const creation = page.waitForResponse((response) =>
-      response.url().endsWith("/ai/agent/runs") && response.request().method() === "POST");
-    await drawer.getByRole("button", { name: "开始诊断", exact: true }).click();
-    const created = await (await creation).json();
-    assert.equal(created.success, true, JSON.stringify(created));
-    const card = drawer.locator(".agent-approval");
+    const workspace = page.locator(".chat-workspace");
+    await workspace.waitFor();
+    await workspace.locator(".message-input textarea").fill(`浏览器审批：删除分类 ${name}`);
+    const streamReq = page.waitForResponse(
+      (response) => response.url().endsWith("/ai/chat/stream") && response.request().method() === "POST"
+    );
+    await workspace.getByRole("button", { name: "发送消息", exact: true }).click();
+    await streamReq;
+    const card = workspace.locator(".agent-approval").last();
     await card.waitFor({ timeout: 30000 });
     const cardText = await card.innerText();
     assert.match(cardText, /写操作：删除分类/);
@@ -112,23 +110,26 @@ export default (env) => {
     assert.match(cardText, /is_deleted/);
     assert.match(cardText, /影响对象：\d+/);
     assert.match(cardText, /等待你的批准/);
-    assert.equal(await drawer.locator(".agent-approval button", { hasText: "批准执行" }).isEnabled(), true);
+    assert.equal(await card.locator("button", { hasText: "批准执行" }).isEnabled(), true);
     results.beforeApproval = cardText;
-    await drawer.screenshot({ path: path.join(root, "approval-browser-pending.png"), animations: "disabled" });
-    const decision = page.waitForResponse((response) =>
-      response.url().includes("/approvals/") && response.request().method() === "POST");
-    await drawer.getByRole("button", { name: "批准执行", exact: true }).click();
+    await workspace.screenshot({ path: path.join(root, "approval-browser-pending.png"), animations: "disabled" });
+    const decision = page.waitForResponse(
+      (response) => response.url().includes("/ai/chat/agent-runs/") && response.url().includes("/approvals/") && response.request().method() === "POST"
+    );
+    await card.getByRole("button", { name: "批准执行", exact: true }).click();
     const decided = await (await decision).json();
     assert.equal(decided.success, true, JSON.stringify(decided));
     assert.equal(decided.data.status, "executed");
     await card.getByText("修改已执行", { exact: true }).waitFor({ timeout: 30000 });
-    await drawer.locator(".agent-result").waitFor({ timeout: 45000 });
-    assert.match(await drawer.locator(".agent-result").innerText(), /已按批准结果处理分类/);
-    assert.equal(await drawer.locator(".agent-approval button", { hasText: "批准执行" }).count(), 0,
-      "执行后不得再次显示批准按钮");
+    const answer = workspace.locator(".message-group.assistant .message-text").last();
+    await answer.filter({ hasText: "已按批准结果处理分类" }).waitFor({ timeout: 45000 });
+    assert.equal(
+      await card.locator("button", { hasText: "批准执行" }).count(),
+      0,
+      "执行后不得再次显示批准按钮"
+    );
     results.afterApproval = await card.innerText();
-    results.runId = created.data.run_id;
-    await drawer.screenshot({ path: path.join(root, "approval-browser-executed.png"), animations: "disabled" });
+    await workspace.screenshot({ path: path.join(root, "approval-browser-executed.png"), animations: "disabled" });
     assert.deepEqual(errors, []);
     results.requests = requests;
     fs.writeFileSync(path.join(root, "approval-browser-results.json"), JSON.stringify(results, null, 2));

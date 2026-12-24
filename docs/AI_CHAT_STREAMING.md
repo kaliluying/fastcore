@@ -4,20 +4,23 @@
 
 ## 请求与事件
 
-请求为 `ChatQuerySchema` JSON，包含 `request_id`、`message`、可选 `session_id`、`files`、`knowledge_base_ids` 和日志追问上下文。实际部署路径包含统一 API 前缀，例如 `/api/v1/ai/chat/stream`。请求仍使用 `module_ai:chat:ws` 权限码，避免已有角色失去聊天权限；旧 `/ai/chat/ws` 和 ticket 接口保留兼容。
+请求为 `ChatQuerySchema` JSON，包含 `request_id`、`message`、可选 `session_id`、`files`、`knowledge_base_ids`、`use_runtime_logs`、`allow_write_tools` 和日志追问上下文。实际部署路径包含统一 API 前缀，例如 `/api/v1/ai/chat/stream`。请求沿用 `module_ai:chat:ws` 权限码，所有主对话请求统一走 `chat_agent` 编排；审批后恢复与断线续流使用 `GET /ai/chat/agent-runs/{run_id}/stream?after_seq=0`。
 
-HTTP 200 响应为 `text/event-stream`。每个 `data:` 帧包含一条 JSON 事件并带回 `request_id`：
+HTTP 200 响应为 `text/event-stream`。每个 `data:` 帧包含一条 JSON 事件并带回 `request_id`（续流接口带回 `agent_run_id`）：
 
-| 事件                       | 含义                                          |
-| -------------------------- | --------------------------------------------- |
-| `stage`                    | 检索、生成、查询日志或分析阶段                |
-| `chunk`                    | 本次回答的文本片段                            |
-| `citations`                | 本次回答依据                                  |
-| `tool_call` / `log_result` | 日志工具调用与查询摘要                        |
-| `warning` / `error`        | 降级提示或失败原因                            |
-| `done`                     | 正常结束；可携带会话、回答或日志追问上下文 ID |
+| 事件                                      | 含义                                                                                        |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------- |
+| `agent_run`                               | 创建或命中幂等 Agent 任务（携带 `agent_run_id` 等）                                         |
+| `stage`                                   | 准备、检索、查询日志、分析或生成阶段                                                        |
+| `tool_started` / `tool_completed`         | 受限工具开始调用与完成回执（含脱敏参数与引用）                                              |
+| `analysis`                                | 工具轮次的公开分析摘要                                                                      |
+| `approval_required` / `approval_resolved` | 写操作暂停等待用户审批及审批执行/拒绝回执                                                   |
+| `chunk`                                   | 本次回答的文本片段                                                                          |
+| `citations`                               | 本次回答依据                                                                                |
+| `warning` / `error` / `cancelled`         | 降级提示、失败原因或任务已取消                                                              |
+| `done`                                    | 正常结束或暂停等待审批（携带 `session_id`、`run_id`、`agent_run_id`、`status`、`last_seq`） |
 
-普通对话只有在回答与引用完成数据库提交后才发送 `done`；日志分析沿用不保存到普通会话的规则。流关闭但未收到终态时，界面标记中断，并允许用户手动重试。已经收到 `done` 的回答不会因连接尾部错误被改为失败。
+普通对话只有在回答与引用完成数据库提交后才发送 `done`；含运行日志的轮次在 `ai_chat_session.runs` 中只保存 `agent_run_id` 指针，不落库日志正文与日志引用，并在详情读取时实时重验权限。流关闭但未收到终态时，界面标记中断，并允许用户手动重试。已经收到 `done` 的回答不会因连接尾部错误被改为失败。
 
 ## 生命周期与失败处理
 

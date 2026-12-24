@@ -20,7 +20,6 @@ required_modules = [
 ]
 
 routers = [
-  "agent.controller:AgentRouter",
   "chat.controller:ChatRouter",
   "knowledge.controller:KnowledgeRouter",
   "memory.controller:MemoryRouter",

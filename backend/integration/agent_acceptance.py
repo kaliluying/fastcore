@@ -288,7 +288,7 @@ def serve(port: int, mode: str):
                 async with async_db_session() as db:
                     await ensure_admin(db, PASSWORD)
                 (root / "admin-ready").touch()
-            logger.warning(f"{MARKER}: connection pool wait exceeded; consult the isolated runbook")
+            logger.warning("{}: connection pool wait exceeded; consult the isolated runbook", MARKER)
             (root / f"worker-start-{os.getpid()}.json").write_text(json.dumps({
                 "pid": os.getpid(), "mode": mode, "model_calls": runtime.MAX_MODEL_CALLS,
                 "tool_calls": runtime.MAX_TOOL_CALLS, "timeout": runtime.RUN_TIMEOUT,
@@ -464,14 +464,34 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
         token = data(client.post("/system/auth/login", data={"username": username, "password": password}))["access_token"]
         return {"Authorization": "Bearer " + token}
 
-    def create(goal, *, bases=None, logs=True, auth=None, request_id=None):
-        return data(client.post("/ai/agent/runs", headers=headers if auth is None else auth, json={
-            "request_id": request_id or secrets.token_hex(12), "goal": goal,
-            "knowledge_base_ids": bases or [], "use_runtime_logs": logs,
-        }))
+    def parse_sse(text: str) -> list[dict]:
+        return [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")]
+
+    def create(goal, *, bases=None, logs=True, auth=None, request_id=None, session_id=None):
+        req_headers = headers if auth is None else auth
+        body = {
+            "request_id": request_id or secrets.token_hex(12),
+            "message": goal,
+            "knowledge_base_ids": bases or [],
+            "use_runtime_logs": logs,
+            "allow_write_tools": False,
+        }
+        if session_id is not None:
+            body["session_id"] = session_id
+        with client.stream("POST", "/ai/chat/stream", headers=req_headers, json=body) as response:
+            assert response.status_code == 200, f"POST /ai/chat/stream: {response.status_code}"
+            for line in response.iter_lines():
+                if not line.startswith("data: "):
+                    continue
+                event = json.loads(line[6:])
+                if event.get("type") == "agent_run":
+                    return detail(event["agent_run_id"], auth=auth)
+                if event.get("type") == "error":
+                    raise AssertionError(event)
+        raise AssertionError("POST /ai/chat/stream ended without agent_run event")
 
     def detail(run_id, auth=None, after=0):
-        return data(client.get(f"/ai/agent/runs/{run_id}", headers=headers if auth is None else auth, params={"after_seq": after}))
+        return data(client.get(f"/ai/chat/agent-runs/{run_id}", headers=headers if auth is None else auth, params={"after_seq": after}))
 
     def terminal(run_id, status="succeeded", auth=None):
         def finished():
@@ -500,25 +520,25 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
         with httpx.Client(base_url=f"http://127.0.0.1:{port}", timeout=15, trust_env=False) as client:
             start()
             headers = login("admin")
-            assert client.get("/ai/agent/runs").status_code == 401
+            assert client.get("/ai/chat/agent-runs").status_code == 401
             defaults = json.loads((root / f"worker-start-{child.pid}.json").read_text())
             assert {key: defaults[key] for key in ("model_calls", "tool_calls", "attempts", "timeout", "lease")} == {
                 "model_calls": 6, "tool_calls": 10, "attempts": 3, "timeout": 180, "lease": 210,
             }
             for invalid in (
-                {"request_id": "invalid", "goal": " "},
-                {"request_id": "../path", "goal": "diagnose"},
-                {"request_id": "invalid", "goal": "diagnose", "use_runtime_logs": "true"},
-                {"request_id": "invalid", "goal": "diagnose", "knowledge_base_ids": [], "use_runtime_logs": False},
+                {"request_id": "invalid", "message": " "},
+                {"request_id": "../path", "message": "diagnose"},
             ):
-                assert client.post("/ai/agent/runs", headers=headers, json=invalid).status_code == 422
+                assert client.post("/ai/chat/stream", headers=headers, json=invalid).status_code == 422
             base_id = upload_base("Agent 隔离知识库", headers)
-            first = create(f"分析 {MARKER} 并结合日志和手册给出证据", bases=[base_id], request_id="idempotent")
-            duplicate = create(first["goal"], bases=[base_id], request_id="idempotent")
+            idemp_session = data(client.post("/ai/chat/create", headers=headers, json={"title": "幂等会话"}))["session_id"]
+            first = create(f"分析 {MARKER} 并结合日志和手册给出证据", bases=[base_id], request_id="idempotent", session_id=idemp_session)
+            duplicate = create(first["goal"], bases=[base_id], request_id="idempotent", session_id=idemp_session)
             assert duplicate["run_id"] == first["run_id"]
-            conflict = client.post("/ai/agent/runs", headers=headers, json={
-                "request_id": "idempotent", "goal": "different", "knowledge_base_ids": [base_id], "use_runtime_logs": True})
-            assert conflict.status_code == 409
+            conflict_events = parse_sse(client.post("/ai/chat/stream", headers=headers, json={
+                "request_id": "idempotent", "message": "different", "session_id": idemp_session,
+                "knowledge_base_ids": [base_id], "use_runtime_logs": True, "allow_write_tools": False}).text)
+            assert conflict_events[-1]["type"] == "error" and conflict_events[-1]["status_code"] == 409
             completed = terminal(first["run_id"])
             assert MARKER in completed["result"] and "[1]" in completed["result"]
             assert {item["source"] for item in completed["citations"]} == {"runtime-log", "knowledge-base"}
@@ -528,7 +548,7 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
             assert {item["data"].get("name") for item in completed["events"] if item["type"] == "tool_completed"} == {"query_runtime_logs", "search_knowledge"}
             tail = detail(first["run_id"], after=completed["last_seq"] - 1)
             assert len(tail["events"]) == 1
-            assert all(item["result"] is None and not item["citations"] for item in data(client.get("/ai/agent/runs", headers=headers)))
+            assert all(item["result"] is None and not item["citations"] for item in data(client.get("/ai/chat/agent-runs", headers=headers)))
             with engine.connect() as db:
                 assert db.execute(text("SELECT count(*) FROM ai_agent_run WHERE request_id='idempotent'")).scalar_one() == 1
                 assert db.execute(text("SELECT count(*) FROM ai_agent_event WHERE run_id=:id"), {"id": first["run_id"]}).scalar_one() == completed["last_seq"]
@@ -552,7 +572,7 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
             passed("real agent usage ledger and daily quota counter", {
                 "records": [{**row, "day": str(row["day"])} for row in usage], "daily_calls": daily_calls,
             })
-            cancel_completed = data(client.post(f"/ai/agent/runs/{first['run_id']}/cancel", headers=headers))
+            cancel_completed = data(client.post(f"/ai/chat/agent-runs/{first['run_id']}/cancel", headers=headers))
             assert cancel_completed["status"] == "succeeded"
             assert cancel_completed["result"] is None and cancel_completed["citations"] == []
             assert detail(first["run_id"])["result"] == completed["result"]
@@ -576,17 +596,25 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
                 barrier = threading.Barrier(6)
                 def submit(index):
                     barrier.wait(timeout=10)
-                    return client.post("/ai/agent/runs", headers=headers, json={
+                    with client.stream("POST", "/ai/chat/stream", headers=headers, json={
                         "request_id": "concurrent-same" if same_id else f"concurrent-{index}",
-                        "goal": f"ACCEPT_{'SAME' if same_id else 'CONCURRENT'} {MARKER}",
-                        "knowledge_base_ids": [base_id], "use_runtime_logs": True,
-                    })
+                        "message": f"ACCEPT_{'SAME' if same_id else 'CONCURRENT'} {MARKER}",
+                        "knowledge_base_ids": [base_id], "use_runtime_logs": True, "allow_write_tools": False,
+                    }) as response:
+                        for line in response.iter_lines():
+                            if not line.startswith("data: "):
+                                continue
+                            event = json.loads(line[6:])
+                            if event.get("type") == "agent_run":
+                                return (200, event["agent_run_id"])
+                            if event.get("type") == "error":
+                                return (event.get("status_code", 500), None)
+                    return (500, None)
                 with ThreadPoolExecutor(max_workers=6) as pool:
-                    responses = list(pool.map(submit, range(6)))
-                successful = [data(response) for response in responses if response.status_code == 200]
-                statuses = sorted(response.status_code for response in responses)
+                    results_list = list(pool.map(submit, range(6)))
+                statuses = sorted(status for status, _ in results_list)
                 assert statuses == ([200] * 6 if same_id else [200] * 3 + [409] * 3), statuses
-                run_ids = {item["run_id"] for item in successful}
+                run_ids = {run_id for status, run_id in results_list if status == 200 and run_id}
                 assert len(run_ids) == (1 if same_id else 3)
                 with engine.connect() as db:
                     count = db.execute(text("SELECT count(*) FROM ai_agent_run WHERE request_id " +
@@ -594,7 +622,7 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
                 assert count == len(run_ids)
                 gate("SAME" if same_id else "CONCURRENT")
                 for run_id in run_ids:
-                    assert data(client.post(f"/ai/agent/runs/{run_id}/cancel", headers=headers))["status"] == "cancelled"
+                    assert data(client.post(f"/ai/chat/agent-runs/{run_id}/cancel", headers=headers))["status"] == "cancelled"
                 (root / f"model-release-{'SAME' if same_id else 'CONCURRENT'}").touch()
                 passed("concurrent same request id creates exactly one SQL row" if same_id else
                        "concurrent active limit admits exactly three of six HTTP submissions",
@@ -607,17 +635,19 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
             for username, roles in (("agent-owner", [role["id"]]), ("agent-other", [role["id"]]), ("agent-denied", [])):
                 data(client.post("/system/user/create", headers=headers, json={"username": username, "name": username, "password": PASSWORD, "role_ids": roles}))
             owner, other, denied = (login(name) for name in ("agent-owner", "agent-other", "agent-denied"))
-            assert client.get("/ai/agent/runs", headers=denied).status_code == 403
-            assert client.post("/ai/agent/runs", headers=owner, json={"request_id": "log-denied", "goal": "logs", "use_runtime_logs": True}).status_code == 403
-            assert client.post("/ai/agent/runs", headers=owner, json={"request_id": "scope-denied", "goal": MARKER, "use_runtime_logs": False, "knowledge_base_ids": [base_id]}).status_code == 403
+            assert client.get("/ai/chat/agent-runs", headers=denied).status_code == 403
+            log_denied = parse_sse(client.post("/ai/chat/stream", headers=owner, json={"request_id": "log-denied", "message": "logs", "use_runtime_logs": True, "allow_write_tools": False}).text)
+            assert log_denied[-1]["type"] == "error" and log_denied[-1]["status_code"] == 403
+            scope_denied = parse_sse(client.post("/ai/chat/stream", headers=owner, json={"request_id": "scope-denied", "message": MARKER, "use_runtime_logs": False, "knowledge_base_ids": [base_id], "allow_write_tools": False}).text)
+            assert scope_denied[-1]["type"] == "error" and scope_denied[-1]["status_code"] == 403
             own_base = upload_base("普通用户自己的知识库", owner)
             own = create(MARKER, bases=[own_base], logs=False, auth=owner)
             own_done = terminal(own["run_id"], auth=owner)
             assert {item["source"] for item in own_done["citations"]} == {"knowledge-base"}
             for unauthorized in (other, headers):
-                assert client.get(f"/ai/agent/runs/{own['run_id']}", headers=unauthorized).status_code == 404
-                assert client.post(f"/ai/agent/runs/{own['run_id']}/cancel", headers=unauthorized).status_code == 404
-                assert all(item["run_id"] != own["run_id"] for item in data(client.get("/ai/agent/runs", headers=unauthorized)))
+                assert client.get(f"/ai/chat/agent-runs/{own['run_id']}", headers=unauthorized).status_code == 404
+                assert client.post(f"/ai/chat/agent-runs/{own['run_id']}/cancel", headers=unauthorized).status_code == 404
+                assert all(item["run_id"] != own["run_id"] for item in data(client.get("/ai/chat/agent-runs", headers=unauthorized)))
             passed("normal user permissions, own data scope, strict owner (including superadmin)", {"run_id": own["run_id"], "statuses": [401, 403, 404]})
 
             stop()
@@ -629,7 +659,7 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
 
             cancelled = create(f"ACCEPT_CANCEL {MARKER}")
             gate("CANCEL")
-            cancelled = data(client.post(f"/ai/agent/runs/{cancelled['run_id']}/cancel", headers=headers))
+            cancelled = data(client.post(f"/ai/chat/agent-runs/{cancelled['run_id']}/cancel", headers=headers))
             assert cancelled["status"] == "cancelled"
             (root / "model-release-CANCEL").touch()
             wait_until(lambda: (root / "model-returned-CANCEL").exists(), description="late provider response")
@@ -643,7 +673,7 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
             gate("LATE")
             before_cancel = detail(final_pending["run_id"])
             assert before_cancel["tool_calls"] == 2 and before_cancel["result"] is None
-            cancelled_final = data(client.post(f"/ai/agent/runs/{final_pending['run_id']}/cancel", headers=headers))
+            cancelled_final = data(client.post(f"/ai/chat/agent-runs/{final_pending['run_id']}/cancel", headers=headers))
             assert cancelled_final["result"] is None and cancelled_final["citations"] == []
             (root / "model-release-LATE").touch()
             wait_until(lambda: (root / "model-returned-LATE").exists(), description="late final diagnostic report")
@@ -676,7 +706,7 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
             logged_out = create(f"ACCEPT_LOGOUT {MARKER}", auth=temporary_session)
             gate("LOGOUT")
             data(client.post("/system/auth/logout", headers=temporary_session))
-            assert client.get("/ai/agent/runs", headers=temporary_session).status_code == 401
+            assert client.get("/ai/chat/agent-runs", headers=temporary_session).status_code == 401
             (root / "model-release-LOGOUT").touch()
             logged_out = terminal(logged_out["run_id"], status="failed")
             assert logged_out["tool_calls"] == 0 and logged_out["result"] is None
@@ -782,10 +812,12 @@ def run(database_types: list[str], *, browser=True) -> Path:
                                 BACKEND / "app/plugin/module_ai/chat/usage.py",
                                 BACKEND / "app/plugin/module_ai/plugin.toml",
                                 BACKEND / "app/alembic/versions/20261024_agent_runs.py",
-                                BACKEND.parent / "frontend/src/views/module_ai/chat/components/FaDiagnosticAgent.vue",
+                                BACKEND.parent / "frontend/src/views/module_ai/chat/components/FaAgentToolCard.vue",
+                                BACKEND.parent / "frontend/src/views/module_ai/chat/components/FaAgentApprovalCard.vue",
+                                BACKEND.parent / "frontend/src/views/module_ai/chat/components/chatAgentState.ts",
                                 BACKEND.parent / "frontend/src/views/module_ai/chat/components/diagnosticAgentTimeline.ts",
                                 BACKEND.parent / "frontend/src/views/module_ai/chat/index.vue",
-                                BACKEND.parent / "frontend/src/api/module_ai/agent.ts", SCRIPT,
+                                BACKEND.parent / "frontend/src/api/module_ai/chat.ts", SCRIPT,
                                 BACKEND / "integration/agent_browser_checks.cjs"]
                 metadata["source_sha256"] = {str(path.relative_to(BACKEND.parent)): hashlib.sha256(path.read_bytes()).hexdigest()
                                              for path in source_files if path.is_file()}

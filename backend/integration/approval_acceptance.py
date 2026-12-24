@@ -21,7 +21,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from agent_acceptance import PASSWORD, SCRIPT, Processes, provision, wait_until  # noqa: E402
+from agent_acceptance import PASSWORD, SCRIPT, Processes, provision, wait_until
 
 NAME = "AI 审批验收分类"
 STATE: dict[str, int] = {}
@@ -91,7 +91,7 @@ def model_server(port: int):
                 self.wfile.flush()
             except (BrokenPipeError, ConnectionResetError):
                 pass
-            except Exception as error:  # noqa: BLE001
+            except Exception as error:
                 print(f"model server error: {error}", flush=True)
                 self.send_error(500)
 
@@ -140,18 +140,30 @@ def verify(root: Path, environment: dict, port: int) -> list[str]:
         wait_until(ready, timeout=120, description="dev lifespan and migration")
         token = data(client.post("/system/auth/login", data={"username": "admin", "password": PASSWORD}))["access_token"]
         headers = {"Authorization": "Bearer " + token}
-        write_tools = data(client.get("/ai/agent/capabilities", headers=headers))["write_tools"]
-        assert "demo_category_create" in write_tools, write_tools
-        passed("capabilities expose the demo write tools", write_tools)
+
+        def parse_sse(text: str) -> list[dict]:
+            return [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")]
 
         def create(goal: str) -> str:
-            run = data(client.post("/ai/agent/runs", headers=headers, json={
-                "request_id": f"approval-{len(checks)}-{int(time.time() * 1000)}", "goal": goal,
-                "knowledge_base_ids": [], "use_runtime_logs": False}))
-            return run["run_id"]
+            response = client.post(
+                "/ai/chat/stream",
+                headers=headers,
+                json={
+                    "request_id": f"approval-{len(checks)}-{int(time.time() * 1000)}",
+                    "message": goal,
+                    "knowledge_base_ids": [],
+                    "use_runtime_logs": False,
+                    "allow_write_tools": True,
+                },
+            )
+            assert response.status_code == 200, f"POST /ai/chat/stream: {response.status_code}: {response.text[:400]}"
+            events = parse_sse(response.text)
+            run_event = next((item for item in events if item.get("type") == "agent_run"), None)
+            assert run_event and run_event.get("agent_run_id"), events
+            return str(run_event["agent_run_id"])
 
         def detail(run_id: str) -> dict:
-            return data(client.get(f"/ai/agent/runs/{run_id}", headers=headers))
+            return data(client.get(f"/ai/chat/agent-runs/{run_id}", headers=headers))
 
         def waiting(run_id: str) -> dict:
             def reached():
@@ -182,7 +194,7 @@ def verify(root: Path, environment: dict, port: int) -> list[str]:
         assert rows(f"SELECT id FROM demo_category WHERE name = '{NAME}'") == []
         passed("write tool paused before touching the database", pending["preview"]["summary"])
 
-        approved = data(client.post(f"/ai/agent/runs/{run_id}/approvals/{pending['approval_id']}",
+        approved = data(client.post(f"/ai/chat/agent-runs/{run_id}/approvals/{pending['approval_id']}",
                                     headers=headers, json={"decision": "approve"}))
         assert approved["status"] == "executed" and approved["run_status"] in {"pending", "running"}, approved
         finished(run_id)
@@ -191,7 +203,7 @@ def verify(root: Path, environment: dict, port: int) -> list[str]:
         STATE["id"] = created[0]["id"]
         passed("approval executed the create exactly once", created)
 
-        again = data(client.post(f"/ai/agent/runs/{run_id}/approvals/{pending['approval_id']}",
+        again = data(client.post(f"/ai/chat/agent-runs/{run_id}/approvals/{pending['approval_id']}",
                                  headers=headers, json={"decision": "approve"}))
         assert again["status"] == "executed" and again["run_status"] == "succeeded", again
         assert len(rows(f"SELECT id FROM demo_category WHERE name = '{NAME}'")) == 1
@@ -205,7 +217,7 @@ def verify(root: Path, environment: dict, port: int) -> list[str]:
         rejected = approval(run)
         assert rejected["tool"] == "demo_category_delete", rejected
         assert rejected["preview"]["affected_ids"] == [STATE["id"]], rejected["preview"]
-        data(client.post(f"/ai/agent/runs/{run_id}/approvals/{rejected['approval_id']}",
+        data(client.post(f"/ai/chat/agent-runs/{run_id}/approvals/{rejected['approval_id']}",
                          headers=headers, json={"decision": "reject"}))
         finished(run_id)
         assert rows(f"SELECT is_deleted FROM demo_category WHERE id = {STATE['id']}")[0]["is_deleted"] in (0, False)
@@ -215,7 +227,7 @@ def verify(root: Path, environment: dict, port: int) -> list[str]:
         run_id = create(f"删除分类 {NAME}")
         run = waiting(run_id)
         confirmed = approval(run)
-        data(client.post(f"/ai/agent/runs/{run_id}/approvals/{confirmed['approval_id']}",
+        data(client.post(f"/ai/chat/agent-runs/{run_id}/approvals/{confirmed['approval_id']}",
                          headers=headers, json={"decision": "approve"}))
         finished(run_id)
         assert rows(f"SELECT is_deleted FROM demo_category WHERE id = {STATE['id']}")[0]["is_deleted"] in (1, True)
@@ -264,7 +276,7 @@ def run(database_types: list[str]) -> None:
                 checks = verify(root, environment, api_port)
             assert child.poll() is None
             print(f"{database_type}: PASS ({len(checks)} checks)", flush=True)
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:
             failed = True
             print(f"{database_type}: FAIL: {error}", flush=True)
         finally:

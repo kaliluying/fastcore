@@ -1,22 +1,17 @@
-"""Owner isolation, live source authorization and idempotent run submission."""
+"""Owner isolation, live source authorization and run lifecycle queries."""
 
 from datetime import datetime
-from uuid import uuid4
 
-from sqlalchemy import func, select, update
+from sqlalchemy import select, update
 
-from app.api.v1.module_system.user.model import UserModel
 from app.core.base_schema import AuthSchema
 from app.core.exceptions import CustomException
 from app.plugin.module_ai.knowledge.public import accessible_knowledge_base_ids
 from app.plugin.module_ai.shared.log_auth import authorize_runtime_log_access
-from app.plugin.module_ai.shared.runtime_logs import redact_log_text
 
 from .model import AgentApprovalModel as Approval
 from .model import AgentEventModel as Event
 from .model import AgentRunModel as Run
-from .schema import AgentRunCreateSchema
-from .tools import permitted_tools
 
 TERMINAL = frozenset({"succeeded", "failed", "cancelled"})
 
@@ -59,59 +54,6 @@ def snapshot(run: Run, events=()) -> dict:
             for event in events
         ],
     }
-
-
-async def create_run(auth: AuthSchema, data: AgentRunCreateSchema) -> dict:
-    if not auth.session_id:
-        raise CustomException(msg="请重新登录后创建诊断任务", status_code=401)
-    if (
-        not data.use_runtime_logs
-        and not data.knowledge_base_ids
-        and not any(spec.write for spec in permitted_tools(auth).values())
-    ):
-        raise CustomException(msg="请启用运行日志或选择知识库", status_code=422)
-    await authorize_sources(auth, data)
-    # End source-read snapshots before serializing submissions on MySQL.
-    await auth.db.rollback()
-    await auth.db.execute(
-        update(UserModel)
-        .where(UserModel.id == auth.user.id)
-        .values(
-            id=UserModel.id,
-            updated_time=UserModel.updated_time,
-        )
-    )
-    existing = await auth.db.scalar(
-        select(Run).where(Run.user_id == auth.user.id, Run.request_id == data.request_id).with_for_update()
-    )
-    goal = redact_log_text(data.goal)
-    if existing:
-        if (existing.goal, existing.knowledge_base_ids, existing.use_runtime_logs) != (
-            goal,
-            data.knowledge_base_ids,
-            data.use_runtime_logs,
-        ):
-            raise CustomException(msg="该提交编号已用于其他诊断任务", status_code=409)
-        return snapshot(existing)
-    active = await auth.db.scalar(
-        select(func.count())
-        .select_from(Run)
-        .where(Run.user_id == auth.user.id, Run.status.in_(("pending", "running", "awaiting_approval")))
-    )
-    if (active or 0) >= 3:
-        raise CustomException(msg="最多同时保留三个进行中的诊断任务，请等待或取消后重试", status_code=409)
-    run = Run(
-        run_id=uuid4().hex,
-        user_id=auth.user.id,
-        session_id=auth.session_id,
-        request_id=data.request_id,
-        goal=goal,
-        knowledge_base_ids=data.knowledge_base_ids,
-        use_runtime_logs=data.use_runtime_logs,
-    )
-    auth.db.add(run)
-    await auth.db.flush()
-    return snapshot(run)
 
 
 async def get_run(auth: AuthSchema, run_id: str, *, after_seq: int = 0) -> dict:

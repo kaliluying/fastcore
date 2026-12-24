@@ -161,42 +161,6 @@ async function run() {
     await page.locator(".message-input textarea").waitFor();
     assert.equal(await page.locator(".message-group").count(), 0);
     checks.push("deleting the current session clears restoration after reload");
-
-    // Only the Agent report is synthetic; chat uses the existing isolated HTTP fixture.
-    const result = "## 诊断报告\n\n- 检查连接池\n- 查看日志\n\n```sql\nSELECT 1;\n```";
-    const run = {
-      run_id: "copy-acceptance",
-      goal: "复制报告验收",
-      status: "succeeded",
-      created_at: "2026-10-25T10:00:00",
-      updated_at: "2026-10-25T10:00:01",
-      result,
-      error: null,
-      knowledge_base_ids: [],
-      use_runtime_logs: false,
-      model_calls: 1,
-      tool_calls: 0,
-      attempts: 1,
-      last_seq: 0,
-      citations: [],
-      events: [],
-    };
-    await page.route("**/ai/agent/runs**", (route) =>
-      route.fulfill({
-        json: {
-          code: 0,
-          success: true,
-          msg: "操作成功",
-          data: new URL(route.request().url()).pathname.endsWith("/runs") ? [run] : run,
-        },
-      })
-    );
-    await page.getByRole("button", { name: "诊断 Agent", exact: true }).click();
-    await page.locator(".agent-history .el-select__wrapper").click();
-    await page.getByRole("option").filter({ hasText: "复制报告验收" }).click();
-    await page.getByRole("button", { name: "复制诊断结果", exact: true }).click();
-    await check("Agent Markdown report copied intact (synthetic run)", result);
-    await page.screenshot({ path: path.join(artifacts, "answer-copy-agent.png") });
     assert.deepEqual(errors, []);
     console.log(`Answer copy browser acceptance passed: ${checks.length} checks`);
   } catch (error) {

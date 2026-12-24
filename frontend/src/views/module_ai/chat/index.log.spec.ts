@@ -351,14 +351,10 @@ describe("built-in runtime log tool", () => {
     expect(api.stream.mock.calls.at(-1)![0].session_id).toBe("saved-session");
   });
 
-  it("opens diagnostics from a visible entry without sending ordinary chat messages", async () => {
+  it("does not render the removed standalone diagnostic drawer entry", () => {
     const button = wrapper.findAll("button").find((item) => item.text().includes("诊断 Agent"));
-    expect(button).toBeDefined();
-    await button!.trigger("click");
-    await flushPromises();
-    expect(wrapper.getComponent({ name: "FaDiagnosticAgent" }).props("modelValue")).toBe(true);
-    expect(api.stream).not.toHaveBeenCalled();
-    expect(api.create).not.toHaveBeenCalled();
+    expect(button).toBeUndefined();
+    expect(wrapper.findComponent({ name: "FaDiagnosticAgent" }).exists()).toBe(false);
   });
 
   it("rejects mixed sources without sending and retries with the original context token", async () => {

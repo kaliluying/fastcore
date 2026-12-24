@@ -31,11 +31,7 @@
               @toggle-sidebar="toggleSidebar"
               @show-evidence="isEvidenceDrawerOpen = true"
               @show-usage="usageOpen = true"
-            >
-              <ElButton text @click="diagnosticAgentOpen = true">{{
-                t("ai.chatPage.diagnosticAgentBtn")
-              }}</ElButton>
-            </FaChatNavbar>
+            />
           </ElHeader>
           <ElMain class="chat-main" :aria-busy="switchingSession">
             <p v-if="switchingSession" class="builtin-tool-notice" role="status">
@@ -133,7 +129,6 @@
         <FaCitationList :citations="activeCitations" @select="selectedCitation = $event" />
       </ElSplitterPanel>
     </ElSplitter>
-    <FaDiagnosticAgent v-model="diagnosticAgentOpen" />
     <ElDrawer
       v-model="usageOpen"
       append-to-body
@@ -219,7 +214,6 @@ import {
   toRuntimeLogResult,
 } from "./components/chatAgentState";
 import FaRuntimeLogReport from "./components/FaRuntimeLogReport.vue";
-import FaDiagnosticAgent from "./components/FaDiagnosticAgent.vue";
 import FaSidebar from "./components/FaSidebar.vue";
 import FaChatNavbar from "./components/FaChatNavbar.vue";
 import FaChatMessages from "./components/FaChatMessages.vue";
@@ -232,7 +226,6 @@ import { t } from "@/locales";
 // 状态
 const messages = ref<ChatMessage[]>([]);
 const usageOpen = ref(false);
-const diagnosticAgentOpen = ref(false);
 const sending = ref(false);
 const error = ref("");
 const currentSessionId = ref<string | null>(null);

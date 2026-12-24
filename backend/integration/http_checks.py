@@ -38,15 +38,10 @@ def serve(port: int) -> None:
     async def memory_result(_):
         return '{"actions":[]}'
 
-    async def ordinary_routing(*args, **kwargs):
-        if False:
-            yield
-
     # 只替换外部模型边界，检索、权限、事务和生产生命周期保持实际实现。
     rag.get_cached_chat_model = LocalModel
     worker.get_cached_chat_model = lambda: type("MemoryModel", (), {"complete": staticmethod(memory_result)})()
     service.ChatService._validate_ai_config = staticmethod(AsyncMock(return_value=None))
-    service.ChatService._stream_log_analysis = ordinary_routing
     settings.CAPTCHA_ENABLE = False
     settings.RATE_LIMITER_TIMES = 1000
     application = create_app()

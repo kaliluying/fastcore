@@ -51,10 +51,6 @@ from .schema import (
     ChatSessionUpdateSchema,
 )
 
-MAX_CHAT_LOG_ENTRIES = 100
-MAX_CHAT_LOG_ENTRY_CHARS = 64_000
-MAX_CHAT_LOG_TOTAL_CHARS = 120_000
-
 # 自动启用运行日志工具（仅超管）的意图识别规则：
 # - 中文故障/日志关键词；
 # - 英文词使用 ASCII 字母数字边界，既支持中英混排，又避免 catalog/login/blog/dialog/acid/log2 误命中；
