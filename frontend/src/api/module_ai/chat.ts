@@ -39,6 +39,70 @@ export const AiChatAPI = {
     onOpen();
     await readSse(response.data, onData);
   },
+  listAgentRuns(limit = 20, signal?: AbortSignal) {
+    return request<ApiResponse<ChatAgentRun[]>>({
+      url: `${API_PATH}/agent-runs`,
+      method: "get",
+      params: { limit },
+      signal,
+      showErrorMessage: false,
+    });
+  },
+  getAgentRun(runId: string, afterSeq = 0, signal?: AbortSignal) {
+    return request<ApiResponse<ChatAgentRun>>({
+      url: `${API_PATH}/agent-runs/${encodeURIComponent(runId)}`,
+      method: "get",
+      params: { after_seq: afterSeq },
+      signal,
+      showErrorMessage: false,
+    });
+  },
+  async streamAgentRun(
+    runId: string,
+    afterSeq: number,
+    signal: AbortSignal,
+    onData: (data: string) => void,
+    onOpen?: () => void
+  ) {
+    const response = await request<ReadableStream<Uint8Array>>({
+      url: `${API_PATH}/agent-runs/${encodeURIComponent(runId)}/stream`,
+      method: "get",
+      params: { after_seq: afterSeq },
+      adapter: "fetch",
+      responseType: "stream",
+      timeout: 0,
+      signal,
+      showSuccessMessage: false,
+      showErrorMessage: false,
+    });
+    if (!String(response.headers["content-type"]).includes("text/event-stream")) {
+      await response.data.cancel();
+      throw new Error("服务器未返回任务事件流");
+    }
+    if (signal.aborted) {
+      await response.data.cancel();
+      throw new DOMException("请求已取消", "AbortError");
+    }
+    onOpen?.();
+    await readSse(response.data, onData);
+  },
+  decideAgentApproval(runId: string, approvalId: string, decision: ChatAgentApprovalDecision) {
+    return request<ApiResponse<ChatAgentApprovalResult>>({
+      url: `${API_PATH}/agent-runs/${encodeURIComponent(runId)}/approvals/${encodeURIComponent(approvalId)}`,
+      method: "post",
+      data: { decision },
+      showSuccessMessage: false,
+      showErrorMessage: false,
+    });
+  },
+  cancelAgentRun(runId: string) {
+    return request<ApiResponse<ChatAgentRun>>({
+      url: `${API_PATH}/agent-runs/${encodeURIComponent(runId)}/cancel`,
+      method: "post",
+      showSuccessMessage: false,
+      showErrorMessage: false,
+    });
+  },
   getRuntimeLogStatus() {
     return request<ApiResponse<{ can_query: boolean; enabled: boolean }>>({
       url: `${API_PATH}/runtime-logs/status`,
@@ -187,21 +251,85 @@ export interface ChatCitation {
   id: string;
   title: string;
   snippet?: string;
+  source?: string;
   knowledge_base_id?: number;
   document_id?: number;
   chunk_index?: number;
+}
+
+export type ChatAgentRunStatus =
+  "pending" | "running" | "awaiting_approval" | "succeeded" | "failed" | "cancelled";
+
+export type ChatAgentApprovalDecision = "approve" | "reject";
+
+export interface ChatAgentEvent {
+  seq: number;
+  type: string;
+  message: string;
+  data: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ChatAgentApprovalRecord {
+  approval_id: string;
+  call_id: string;
+  tool_name: string;
+  status: "pending" | "executed" | "rejected" | "cancelled";
+  preview: Record<string, unknown>;
+  created_at: string;
+  decided_at: string | null;
+}
+
+export interface ChatAgentRun {
+  run_id: string;
+  chat_session_id?: string | null;
+  chat_run_id?: string | null;
+  langsmith_run_id?: string | null;
+  mode?: string;
+  goal: string;
+  status: ChatAgentRunStatus;
+  created_at: string;
+  updated_at: string;
+  result: string | null;
+  error: string | null;
+  knowledge_base_ids: number[];
+  use_runtime_logs: boolean;
+  model_calls: number;
+  tool_calls: number;
+  attempts?: number;
+  last_seq: number;
+  citations: ChatCitation[];
+  events: ChatAgentEvent[];
+  approvals?: ChatAgentApprovalRecord[];
+  access_denied?: boolean;
+  access_denied_reason?: string | null;
+}
+
+export interface ChatAgentApprovalResult {
+  approval_id: string;
+  status: "pending" | "executed" | "rejected" | "cancelled";
+  run_status: ChatAgentRunStatus;
 }
 
 export interface ChatRunMessage {
   role?: string;
   content?: string;
   citations?: unknown[];
+  agent_run_id?: string;
+  agent_status?: ChatAgentRunStatus;
+  agent_run?: ChatAgentRun | null;
+  agent_access_denied?: boolean;
+  agent_access_denied_reason?: string | null;
   [key: string]: unknown;
 }
 
 export interface ChatRun {
   id?: string;
   run_id?: string;
+  agent_run_id?: string | null;
+  agent_status?: ChatAgentRunStatus;
+  contains_runtime_logs?: boolean;
+  agent_run?: ChatAgentRun | null;
   messages?: ChatRunMessage[];
   [key: string]: unknown;
 }
@@ -237,6 +365,7 @@ export interface ChatSession {
   updated_time: string | null;
   message_count: number;
   messages: ChatSessionMessage[];
+  has_pending_approval?: boolean;
 }
 
 export interface SessionGroup {
@@ -280,6 +409,7 @@ export interface ChatSessionDetail {
   updated_time: string | null;
   message_count: number;
   messages: ChatSessionMessage[];
+  has_pending_approval?: boolean;
 }
 
 export interface AiModelConfig {

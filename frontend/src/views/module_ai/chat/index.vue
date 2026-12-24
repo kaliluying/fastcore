@@ -62,6 +62,9 @@
               @error-close="error = ''"
               @retry="retryMessage"
               @show-citations="showCitations"
+              @select-citation="selectedCitation = $event"
+              @decide-approval="handleDecideApproval"
+              @cancel-agent-run="handleCancelAgentRun"
             />
           </ElMain>
           <ElFooter class="chat-footer">
@@ -99,6 +102,7 @@
               ref="chatInputRef"
               :disabled="switchingSession || restoreRequired"
               :sending="sending"
+              :blocked-reason="hasPendingApproval ? t('ai.chatPage.pendingApprovalBlocked') : ''"
               @send="handleSendMessage"
               @stop="stopGeneration"
             />
@@ -199,12 +203,21 @@ import {
 } from "@vueuse/core";
 import { ElMessage, ElMessageBox } from "element-plus";
 import { Auth } from "@/utils/auth";
-import type { ChatSession } from "@/api/module_ai/chat";
+import { isHttpError } from "@/utils/http";
+import type { ChatAgentApprovalDecision, ChatSession } from "@/api/module_ai/chat";
 import AiChatAPI from "@/api/module_ai/chat";
 import KnowledgeAPI, { type KnowledgeBase } from "@/api/module_ai/knowledge";
 import QualityAPI from "@/api/module_ai/quality";
 import UsagePanel from "@/views/module_ai/model-config/UsagePanel.vue";
 import type { ChatMessage, ChatCitation, ChatProcessStage, UploadedFile } from "./types";
+import {
+  applyAgentSseEvent,
+  hasMessagePendingApproval,
+  hydrateMessageFromAgentRun,
+  isRecord,
+  toChatCitations,
+  toRuntimeLogResult,
+} from "./components/chatAgentState";
 import FaRuntimeLogReport from "./components/FaRuntimeLogReport.vue";
 import FaDiagnosticAgent from "./components/FaDiagnosticAgent.vue";
 import FaSidebar from "./components/FaSidebar.vue";
@@ -237,6 +250,12 @@ const setCurrentSession = (sessionId: string | null) => {
   savedSession.value = { login: loginSession, sessionId: sessionId || "" };
 };
 const currentLogContextId = ref<string | null>(null);
+const sessionHasPendingApproval = ref(false);
+const hasPendingApproval = computed(
+  () =>
+    sessionHasPendingApproval.value ||
+    messages.value.some((message) => hasMessagePendingApproval(message))
+);
 const switchingSession = ref(false);
 const isSidebarCollapsed = ref(false);
 const sidebarPanelSize = ref<number | string>(220);
@@ -293,7 +312,7 @@ const { height: viewportHeight } = useWindowSize();
 const workspaceHeight = computed(
   () => `${Math.max(280, viewportHeight.value - Math.max(0, chatTop.value) - 12)}px`
 );
-let activeRequest: { id: string; messageId: string } | null = null;
+let activeRequest: { id: string; messageId: string; isResume?: boolean } | null = null;
 let sendGeneration = 0;
 let selectionGeneration = 0;
 let pendingSelectionId: string | null = null;
@@ -305,69 +324,116 @@ const isMobileViewport = useMediaQuery("(max-width: 768px)");
 let streamController: AbortController | null = null;
 
 // ============ 消息处理 ============
-const handleStreamMessage = (data: string) => {
-  let event;
-  try {
-    event = JSON.parse(data);
-  } catch {
-    return;
-  }
-  if (!activeRequest || event.request_id !== activeRequest.id || !isCurrentLogin()) return;
-  const message = messages.value.find((item) => item.id === activeRequest?.messageId);
-  if (!message) return;
+const applyStreamPayload = (message: ChatMessage, event: Record<string, unknown>) => {
+  const type = typeof event.type === "string" ? event.type : "";
   if (
-    event.type === "stage" &&
+    type === "stage" &&
+    typeof event.stage === "string" &&
     ["routing", "querying_logs", "analyzing", "retrieving", "reranking", "generating"].includes(
       event.stage
     )
-  )
-    processStage.value = event.stage;
-  if (event.type === "citations")
-    message.citations = Array.isArray(event.citations) ? event.citations : [];
-  if (event.type === "log_result") {
+  ) {
+    processStage.value = event.stage as ChatProcessStage;
+  }
+
+  if (type === "log_result") {
+    const parsedResult = toRuntimeLogResult(event);
     message.logResults = [
-      ...(message.logResults || []).filter((result) => result.query_index !== event.query_index),
-      event,
+      ...(message.logResults || []).filter(
+        (result) => result.query_index !== parsedResult.query_index
+      ),
+      parsedResult,
     ];
   }
-  if (event.type === "tool_call" && event.name === "query_runtime_logs")
-    toolQueryIndex.value = event.query_index;
-  if (event.type === "chunk" && typeof event.content === "string") message.content += event.content;
-  if (event.type === "warning") message.warning = event.message;
-  if (event.type === "error") {
-    message.errorCode = event.error_code;
-    if (Number.isInteger(event.retry_after) && event.retry_after > 0)
+  if (type === "tool_call" && event.name === "query_runtime_logs") {
+    toolQueryIndex.value = typeof event.query_index === "number" ? event.query_index : 0;
+  }
+
+  applyAgentSseEvent(message, event);
+
+  if (type === "approval_required") {
+    sessionHasPendingApproval.value = true;
+  }
+  if (type === "warning" && typeof event.message === "string") {
+    message.warning = event.message;
+  }
+  if (type === "error") {
+    message.errorCode = typeof event.error_code === "string" ? event.error_code : undefined;
+    if (
+      typeof event.retry_after === "number" &&
+      Number.isInteger(event.retry_after) &&
+      event.retry_after > 0
+    ) {
       message.retryUntil = Date.now() + Math.min(event.retry_after, 60) * 1000;
+    }
     if (
       event.error_code === "log_context_expired" &&
       message.request?.logContextId === currentLogContextId.value
-    )
+    ) {
       currentLogContextId.value = null;
-    failCurrentRequest(event.message || t("ai.chatPage.generateFailed"));
+    }
+    if (event.error_code === "pending_approval_required") {
+      sessionHasPendingApproval.value = true;
+    }
+    failCurrentRequest(
+      typeof event.message === "string" && event.message
+        ? event.message
+        : t("ai.chatPage.generateFailed")
+    );
   }
-  if (event.type === "done" || event.type === "cancelled") {
-    if (event.type === "done") {
-      currentLogContextId.value = event.log_context_id || null;
-      if (event.session_id) setCurrentSession(event.session_id);
-      message.runId = event.run_id || undefined;
-      message.sessionId = event.session_id || undefined;
-      let original = messages.value.find((item) => item.id === message.retryOf);
-      while (original) {
-        original.retriedMessageId = message.id;
-        original = messages.value.find((item) => item.id === original?.retryOf);
+  if (type === "done" || type === "cancelled") {
+    const doneStatus = typeof event.status === "string" ? event.status : "succeeded";
+    if (type === "done") {
+      currentLogContextId.value =
+        typeof event.log_context_id === "string" && event.log_context_id
+          ? event.log_context_id
+          : null;
+      if (typeof event.session_id === "string" && event.session_id) {
+        setCurrentSession(event.session_id);
+        message.sessionId = event.session_id;
       }
+      if (typeof event.run_id === "string" && event.run_id) {
+        message.runId = event.run_id;
+      }
+      if (doneStatus === "awaiting_approval") {
+        sessionHasPendingApproval.value = true;
+      } else {
+        sessionHasPendingApproval.value = false;
+        let original = messages.value.find((item) => item.id === message.retryOf);
+        while (original) {
+          original.retriedMessageId = message.id;
+          original = messages.value.find((item) => item.id === original?.retryOf);
+        }
+      }
+    } else {
+      sessionHasPendingApproval.value = false;
     }
     message.loading = false;
-    message.stopped = event.type === "cancelled";
+    message.stopped = type === "cancelled";
     sending.value = false;
     activeRequest = null;
-    processStage.value = event.type === "done" ? "complete" : "idle";
-    if (event.type === "done") {
+    processStage.value =
+      type === "done" && doneStatus !== "awaiting_approval" ? "complete" : "idle";
+    if (type === "done") {
       sidebarRef.value?.loadSessions();
       mobileSidebarRef.value?.loadSessions();
     }
   }
   chatMessagesRef.value?.scrollToBottom();
+};
+
+const handleStreamMessage = (data: string) => {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(data);
+  } catch {
+    return;
+  }
+  if (!isRecord(parsed) || !activeRequest || !isCurrentLogin()) return;
+  if (!activeRequest.isResume && parsed.request_id !== activeRequest.id) return;
+  const message = messages.value.find((item) => item.id === activeRequest?.messageId);
+  if (!message) return;
+  applyStreamPayload(message, parsed);
 };
 
 const failCurrentRequest = (reason: string) => {
@@ -392,11 +458,111 @@ const stopGeneration = () => {
     if (message) {
       message.loading = false;
       message.stopped = true;
+      if (
+        message.agentRunId &&
+        message.agentStatus &&
+        ["pending", "running"].includes(message.agentStatus) &&
+        typeof AiChatAPI.cancelAgentRun === "function"
+      ) {
+        void AiChatAPI.cancelAgentRun(message.agentRunId).catch(() => {});
+        message.agentStatus = "cancelled";
+      }
     }
   }
   activeRequest = null;
   sending.value = false;
   processStage.value = "idle";
+};
+
+const resumeAgentRunStream = async (message: ChatMessage, afterSeq: number) => {
+  const runId = message.agentRunId;
+  if (!runId || !isCurrentLogin() || typeof AiChatAPI.streamAgentRun !== "function") return;
+  sending.value = true;
+  error.value = "";
+  const generation = ++sendGeneration;
+  const resumeId = `resume-${runId}-${generateId()}`;
+  message.loading = true;
+  message.stopped = false;
+  message.error = undefined;
+  activeRequest = { id: resumeId, messageId: message.id, isResume: true };
+  processStage.value = "analyzing";
+  const controller = new AbortController();
+  streamController = controller;
+  try {
+    await AiChatAPI.streamAgentRun(runId, afterSeq, controller.signal, handleStreamMessage);
+    if (activeRequest?.id === resumeId) {
+      failCurrentRequest(t("ai.chatPage.streamInterrupted"));
+    }
+  } catch (cause) {
+    if (generation === sendGeneration && activeRequest?.id === resumeId) {
+      failCurrentRequest(cause instanceof Error ? cause.message : t("ai.chatPage.sendFailed"));
+    }
+  } finally {
+    if (generation === sendGeneration) streamController = null;
+  }
+};
+
+const handleDecideApproval = async (
+  messageId: string,
+  approvalId: string,
+  decision: ChatAgentApprovalDecision
+) => {
+  const message = messages.value.find((item) => item.id === messageId);
+  if (!message?.agentRunId || !isCurrentLogin() || message.decidingApprovalId) return;
+  if (decision === "approve" && message.approvalConflict) return;
+  const runId = message.agentRunId;
+  message.decidingApprovalId = approvalId;
+  message.approvalError = undefined;
+  message.approvalConflict = false;
+  try {
+    await AiChatAPI.decideAgentApproval(runId, approvalId, decision);
+    if (!isCurrentLogin()) return;
+    sessionHasPendingApproval.value = false;
+    message.agentStatus = "running";
+    message.decidingApprovalId = undefined;
+    await resumeAgentRunStream(message, message.agentLastSeq || 0);
+  } catch (cause) {
+    if (!isCurrentLogin()) return;
+    message.decidingApprovalId = undefined;
+    message.approvalError =
+      isHttpError(cause) && cause.message
+        ? cause.message
+        : t("ai.diagnosticAgent.approvalUnconfirmed");
+    // 只有确定性的 4xx 业务拒绝才锁定批准，拒绝按钮保持可点击。
+    const status = isHttpError(cause)
+      ? (cause.data as { status_code?: number } | undefined)?.status_code
+      : undefined;
+    message.approvalConflict = typeof status === "number" && status >= 400 && status < 500;
+  }
+};
+
+const handleCancelAgentRun = async (messageId: string) => {
+  const message = messages.value.find((item) => item.id === messageId);
+  if (!message?.agentRunId || !isCurrentLogin()) return;
+  const runId = message.agentRunId;
+  if (activeRequest?.messageId === messageId) {
+    sendGeneration += 1;
+    streamController?.abort();
+    streamController = null;
+    activeRequest = null;
+    sending.value = false;
+    processStage.value = "idle";
+  }
+  try {
+    await AiChatAPI.cancelAgentRun(runId);
+    applyAgentSseEvent(message, {
+      type: "cancelled",
+      agent_run_id: runId,
+      message: t("ai.chatPage.agentCancelledNote"),
+    });
+    message.loading = false;
+    message.stopped = true;
+    message.approvalError = undefined;
+    message.approvalConflict = false;
+    sessionHasPendingApproval.value = false;
+  } catch {
+    ElMessage.error(t("ai.diagnosticAgent.cancelUnconfirmed"));
+  }
 };
 
 const showCitations = (messageId: string) => {
@@ -425,15 +591,7 @@ const retryMessage = (messageId: string) => {
 };
 
 /** 运行记录里的 citations 是后端 JSON，按 ChatCitation 形状收窄。 */
-const toCitations = (value: unknown): ChatCitation[] =>
-  Array.isArray(value)
-    ? value.filter(
-        (item): item is ChatCitation =>
-          typeof item === "object" &&
-          item !== null &&
-          typeof (item as Partial<ChatCitation>).title === "string"
-      )
-    : [];
+const toCitations = toChatCitations;
 
 const addMessage = (type: "user" | "assistant", content: string, files?: UploadedFile[]) => {
   messages.value.push({
@@ -468,6 +626,10 @@ const handleSendMessage = async (
     files?.some((file) => file.status !== "ready")
   )
     return;
+  if (hasPendingApproval.value) {
+    ElMessage.warning(t("ai.chatPage.pendingApprovalBlocked"));
+    return;
+  }
   if (logContextId && (files?.length || baseIds.length)) {
     ElMessage.warning(t("ai.chatPage.logFollowupConflict"));
     return;
@@ -568,6 +730,7 @@ const handleSelectSession = async (
     setCurrentSession(sessionId);
     restoreRequired.value = false;
     currentLogContextId.value = null;
+    sessionHasPendingApproval.value = Boolean(sessionData.has_pending_approval);
     error.value = "";
     messages.value = [];
     const feedbackByRun = new Map(
@@ -588,7 +751,25 @@ const handleSelectSession = async (
               restored.feedbackRating = feedbackByRun.get(run.run_id)?.rating;
               restored.feedbackComment = feedbackByRun.get(run.run_id)?.comment;
             }
-            if (msg.role === "assistant") evidenceMessageId.value = restored.id;
+            if (msg.role === "assistant") {
+              const agentRun = msg.agent_run ?? run.agent_run;
+              if (agentRun) {
+                hydrateMessageFromAgentRun(restored, agentRun);
+              } else {
+                if (typeof msg.agent_run_id === "string" && msg.agent_run_id) {
+                  restored.agentRunId = msg.agent_run_id;
+                } else if (typeof run.agent_run_id === "string" && run.agent_run_id) {
+                  restored.agentRunId = run.agent_run_id;
+                }
+                if (msg.agent_status) restored.agentStatus = msg.agent_status;
+                else if (run.agent_status) restored.agentStatus = run.agent_status;
+                if (msg.agent_access_denied) {
+                  restored.agentAccessDenied = true;
+                  restored.agentAccessDeniedReason = msg.agent_access_denied_reason || undefined;
+                }
+              }
+              evidenceMessageId.value = restored.id;
+            }
           }
         }
       });
@@ -639,6 +820,7 @@ const handleNewSession = () => {
   selectedCitation.value = null;
   setCurrentSession(null);
   currentLogContextId.value = null;
+  sessionHasPendingApproval.value = false;
   messages.value = [];
   isEvidenceDrawerOpen.value = false;
   ElMessage.success(t("ai.chatPage.newConversationStarted"));
@@ -672,6 +854,7 @@ const handleClearChat = async () => {
     switchingSession.value = false;
     messages.value = [];
     currentLogContextId.value = null;
+    sessionHasPendingApproval.value = false;
     ElMessage.success(t("ai.chatPage.chatCleared"));
   } catch {
     ElMessage.info(t("ai.chatPage.clearCancelled"));

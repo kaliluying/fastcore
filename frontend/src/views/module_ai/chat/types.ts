@@ -1,6 +1,18 @@
-import type { ChatCitation } from "@/api/module_ai/chat";
+import type { ChatAgentEvent, ChatAgentRunStatus, ChatCitation } from "@/api/module_ai/chat";
+import type {
+  AgentAnalysisCard,
+  AgentApprovalCard,
+  AgentToolCard,
+} from "./components/diagnosticAgentTimeline";
 
-export type { ChatCitation };
+export type {
+  AgentAnalysisCard,
+  AgentApprovalCard,
+  AgentToolCard,
+  ChatAgentEvent,
+  ChatAgentRunStatus,
+  ChatCitation,
+};
 
 /** 聊天消息类型 */
 export interface ChatMessage {
@@ -9,6 +21,20 @@ export interface ChatMessage {
   content: string;
   runId?: string;
   sessionId?: string;
+  agentRunId?: string;
+  agentStatus?: ChatAgentRunStatus;
+  agentEvents?: ChatAgentEvent[];
+  agentLastSeq?: number;
+  agentUpdatedAt?: string;
+  agentAccessDenied?: boolean;
+  agentAccessDeniedReason?: string;
+  toolCards?: AgentToolCard[];
+  analysisCards?: AgentAnalysisCard[];
+  approvals?: AgentApprovalCard[];
+  decidingApprovalId?: string;
+  approvalError?: string;
+  approvalConflict?: boolean;
+  chunkModelCall?: number;
   feedbackRating?: "helpful" | "incorrect";
   feedbackComment?: string;
   timestamp: number;

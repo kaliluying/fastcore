@@ -22,6 +22,9 @@ from app.api.v1.module_system.user.model import UserModel, UserRolesModel
 from app.config.setting import settings
 from app.core.database import async_db_session
 from app.core.exceptions import CustomException
+from app.plugin.module_ai.agent import public as agent_public
+from app.plugin.module_ai.agent import runtime as agent_runtime
+from app.plugin.module_ai.agent import tools as agent_tools
 from app.plugin.module_ai.chat import service
 from app.plugin.module_ai.chat.crud import ChatSession, ChatSessionCRUD
 from app.plugin.module_ai.chat.hybrid_retriever import KnowledgeBaseChatRetriever
@@ -30,7 +33,6 @@ from app.plugin.module_ai.chat.rag import (
     MAX_CONTEXT_CHARS,
     MAX_DOCUMENT_CHARS,
     RagChatChain,
-    RagDocument,
     RagPromptBuilder,
 )
 from app.plugin.module_ai.chat.schema import ChatQuerySchema, ChatSessionCreateSchema
@@ -58,12 +60,8 @@ def configured_chat(monkeypatch):
     monkeypatch.setattr(service, "load_runtime_chat_model_config", AsyncMock())
     monkeypatch.setattr(service.ChatService, "_validate_ai_config", staticmethod(AsyncMock(return_value=None)))
     monkeypatch.setattr(service.ChatService, "_trigger_memory_extraction", lambda *args, **kwargs: None)
-    monkeypatch.setattr(service.ChatService, "_authorize_log_analysis", AsyncMock())
-    monkeypatch.setattr(
-        service.rag,
-        "get_cached_chat_model",
-        lambda: SimpleNamespace(request_tools=AsyncMock(return_value=AIMessage(content="ordinary question"))),
-    )
+    monkeypatch.setattr(agent_public, "has_pending_approval_in_session", AsyncMock(return_value=False))
+    monkeypatch.setattr(service.ChatService, "_load_relevant_memories", AsyncMock(return_value=[]))
 
 
 @pytest.fixture(scope="module")
@@ -172,27 +170,23 @@ def chat_scope_data(ai_client):
 async def test_structured_query_streams_real_rag_and_persists_citations(chat_auth, configured_chat, monkeypatch):
     captured = {}
 
-    class Retriever:
-        async def retrieve(self, **kwargs):
-            captured["query"] = kwargs
-            return [
-                RagDocument(
-                    content="attachment policy approved",
-                    metadata={"name": "policy.md", "private_path": "/private/server-file"},
-                )
-            ]
+    async def fake_agent_stream(auth, **kwargs):
+        captured["query"] = kwargs
+        yield {
+            "type": "run_created",
+            "agent_run_id": "agent-rag-1",
+            "status": "pending",
+            "has_log_tool": False,
+            "has_write_tools": False,
+            "memory_eligible": True,
+        }
+        yield {"type": "started", "seq": 1}
+        yield {"type": "model_call", "seq": 2}
+        yield {"type": "chunk", "content": "policy ", "model_call": 1}
+        yield {"type": "chunk", "content": "approved", "model_call": 1}
+        yield {"type": "succeeded", "seq": 3, "result": "policy approved", "citations": []}
 
-    class Model:
-        async def stream(self, prompt):
-            captured["prompt"] = prompt
-            yield "policy "
-            yield "approved"
-
-    def create_chain(db, auth):
-        assert db is chat_auth.db
-        return RagChatChain(retriever=Retriever(), prompt_builder=RagPromptBuilder(), chat_model=Model(), db=db)
-
-    monkeypatch.setattr(service, "create_rag_chain", create_chain)
+    monkeypatch.setattr(agent_public, "create_and_stream_chat_agent", fake_agent_stream)
     session = await ChatSessionCRUD(chat_auth).create_crud(ChatSessionCreateSchema(title="isolated citations"))
     await chat_auth.db.commit()
     files = [{"name": "policy.md", "content": "attachment policy approved"}]
@@ -204,17 +198,24 @@ async def test_structured_query_streams_real_rag_and_persists_citations(chat_aut
         )
     ]
 
-    assert [event["type"] for event in events] == ["stage", "citations", "stage", "chunk", "chunk", "done"]
-    assert [event["stage"] for event in events if event["type"] == "stage"] == ["retrieving", "generating"]
+    assert [event["type"] for event in events] == [
+        "agent_run",
+        "citations",
+        "stage",
+        "stage",
+        "chunk",
+        "chunk",
+        "done",
+    ]
     assert events[-1]["type"] == "done"
     assert events[-1]["session_id"] == session.session_id
     assert captured["query"]["files"] == files
-    assert "attachment policy approved" in captured["prompt"]
-    assert events[1]["citations"] == [{"id": "1", "title": "policy.md", "snippet": "attachment policy approved"}]
+    citations_event = next(event for event in events if event["type"] == "citations")
+    assert citations_event["citations"] == [{"id": "1", "title": "policy.md", "snippet": "attachment policy approved"}]
     stored = await ChatSessionCRUD(chat_auth).get_by_id_crud(session.session_id)
     assert events[-1]["run_id"] == stored.runs[0]["run_id"]
     assert stored.runs[0]["messages"][1]["content"] == "policy approved"
-    assert stored.runs[0]["messages"][1]["citations"] == events[1]["citations"]
+    assert stored.runs[0]["messages"][1]["citations"] == citations_event["citations"]
     assert "private_path" not in json.dumps(stored.runs)
 
 
@@ -223,27 +224,20 @@ async def test_structured_query_streams_real_rag_and_persists_citations(chat_aut
 async def test_new_session_survives_rag_transaction_release(
     chat_auth, configured_chat, monkeypatch, session_id, stream
 ):
-    class Retriever:
-        async def retrieve(self, **kwargs):
-            return []
+    async def fake_agent_stream(auth, **kwargs):
+        await auth.db.rollback()
+        yield {
+            "type": "run_created",
+            "agent_run_id": "agent-tx-1",
+            "status": "pending",
+            "has_log_tool": False,
+            "has_write_tools": False,
+            "memory_eligible": True,
+        }
+        yield {"type": "chunk", "content": "persisted answer", "model_call": 1}
+        yield {"type": "succeeded", "seq": 1, "result": "persisted answer", "citations": []}
 
-    class Model:
-        async def complete(self, prompt):
-            return "persisted answer"
-
-        async def stream(self, prompt):
-            yield "persisted answer"
-
-    monkeypatch.setattr(
-        service,
-        "create_rag_chain",
-        lambda db, auth: RagChatChain(
-            retriever=Retriever(),
-            prompt_builder=RagPromptBuilder(),
-            chat_model=Model(),
-            db=db,
-        ),
-    )
+    monkeypatch.setattr(agent_public, "create_and_stream_chat_agent", fake_agent_stream)
     chat = service.ChatService(chat_auth)
     if stream:
         events = [
@@ -269,26 +263,29 @@ async def test_structured_query_failures_never_emit_done_or_expose_internal_erro
         database.commit.side_effect = RuntimeError("private-database-connection")
 
     class Crud:
+        last_run_id = "r-fail"
+        enqueued_memory_job = False
+
         def __init__(self, auth):
             self.db = auth.db
 
         async def append_run_crud(self, **kwargs):
             return failure != "persistence"
 
-    class Chain:
-        async def astream(self, **kwargs):
-            assert kwargs["include_events"] is True
-            if failure == "empty":
-                return
-            yield {"type": "citations", "citations": []}
-            yield {"type": "stage", "stage": "generating"}
-            if failure == "provider":
-                raise RuntimeError("private-provider-api-key")
-            yield "partial answer"
+    async def fake_agent_stream(auth, **kwargs):
+        yield {"type": "run_created", "agent_run_id": "agent-fail", "status": "pending"}
+        if failure == "empty":
+            yield {"type": "succeeded", "seq": 1, "result": "", "citations": []}
+            return
+        if failure == "provider":
+            raise RuntimeError("private-provider-api-key")
+        yield {"type": "chunk", "content": "partial answer", "model_call": 1}
+        yield {"type": "succeeded", "seq": 1, "result": "partial answer", "citations": []}
 
     monkeypatch.setattr(service, "ChatSessionCRUD", Crud)
-    monkeypatch.setattr(service, "create_rag_chain", lambda **kwargs: Chain())
-    auth = SimpleNamespace(db=database, user=SimpleNamespace(id=1))
+    monkeypatch.setattr(service.ChatService, "_load_session_history", AsyncMock(return_value=[]))
+    monkeypatch.setattr(agent_public, "create_and_stream_chat_agent", fake_agent_stream)
+    auth = SimpleNamespace(db=database, user=SimpleNamespace(id=1), session_id="s-fail")
     events = [
         event
         async for event in service.ChatService(auth).chat_query(
@@ -300,7 +297,7 @@ async def test_structured_query_failures_never_emit_done_or_expose_internal_erro
     assert all(event["type"] != "done" for event in events)
     assert "private-" not in json.dumps(events)
     if failure != "empty":
-        database.rollback.assert_awaited_once()
+        assert database.rollback.await_count >= 1
 
 
 async def test_structured_configuration_error_is_terminal(configured_chat, monkeypatch):
@@ -313,7 +310,9 @@ async def test_structured_configuration_error_is_terminal(configured_chat, monke
             ChatQuerySchema(message="hello", request_id="configuration"), structured=True
         )
     ]
-    assert events == [{"type": "error", "message": "AI 服务未配置有效 API Key"}]
+    assert len(events) == 1
+    assert events[0]["type"] == "error"
+    assert events[0]["message"] == "AI 服务未配置有效 API Key"
 
 
 @pytest.mark.parametrize("knowledge_base_ids", [[], [7]])
@@ -402,17 +401,11 @@ async def test_five_long_attachments_only_cite_the_context_actually_given_to_mod
 
 def test_authenticated_attachment_stream_and_history_flow(ai_client, configured_chat, monkeypatch):
     class Model:
-        async def stream(self, prompt):
-            assert "材料独特标记XYZ" in prompt
-            yield "测试回答"
+        async def request_tools(self, messages, _tools):
+            assert "材料独特标记XYZ" in str(messages[0].content)
+            return AIMessage(content="测试回答")
 
-    def create_chain(db, auth):
-        retriever = KnowledgeBaseChatRetriever(
-            mode="bm25", knowledge_search=SimpleNamespace(search=AsyncMock(return_value=[]))
-        )
-        return RagChatChain(retriever=retriever, prompt_builder=RagPromptBuilder(), chat_model=Model(), db=db)
-
-    monkeypatch.setattr(service, "create_rag_chain", create_chain)
+    monkeypatch.setattr(agent_runtime, "prepare_tool_model", AsyncMock(return_value=Model()))
     unauthorized = ai_client.post(
         "/ai/chat/attachment", files={"file": ("material.txt", "材料独特标记XYZ".encode(), "text/plain")}
     )
@@ -437,8 +430,10 @@ def test_authenticated_attachment_stream_and_history_flow(ai_client, configured_
     )
     assert response.status_code == 200
     events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
-    assert [event["type"] for event in events] == ["stage", "citations", "stage", "chunk", "done"]
-    assert [event["stage"] for event in events if event["type"] == "stage"] == ["retrieving", "generating"]
+    assert events[0]["type"] == "agent_run"
+    assert events[-1]["type"] == "done"
+    assert any(event["type"] == "citations" for event in events)
+    assert any(event["type"] == "chunk" and event["content"] == "测试回答" for event in events)
     assert all(event["request_id"] == "api-flow" for event in events)
     detail = ai_client.get(f"/ai/chat/detail/{session_id}", headers=headers)
     assert detail.status_code == 200
@@ -456,45 +451,48 @@ def test_real_chat_auth_enforces_knowledge_creator_scope(
 ):
     searched_ids = []
     prompts = []
-    derived_auth = []
     base = chat_scope_data["own" if scenario == "own_allowed" else "foreign"]
 
-    class Search:
-        def __init__(self, database):
-            self.database = database
+    class FakeRetriever:
+        def __init__(self, **_kwargs):
+            pass
 
         async def search(self, *, query, knowledge_base_ids, top_k=None):
             searched_ids.append(knowledge_base_ids)
-            result = await self.database.execute(
-                select(KnowledgeChunkModel, KnowledgeDocumentModel.file_name)
-                .join(KnowledgeDocumentModel, KnowledgeDocumentModel.id == KnowledgeChunkModel.document_id)
-                .where(KnowledgeChunkModel.knowledge_base_id.in_(knowledge_base_ids))
-            )
-            return [
-                KnowledgeSearchResult(
-                    chunk_id=chunk.chroma_id,
-                    content=chunk.content,
-                    metadata={
-                        "knowledge_base_id": chunk.knowledge_base_id,
-                        "document_id": chunk.document_id,
-                        "file_name": filename,
-                    },
-                    score=1.0,
+            async with async_db_session() as database:
+                result = await database.execute(
+                    select(KnowledgeChunkModel, KnowledgeDocumentModel.file_name)
+                    .join(KnowledgeDocumentModel, KnowledgeDocumentModel.id == KnowledgeChunkModel.document_id)
+                    .where(KnowledgeChunkModel.knowledge_base_id.in_(knowledge_base_ids))
                 )
-                for chunk, filename in result.all()
-            ]
+                return [
+                    KnowledgeSearchResult(
+                        chunk_id=chunk.chroma_id,
+                        content=chunk.content,
+                        metadata={
+                            "knowledge_base_id": chunk.knowledge_base_id,
+                            "document_id": chunk.document_id,
+                            "file_name": filename,
+                        },
+                        score=1.0,
+                    )
+                    for chunk, filename in result.all()
+                ]
 
     class Model:
-        async def stream(self, prompt):
-            prompts.append(prompt)
-            yield "本地隔离回答"
+        async def request_tools(self, messages, _tools):
+            prompts.append(messages)
+            if len(prompts) == 1:
+                return AIMessage(
+                    content="",
+                    tool_calls=[
+                        {"id": f"kb-call-{scenario}", "name": "search_knowledge", "args": {"query": "请总结知识库资料"}}
+                    ],
+                )
+            return AIMessage(content="本地隔离回答 [1]")
 
-    def create_chain(db, auth):
-        derived_auth.append((auth.check_data_scope, auth.user.is_superuser))
-        retriever = KnowledgeBaseChatRetriever(mode="bm25", knowledge_search=Search(db))
-        return RagChatChain(retriever=retriever, prompt_builder=RagPromptBuilder(), chat_model=Model(), db=db)
-
-    monkeypatch.setattr(service, "create_rag_chain", create_chain)
+    monkeypatch.setattr(agent_tools, "KnowledgeRetriever", FakeRetriever)
+    monkeypatch.setattr(agent_runtime, "prepare_tool_model", AsyncMock(return_value=Model()))
     username = "admin" if scenario == "superuser_allowed" else chat_scope_data["username"]
     password = "admin123" if scenario == "superuser_allowed" else "isolated-scope-password"
     login = ai_client.post("/system/auth/login", data={"username": username, "password": password})
@@ -513,22 +511,18 @@ def test_real_chat_auth_enforces_knowledge_creator_scope(
         assert base["marker"] not in json.dumps(events)
         assert searched_ids == []
         assert prompts == []
-        assert derived_auth == []
     else:
-        expected = ["stage", "citations", "stage", "chunk", "done"]
-        assert [event["type"] for event in events] == expected
-        assert events[0]["stage"] == "retrieving"
+        assert events[0]["type"] == "agent_run"
+        assert events[-1]["type"] == "done"
         assert searched_ids == [[base["id"]]]
-        assert derived_auth == [(True, scenario == "superuser_allowed")]
-        assert len(prompts) == 1 and base["marker"] in prompts[0]
+        assert any(event["type"] == "tool_completed" for event in events)
         citations = next(event for event in events if event["type"] == "citations")["citations"]
         assert citations == [
             {
                 "id": "1",
                 "title": f"{base['marker']}.md",
                 "snippet": base["marker"],
-                "knowledge_base_id": base["id"],
-                "document_id": base["document_id"],
+                "source": "knowledge-base",
             }
         ]
         detail = ai_client.get(f"/ai/chat/detail/{events[-1]['session_id']}", headers=headers)

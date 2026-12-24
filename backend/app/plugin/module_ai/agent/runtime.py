@@ -13,6 +13,7 @@ from time import monotonic
 from typing import Any, cast
 from uuid import uuid4
 
+import anyio
 from langchain_core.messages import (
     AIMessage,
     AIMessageChunk,
@@ -154,6 +155,12 @@ def _event_payload(current: Run, kind: str, message: str, data: dict[str, Any] |
         "status": current.status,
         "created_at": current.updated_at.astimezone().isoformat(),
     }
+    if kind in {"succeeded", "failed", "cancelled", "awaiting_approval", "approval_required"}:
+        payload["chat_session_id"] = current.chat_session_id
+        payload["chat_run_id"] = current.chat_run_id
+        payload["use_runtime_logs"] = current.use_runtime_logs
+        if current.langsmith_run_id:
+            payload["langsmith_run_id"] = current.langsmith_run_id
     if kind == "succeeded":
         payload["result"] = current.result
         payload["citations"] = current.citations
@@ -730,6 +737,9 @@ async def request_analysis(
             if len(redacted) <= len(streamed_emitted):
                 return
             delta = redacted[len(streamed_emitted) :] if redacted.startswith(streamed_emitted) else redacted
+            # 含运行日志或敏感工具证据时，推送增量文本前必须复核实时会话与权限，防撤权窗口泄露。
+            async with live_auth(run, redis):
+                pass
             streamed_emitted = redacted
         else:
             if len(raw_text) <= streamed_raw_offset:
@@ -1181,12 +1191,13 @@ async def process_run(
         pass
     except asyncio.CancelledError:
         # Graceful shutdown releases only our lease; a hard crash expires naturally.
-        async with async_db_session() as db, db.begin():
-            await db.execute(
-                update(Run)
-                .where(Run.run_id == run.run_id, Run.token == run.token, Run.status == "running")
-                .values(lease_until=datetime.now())
-            )
+        with anyio.CancelScope(shield=True), suppress(Exception):
+            async with async_db_session() as db, db.begin():
+                await db.execute(
+                    update(Run)
+                    .where(Run.run_id == run.run_id, Run.token == run.token, Run.status == "running")
+                    .values(lease_until=datetime.now())
+                )
         raise
     except Exception as exc:
         message = (
@@ -1198,6 +1209,16 @@ async def process_run(
                 else "诊断执行失败，请检查模型配置或稍后重试"
             )
         )
+        fail_data: dict[str, Any] = {}
+        if isinstance(exc, TimeoutError):
+            fail_data["error_code"] = "agent_timeout"
+        elif isinstance(exc, CustomException):
+            fail_data["status_code"] = exc.status_code
+            fail_data["code"] = exc.code
+            if isinstance(exc.data, dict):
+                for key in ("error_code", "retry_after"):
+                    if key in exc.data:
+                        fail_data[key] = exc.data[key]
         with suppress(RunStopped):
             kwargs: dict[str, Any] = {}
             if on_event is not None:
@@ -1206,6 +1227,7 @@ async def process_run(
                 run,
                 "failed",
                 message,
+                data=fail_data,
                 status="failed",
                 error=message,
                 token=None,
@@ -1221,19 +1243,20 @@ async def run_agent_stream(
     allow_write_tools: bool = True,
 ) -> AsyncGenerator[dict[str, Any], None]:
     """在当前进程内执行已认领的任务并实时产出事件流，供统一对话 SSE 直连。"""
-    queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue()
+    queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=16)
     closed = False
 
     async def on_event(event: dict[str, Any]) -> None:
         if not closed:
-            queue.put_nowait(event)
+            await queue.put(event)
 
     async def runner() -> None:
         try:
             await process_run(run, redis, on_event=on_event, allow_write_tools=allow_write_tools)
         finally:
             if not closed:
-                queue.put_nowait(None)
+                with suppress(asyncio.QueueFull):
+                    queue.put_nowait(None)
 
     task = asyncio.create_task(runner(), name=f"chat-agent-{run.run_id[:8]}")
     _inline_tasks.add(task)
@@ -1246,6 +1269,10 @@ async def run_agent_stream(
             yield event
     finally:
         closed = True
+        if not task.done():
+            task.cancel()
+            with anyio.CancelScope(shield=True):
+                await asyncio.gather(task, return_exceptions=True)
 
 
 async def _worker(redis) -> None:

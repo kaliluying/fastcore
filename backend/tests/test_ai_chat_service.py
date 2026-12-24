@@ -409,31 +409,24 @@ async def test_chat_query_returns_config_message_for_placeholder_api_key(monkeyp
 
 
 async def test_chat_query_returns_message_when_stream_has_no_content(monkeypatch) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.plugin.module_ai.agent import public as agent_public
     from app.plugin.module_ai.chat import model_config_service, service
 
-    class FakeCrud:
-        db = object()
-
-        def __init__(self, auth) -> None:
-            self.auth = auth
-
-    class FakeChain:
-        async def astream(self, **kwargs):
-            if False:
-                yield None
-
-    def fake_create_rag_chain(db=None, auth=None):
-        return FakeChain()
+    async def empty_agent_stream(auth, **kwargs):
+        yield {"type": "run_created", "agent_run_id": "empty-run", "status": "pending"}
+        yield {"type": "succeeded", "result": "", "citations": []}
 
     monkeypatch.setattr(model_config_service, "_active_config", None)
     monkeypatch.setattr(model_config_service.settings, "OPENAI_API_KEY", "test_key")
     monkeypatch.setattr(model_config_service.settings, "OPENAI_MODEL", "MiniMax-M3")
     monkeypatch.setattr(model_config_service.settings, "OPENAI_BASE_URL", "https://api.minimaxi.com/v1")
     monkeypatch.setattr(model_config_service.settings, "MODEL_ALLOWED_HOSTS", ["api.minimaxi.com"])
-    monkeypatch.setattr(service, "ChatSessionCRUD", FakeCrud)
-    monkeypatch.setattr(service, "create_rag_chain", fake_create_rag_chain)
+    monkeypatch.setattr(service, "accessible_knowledge_base_ids", AsyncMock(return_value=[]))
+    monkeypatch.setattr(agent_public, "create_and_stream_chat_agent", empty_agent_stream)
 
-    auth = SimpleNamespace(user=SimpleNamespace(username="admin"))
+    auth = SimpleNamespace(user=SimpleNamespace(username="admin"), session_id="s-empty")
     chunks = [
         chunk
         async for chunk in ChatService(auth).chat_query(ChatQuerySchema(message="hello", session_id="test_session"))
@@ -443,7 +436,10 @@ async def test_chat_query_returns_message_when_stream_has_no_content(monkeypatch
     assert "AI 服务没有返回内容" in chunks[0]
 
 
-async def test_chat_query_passes_context_to_rag_chain(monkeypatch) -> None:
+async def test_chat_query_passes_context_to_chat_agent(monkeypatch) -> None:
+    from unittest.mock import AsyncMock
+
+    from app.plugin.module_ai.agent import public as agent_public
     from app.plugin.module_ai.chat import model_config_service, service
 
     captured: dict[str, object] = {}
@@ -451,37 +447,56 @@ async def test_chat_query_passes_context_to_rag_chain(monkeypatch) -> None:
 
     class FakeCrud:
         db = object()
+        last_run_id = "run-1"
+        enqueued_memory_job = False
 
         def __init__(self, auth) -> None:
             self.auth = auth
 
-        async def append_run_crud(self, *, session_id: str, message: str, response: str) -> None:
+        async def append_run_crud(self, *, session_id: str, message: str, response: str, **kwargs) -> bool:
             stored_runs.append((message, response))
+            captured["append_kwargs"] = kwargs
+            return True
 
-    class FakeChain:
-        async def astream(self, **kwargs):
-            captured.update(kwargs)
-            yield "pong"
-
-    def fake_create_rag_chain(db=None, auth=None):
-        captured["db"] = db
+    async def fake_agent_stream(auth, **kwargs):
         captured["auth"] = auth
-        return FakeChain()
+        captured.update(kwargs)
+        yield {
+            "type": "run_created",
+            "agent_run_id": "agent-1",
+            "status": "pending",
+            "has_log_tool": False,
+            "has_write_tools": False,
+            "memory_eligible": True,
+        }
+        yield {"type": "chunk", "content": "pong", "model_call": 1}
+        yield {"type": "succeeded", "result": "pong", "citations": [], "langsmith_run_id": None}
 
     class FakeDB:
         async def commit(self) -> None:
             captured["committed"] = True
+
+        async def rollback(self) -> None:
+            captured["rolled_back"] = True
 
     monkeypatch.setattr(model_config_service, "_active_config", None)
     monkeypatch.setattr(model_config_service.settings, "OPENAI_API_KEY", "test_key")
     monkeypatch.setattr(model_config_service.settings, "OPENAI_MODEL", "MiniMax-M3")
     monkeypatch.setattr(model_config_service.settings, "OPENAI_BASE_URL", "https://api.minimaxi.com/v1")
     monkeypatch.setattr(model_config_service.settings, "MODEL_ALLOWED_HOSTS", ["api.minimaxi.com"])
+    monkeypatch.setattr(service, "accessible_knowledge_base_ids", AsyncMock(return_value=[]))
     monkeypatch.setattr(service, "ChatSessionCRUD", FakeCrud)
-    monkeypatch.setattr(service, "create_rag_chain", fake_create_rag_chain)
+    monkeypatch.setattr(service.ChatService, "_load_session_history", AsyncMock(return_value=[]))
+    monkeypatch.setattr(service.ChatService, "_load_relevant_memories", AsyncMock(return_value=[]))
+    monkeypatch.setattr(agent_public, "has_pending_approval_in_session", AsyncMock(return_value=False))
+    monkeypatch.setattr(agent_public, "create_and_stream_chat_agent", fake_agent_stream)
 
     files = [{"name": "manual.md", "content": "用户管理路径是 /system/user"}]
-    auth = SimpleNamespace(user=SimpleNamespace(id=1, username="admin"), db=FakeDB())
+    auth = SimpleNamespace(
+        user=SimpleNamespace(id=1, username="admin", name="管理员", mobile="13800138000", email="a@b.c"),
+        db=FakeDB(),
+        session_id="s-1",
+    )
     chunks = [
         chunk
         async for chunk in ChatService(auth).chat_query(
@@ -491,11 +506,9 @@ async def test_chat_query_passes_context_to_rag_chain(monkeypatch) -> None:
 
     assert chunks == ["pong"]
     assert captured["message"] == "hello"
-    assert captured["user_id"] == "1"
-    assert captured["scope_id"] == "1"
-    assert captured["session_id"] == "test_session"
+    assert captured["chat_session_id"] == "test_session"
     assert captured["files"] == files
-    assert captured["db"] is FakeCrud.db
+    assert captured["user_profile"] == {"name": "管理员"}
     assert captured["auth"] is auth
     assert captured["committed"] is True
     assert stored_runs == [("hello", "pong")]

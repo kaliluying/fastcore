@@ -57,6 +57,57 @@
             <FaMarkdownRenderer :content="parsedContent.thinking" />
           </div>
         </div>
+        <p
+          v-if="message.type === 'assistant' && message.agentAccessDenied"
+          class="message-note message-note--warning agent-access-note"
+          role="status"
+        >
+          <ElIcon class="note-icon"><Warning /></ElIcon>
+          <span>{{
+            message.agentAccessDeniedReason || t("ai.chatPage.agentAccessDeniedFallback")
+          }}</span>
+        </p>
+        <div v-if="message.type === 'assistant' && hasInlineAgentCards" class="agent-inline-stack">
+          <FaAgentToolCard
+            v-for="card in message.toolCards || []"
+            :key="card.key"
+            :card="card"
+            :run-id="message.agentRunId"
+            @select-citation="emit('select-citation', $event)"
+          />
+          <article
+            v-for="card in visibleAnalysisCards"
+            :key="card.key"
+            class="agent-inline-analysis"
+            :aria-label="t('ai.diagnosticAgent.analysisAria')"
+          >
+            <div class="analysis-heading">
+              <strong>{{
+                t("ai.diagnosticAgent.analysisHeading", { round: card.modelCall })
+              }}</strong>
+              <span class="analysis-state">{{
+                card.state === "streaming"
+                  ? t("ai.diagnosticAgent.analysisStreaming")
+                  : card.state === "interrupted"
+                    ? t("ai.diagnosticAgent.analysisInterrupted")
+                    : t("ai.diagnosticAgent.analysisComplete")
+              }}</span>
+            </div>
+            <p class="analysis-text">
+              {{ card.text || t("ai.diagnosticAgent.analysisWaiting") }}
+            </p>
+          </article>
+          <FaAgentApprovalCard
+            v-for="card in message.approvals || []"
+            :key="card.key"
+            :card="card"
+            :run-status="message.agentStatus"
+            :deciding="message.decidingApprovalId === card.approvalId"
+            :approval-error="message.approvalError"
+            :approval-conflict="Boolean(message.approvalConflict)"
+            @decide="emit('decide-approval', card.approvalId, $event)"
+          />
+        </div>
         <div v-if="displayedAnswer" class="message-text">
           <FaMarkdownRenderer :content="displayedAnswer" />
           <span
@@ -66,7 +117,12 @@
           />
         </div>
         <div
-          v-if="message.type === 'assistant' && message.loading && !message.content"
+          v-if="
+            message.type === 'assistant' &&
+            message.loading &&
+            !message.content &&
+            !hasInlineAgentCards
+          "
           class="typing-indicator"
         >
           <div class="typing-dots">
@@ -99,13 +155,18 @@
             message.runId &&
             !message.loading &&
             !message.error &&
-            !message.stopped
+            !message.stopped &&
+            !message.agentAccessDenied &&
+            message.agentStatus !== 'awaiting_approval'
           "
           :session-id="message.sessionId"
           :run-id="message.runId"
           :initial-rating="message.feedbackRating"
           :initial-comment="message.feedbackComment"
         />
+        <ElButton v-if="isAgentActive" link type="danger" @click="emit('cancel-agent-run')">{{
+          t("ai.chatPage.cancelAgentRun")
+        }}</ElButton>
         <ElButton
           v-if="message.retriedMessageId"
           link
@@ -156,9 +217,12 @@ import {
   InfoFilled,
 } from "@element-plus/icons-vue";
 import { useUserStoreHook } from "@stores";
-import type { ChatMessage } from "../types";
+import type { ChatAgentApprovalDecision } from "@/api/module_ai/chat";
+import type { ChatCitation, ChatMessage } from "../types";
 import { useSmoothStream } from "../composables/useSmoothStream";
 import FaAnswerFeedback from "./FaAnswerFeedback.vue";
+import FaAgentToolCard from "./FaAgentToolCard.vue";
+import FaAgentApprovalCard from "./FaAgentApprovalCard.vue";
 import FaCopyButton from "@/components/others/fa-copy-button/index.vue";
 import { t } from "@/locales";
 
@@ -171,6 +235,9 @@ interface Emits {
   (e: "retry"): void;
   (e: "show-retry", messageId: string): void;
   (e: "show-citations"): void;
+  (e: "select-citation", citation: ChatCitation): void;
+  (e: "decide-approval", approvalId: string, decision: ChatAgentApprovalDecision): void;
+  (e: "cancel-agent-run"): void;
 }
 
 const props = defineProps<Props>();
@@ -232,6 +299,37 @@ const isStreaming = computed(
 );
 
 const { displayedText: displayedAnswer } = useSmoothStream(answerSource, isStreaming);
+
+const visibleAnalysisCards = computed(() => {
+  const analyses = props.message.analysisCards || [];
+  if (!analyses.length) return [];
+  const hasToolsOrApprovals = Boolean(
+    props.message.toolCards?.length || props.message.approvals?.length
+  );
+  if (!hasToolsOrApprovals) return [];
+  const finalAnswer = parsedContent.value.answer.trim();
+  return analyses.filter((card) => {
+    const text = card.text.trim();
+    return Boolean(text) && text !== finalAnswer;
+  });
+});
+
+const hasInlineAgentCards = computed(() =>
+  Boolean(
+    props.message.toolCards?.length ||
+    visibleAnalysisCards.value.length ||
+    props.message.approvals?.length
+  )
+);
+
+const isAgentActive = computed(
+  () =>
+    Boolean(props.message.agentRunId) &&
+    Boolean(
+      props.message.agentStatus &&
+      ["pending", "running", "awaiting_approval"].includes(props.message.agentStatus)
+    )
+);
 
 const handleToggleThinking = () => {
   emit("toggle-thinking");
@@ -451,6 +549,52 @@ const formatFileSize = (bytes: number): string => {
         line-height: 1.6;
         color: var(--fa-color-text-muted);
         border-top: 1px dashed var(--fa-glass-border);
+      }
+
+      .agent-access-note {
+        margin: 0 0 10px;
+      }
+
+      .agent-inline-stack {
+        display: grid;
+        gap: 10px;
+        width: 100%;
+        min-width: 0;
+        margin-bottom: 12px;
+      }
+
+      .agent-inline-analysis {
+        display: grid;
+        gap: 6px;
+        padding: 10px 12px;
+        font-size: 13px;
+        background: var(--fa-glass-bg-inset);
+        border: 1px solid var(--fa-glass-border);
+        border-left: 3px solid var(--theme-color);
+        border-radius: var(--fa-radius-control);
+
+        .analysis-heading {
+          display: flex;
+          flex-wrap: wrap;
+          gap: 8px;
+          align-items: center;
+          justify-content: space-between;
+          font-size: 12.5px;
+          color: var(--fa-color-text);
+        }
+
+        .analysis-state {
+          font-size: 11.5px;
+          color: var(--fa-color-text-muted);
+        }
+
+        .analysis-text {
+          margin: 0;
+          line-height: 1.6;
+          color: var(--fa-color-text-muted);
+          overflow-wrap: anywhere;
+          white-space: pre-wrap;
+        }
       }
 
       .message-text {

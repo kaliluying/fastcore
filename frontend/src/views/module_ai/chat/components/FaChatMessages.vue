@@ -11,6 +11,11 @@
           @retry="emit('retry', message.id)"
           @show-retry="scrollToMessage"
           @show-citations="emit('show-citations', message.id)"
+          @select-citation="emit('select-citation', $event)"
+          @decide-approval="
+            (approvalId, decision) => emit('decide-approval', message.id, approvalId, decision)
+          "
+          @cancel-agent-run="emit('cancel-agent-run', message.id)"
         />
       </div>
       <div v-if="error" class="error-banner">
@@ -51,7 +56,8 @@ import { ElScrollbar } from "element-plus";
 import { t } from "@/locales";
 import WelcomeScreen from "./FaWelcomeScreen.vue";
 import FaMessageItem from "./FaMessageItem.vue";
-import type { ChatMessage } from "../types";
+import type { ChatAgentApprovalDecision } from "@/api/module_ai/chat";
+import type { ChatCitation, ChatMessage } from "../types";
 
 interface Props {
   messages: ChatMessage[];
@@ -63,6 +69,14 @@ interface Emits {
   (e: "error-close"): void;
   (e: "retry", messageId: string): void;
   (e: "show-citations", messageId: string): void;
+  (e: "select-citation", citation: ChatCitation): void;
+  (
+    e: "decide-approval",
+    messageId: string,
+    approvalId: string,
+    decision: ChatAgentApprovalDecision
+  ): void;
+  (e: "cancel-agent-run", messageId: string): void;
 }
 
 const props = defineProps<Props>();
@@ -118,7 +132,13 @@ const scrollToMessage = (messageId: string) => {
 watch(
   () => {
     const last = props.messages[props.messages.length - 1];
-    return [props.messages.length, last?.type, last?.content?.length] as const;
+    return [
+      props.messages.length,
+      last?.type,
+      last?.content?.length,
+      last?.agentLastSeq,
+      last?.approvals?.length,
+    ] as const;
   },
   ([newLen, newType], oldVal) => {
     const oldLen = oldVal?.[0];

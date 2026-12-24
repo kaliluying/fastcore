@@ -55,4 +55,24 @@ describe("chat SSE transport", () => {
     expect(cancel).toHaveBeenCalledOnce();
     expect(onOpen).not.toHaveBeenCalled();
   });
+
+  it("streams agent run resume events from /ai/chat/agent-runs/{run_id}/stream", async () => {
+    request.mockResolvedValue({
+      headers: { "content-type": "text/event-stream; charset=utf-8" },
+      data: new Response('data: {"type":"approval_resolved","status":"executed"}\n\n').body,
+    });
+    const onData = vi.fn();
+    const controller = new AbortController();
+    await AiChatAPI.streamAgentRun("run-42", 7, controller.signal, onData);
+    expect(onData).toHaveBeenCalledWith('{"type":"approval_resolved","status":"executed"}');
+    expect(request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        url: "/ai/chat/agent-runs/run-42/stream",
+        method: "get",
+        params: { after_seq: 7 },
+        adapter: "fetch",
+        responseType: "stream",
+      })
+    );
+  });
 });

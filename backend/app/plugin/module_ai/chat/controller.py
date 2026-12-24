@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Annotated, Any
 
-from fastapi import APIRouter, Depends, Path, Request, UploadFile
+from fastapi import APIRouter, Depends, Path, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
 
 from app.common.response import ErrorResponse, ResponseSchema, SuccessResponse
@@ -11,6 +11,7 @@ from app.core.database import async_db_session
 from app.core.dependencies import AuthPermission, _load_user_from_db
 from app.core.exceptions import CustomException
 from app.core.router_class import OperationLogRoute
+from app.plugin.module_ai.agent import public as agent_public
 from app.plugin.module_ai.knowledge.public import extract_chat_attachment
 
 from .schema import (
@@ -21,13 +22,14 @@ from .schema import (
     AiModelConfigUpdateSchema,
     AiModelListRequestSchema,
     AiUsageQuotaUpdateSchema,
+    ChatAgentApprovalDecisionSchema,
     ChatQuerySchema,
     ChatSessionCreateSchema,
     ChatSessionQueryParam,
     ChatSessionUpdateSchema,
 )
 from .service import ChatService
-from .stream import ChatStreamResponse, chat_events
+from .stream import ChatStreamResponse, agent_run_events, chat_events
 
 ChatRouter = APIRouter(route_class=OperationLogRoute, prefix="/chat", tags=["AI管理", "AI对话"])
 
@@ -47,6 +49,74 @@ async def stream_chat_controller(
         media_type="text/event-stream",
         headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
     )
+
+
+@ChatRouter.get("/agent-runs", summary="本人对话 Agent 任务列表", response_model=ResponseSchema[list[dict[str, Any]]])
+async def list_chat_agent_runs_controller(
+    auth: Annotated[AuthSchema, Depends(AuthPermission(["module_ai:chat:ws"]))],
+    limit: Annotated[int, Query(ge=1, le=50)] = 20,
+) -> JSONResponse:
+    return SuccessResponse(data=await agent_public.list_chat_agent_runs(auth, limit=limit))
+
+
+@ChatRouter.get(
+    "/agent-runs/{run_id}",
+    summary="查询对话 Agent 任务详情与增量事件",
+    response_model=ResponseSchema[dict[str, Any]],
+)
+async def get_chat_agent_run_controller(
+    run_id: Annotated[str, Path(description="Agent 任务 ID")],
+    auth: Annotated[AuthSchema, Depends(AuthPermission(["module_ai:chat:ws"]))],
+    after_seq: Annotated[int, Query(ge=0)] = 0,
+) -> JSONResponse:
+    return SuccessResponse(data=await agent_public.get_chat_agent_run(auth, run_id, after_seq=after_seq))
+
+
+@ChatRouter.get(
+    "/agent-runs/{run_id}/stream",
+    summary="对话 Agent 事件重放与续流 SSE",
+    response_class=ChatStreamResponse,
+    openapi_extra={"x-audit-payload": False},
+)
+async def stream_chat_agent_run_controller(
+    run_id: Annotated[str, Path(description="Agent 任务 ID")],
+    auth: Annotated[AuthSchema, Depends(AuthPermission(["module_ai:chat:ws"]))],
+    after_seq: Annotated[int, Query(ge=0)] = 0,
+) -> ChatStreamResponse:
+    return ChatStreamResponse(
+        agent_run_events(auth, run_id, after_seq=after_seq),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-cache, no-transform", "X-Accel-Buffering": "no"},
+    )
+
+
+@ChatRouter.post(
+    "/agent-runs/{run_id}/approvals/{approval_id}",
+    summary="批准或拒绝主对话写操作",
+    response_model=ResponseSchema[dict[str, Any]],
+)
+async def decide_chat_agent_approval_controller(
+    run_id: Annotated[str, Path(description="Agent 任务 ID")],
+    approval_id: Annotated[str, Path(description="审批 ID")],
+    data: ChatAgentApprovalDecisionSchema,
+    auth: Annotated[AuthSchema, Depends(AuthPermission(["module_ai:chat:ws"]))],
+) -> JSONResponse:
+    return SuccessResponse(
+        data=await agent_public.decide_chat_approval(auth, run_id, approval_id, data.decision)
+    )
+
+
+@ChatRouter.post(
+    "/agent-runs/{run_id}/cancel",
+    summary="取消本人对话 Agent 任务",
+    response_model=ResponseSchema[dict[str, Any]],
+    openapi_extra={"x-audit-payload": False},
+)
+async def cancel_chat_agent_run_controller(
+    run_id: Annotated[str, Path(description="Agent 任务 ID")],
+    auth: Annotated[AuthSchema, Depends(AuthPermission(["module_ai:chat:ws"]))],
+) -> JSONResponse:
+    return SuccessResponse(data=await agent_public.cancel_chat_agent_run(auth, run_id))
 
 
 @ChatRouter.get("/runtime-logs/status", summary="运行日志分析可用状态", response_model=ResponseSchema[dict[str, Any]])
@@ -162,6 +232,8 @@ async def ai_chat_controller(
             session_id=data.session_id,
             knowledge_base_ids=data.knowledge_base_ids,
             log_context_id=data.log_context_id,
+            use_runtime_logs=data.use_runtime_logs,
+            allow_write_tools=data.allow_write_tools,
         )
     except CustomException as exc:
         return ErrorResponse(msg=exc.msg, code=exc.code, status_code=exc.status_code, data=exc.data)
@@ -172,6 +244,8 @@ async def ai_chat_controller(
             function_calls=result.get("function_calls"),
             action=result.get("action"),
             log_context_id=result.get("log_context_id"),
+            agent_run_id=result.get("agent_run_id"),
+            status=result.get("status"),
         ),
         msg="chat success",
     )

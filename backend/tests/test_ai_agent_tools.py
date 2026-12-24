@@ -17,7 +17,7 @@ from app.core.base_schema import AuthSchema
 from app.core.exceptions import CustomException
 from app.core.security import credential_fingerprint
 from app.plugin.module_ai.agent import tools
-from app.plugin.module_ai.chat import public, rag, runtime_logs, service
+from app.plugin.module_ai.chat import public, rag, runtime_logs
 from app.plugin.module_ai.chat.model_config_service import ChatModelRuntimeConfig
 from app.plugin.module_ai.knowledge import retrieval
 from app.plugin.module_ai.knowledge.bm25_index import BM25KnowledgeIndex
@@ -374,21 +374,17 @@ async def test_public_log_authorization_rejects_password_change_before_read(auth
 
 async def test_existing_chat_log_authorization_delegates_and_preserves_checks(auth, monkeypatch):
     auth.user.is_superuser = True
-    shared = AsyncMock(wraps=public.authorize_runtime_log_access)
-    monkeypatch.setattr(service, "authorize_runtime_log_access", shared)
-    await service.ChatService(auth)._authorize_log_analysis()
-    shared.assert_awaited_once_with(auth, token_checker=service._check_token_online)
+    await public.authorize_runtime_log_access(auth)
     auth.db.rollback.assert_awaited_once()
     auth.db.scalar.return_value = None
     with pytest.raises(CustomException, match="管理员权限已失效"):
-        await service.ChatService(auth)._authorize_log_analysis()
+        await public.authorize_runtime_log_access(auth)
 
 
 async def test_existing_chat_token_online_injection_point_is_preserved(auth, monkeypatch):
     auth.user.is_superuser = True
     checker = AsyncMock()
-    monkeypatch.setattr(service, "_check_token_online", checker)
-    await service.ChatService(auth)._authorize_log_analysis()
+    await public.authorize_runtime_log_access(auth, token_checker=checker)
     checker.assert_awaited_once_with(auth.redis, auth.session_id)
     auth.db.scalar.assert_awaited_once()
     auth.db.rollback.assert_awaited_once()

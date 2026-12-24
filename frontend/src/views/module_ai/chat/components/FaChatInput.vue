@@ -1,6 +1,10 @@
 <template>
-  <div class="chat-input" :class="{ 'chat-input--disabled': disabled }">
+  <div class="chat-input" :class="{ 'chat-input--disabled': isInputDisabled }">
     <div class="input-wrapper">
+      <p v-if="blockedReason" class="input-blocked-banner" role="status">
+        <ElIcon class="blocked-icon"><Warning /></ElIcon>
+        <span>{{ blockedReason }}</span>
+      </p>
       <div v-if="uploadedFiles.length > 0" class="uploaded-files">
         <div v-for="file in uploadedFiles" :key="file.id" class="file-item">
           <ElIcon class="file-icon"><Document /></ElIcon>
@@ -31,7 +35,7 @@
             type="textarea"
             :aria-label="t('ai.chatInput.inputAria')"
             :placeholder="placeholder"
-            :disabled="disabled"
+            :disabled="isInputDisabled"
             :autosize="{ minRows: isNarrowViewport ? 2 : 3, maxRows: isNarrowViewport ? 4 : 6 }"
             resize="none"
             class="message-input"
@@ -56,7 +60,7 @@
                 class="upload-btn"
                 circle
                 :aria-label="t('ai.chatInput.addAttachmentAria')"
-                :disabled="disabled || sending"
+                :disabled="isInputDisabled || sending"
                 ><FaSvgIcon icon="ri:add-line"
               /></ElButton>
             </ElUpload>
@@ -68,15 +72,21 @@
           </div>
           <div class="input-actions input-actions--trailing">
             <span class="input-hint">{{ t("ai.chatInput.hint") }}</span>
-            <span class="composer-status" :class="{ 'composer-status--offline': disabled }">
+            <span class="composer-status" :class="{ 'composer-status--offline': isInputDisabled }">
               <i aria-hidden="true"></i
-              >{{ sending ? t("ai.chatInput.generating") : t("ai.chatInput.ready") }}
+              >{{
+                sending
+                  ? t("ai.chatInput.generating")
+                  : blockedReason
+                    ? t("ai.chatInput.blockedStatus")
+                    : t("ai.chatInput.ready")
+              }}
             </span>
             <ElButton
               v-if="!sending"
               :disabled="
                 (!inputMessage.trim() && uploadedFiles.length === 0) ||
-                disabled ||
+                isInputDisabled ||
                 sending ||
                 uploadedFiles.some((file) => file.status !== 'ready')
               "
@@ -107,7 +117,7 @@
 <script setup lang="ts">
 import { ref, computed } from "vue";
 import { useMediaQuery } from "@vueuse/core";
-import { Document, Close } from "@element-plus/icons-vue";
+import { Document, Close, Warning } from "@element-plus/icons-vue";
 import type { UploadFile, UploadInstance } from "element-plus";
 import type { UploadedFile } from "../types";
 import { AiChatAPI } from "@/api/module_ai/chat";
@@ -118,6 +128,7 @@ import { t } from "@/locales";
 interface Props {
   disabled?: boolean;
   sending?: boolean;
+  blockedReason?: string;
 }
 
 interface Emits {
@@ -128,6 +139,7 @@ interface Emits {
 const props = withDefaults(defineProps<Props>(), {
   disabled: false,
   sending: false,
+  blockedReason: "",
 });
 
 const emit = defineEmits<Emits>();
@@ -138,8 +150,11 @@ const isNarrowViewport = useMediaQuery("(max-width: 640px)");
 const uploadRef = ref<UploadInstance>();
 const uploadedFiles = ref<UploadedFile[]>([]);
 
+const isInputDisabled = computed(() => props.disabled || Boolean(props.blockedReason));
+
 const placeholder = computed(() => {
   if (props.sending) return t("ai.chatInput.sendingPlaceholder");
+  if (props.blockedReason) return t("ai.chatInput.pendingApprovalPlaceholder");
   return t("ai.chatInput.defaultPlaceholder");
 });
 
@@ -218,7 +233,7 @@ const handleSend = () => {
   const message = inputMessage.value.trim();
   if (
     (!message && uploadedFiles.value.length === 0) ||
-    props.disabled ||
+    isInputDisabled.value ||
     props.sending ||
     isComposing.value ||
     uploadedFiles.value.some((file) => file.status !== "ready")
@@ -254,6 +269,25 @@ defineExpose({
   max-width: 900px;
   padding: 16px 20px 18px;
   margin: 0 auto;
+}
+
+.input-blocked-banner {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  padding: 8px 12px;
+  margin: 0 0 10px;
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--el-color-warning-dark-2);
+  background: color-mix(in srgb, var(--el-color-warning) 10%, var(--fa-color-surface));
+  border: 1px solid color-mix(in srgb, var(--el-color-warning) 30%, transparent);
+  border-radius: var(--fa-radius-control);
+
+  .blocked-icon {
+    flex-shrink: 0;
+    font-size: 15px;
+  }
 }
 
 .uploaded-files {

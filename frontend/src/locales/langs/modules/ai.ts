@@ -63,11 +63,13 @@ export const aiZh = {
     removeFileAria: "移除 {name}",
     inputAria: "问题或消息",
     sendingPlaceholder: "正在回答，你可以先写下一个问题",
+    pendingApprovalPlaceholder: "请先处理上方的写操作审批后再继续提问",
     defaultPlaceholder: "输入问题，或添加文档后提问",
     addAttachmentAria: "添加文档附件",
     modeLabel: "AI 助手",
     hint: "Enter 发送 · Shift + Enter 换行",
     generating: "生成中",
+    blockedStatus: "等待审批",
     ready: "就绪",
     sendAria: "发送消息",
     stopAria: "停止生成",
@@ -334,6 +336,11 @@ export const aiZh = {
     clearConfirmTitle: "确认清空",
     chatCleared: "对话已清空",
     clearCancelled: "已取消清空对话",
+    pendingApprovalBlocked:
+      "当前会话存在待处理的写操作审批，请先在上方批准或拒绝后再继续提问（可切换或新建其他会话）。",
+    cancelAgentRun: "取消任务",
+    agentCancelledNote: "任务已取消；待审批的写操作已关闭。",
+    agentAccessDeniedFallback: "无权查看该诊断记录的敏感证据。",
   },
   knowledge: {
     title: "知识库",
@@ -770,11 +777,14 @@ export const aiEn = {
     removeFileAria: "Remove {name}",
     inputAria: "Question or message",
     sendingPlaceholder: "Answering... you can draft your next question",
+    pendingApprovalPlaceholder:
+      "Approve or reject the pending write action above before continuing",
     defaultPlaceholder: "Ask a question, or attach documents first",
     addAttachmentAria: "Attach document",
     modeLabel: "AI Assistant",
     hint: "Enter to send · Shift + Enter for new line",
     generating: "Generating",
+    blockedStatus: "Awaiting Approval",
     ready: "Ready",
     sendAria: "Send message",
     stopAria: "Stop generating",
@@ -1049,6 +1059,12 @@ export const aiEn = {
     clearConfirmTitle: "Confirm Clear",
     chatCleared: "Chat cleared",
     clearCancelled: "Clear cancelled",
+    pendingApprovalBlocked:
+      "This conversation has a pending write approval. Please approve or reject it above before continuing (you can switch or start another chat).",
+    cancelAgentRun: "Cancel Task",
+    agentCancelledNote: "Task cancelled; pending write approvals were closed.",
+    agentAccessDeniedFallback:
+      "You do not have permission to view sensitive evidence for this run.",
   },
   knowledge: {
     title: "Knowledge Bases",

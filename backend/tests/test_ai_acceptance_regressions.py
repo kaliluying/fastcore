@@ -155,6 +155,8 @@ async def test_extract_still_accepts_direct_stable_user_statements(message, quot
 
 @pytest.fixture
 def nonstream_api(monkeypatch):
+    from app.plugin.module_ai.agent import public as agent_public
+
     auth = AuthSchema(
         user=SimpleNamespace(id=7, is_superuser=False),
         db=AsyncMock(spec=AsyncSession),
@@ -171,7 +173,8 @@ def nonstream_api(monkeypatch):
     monkeypatch.setattr(service, "accessible_knowledge_base_ids", AsyncMock(return_value=[]))
     monkeypatch.setattr(service.ChatService, "_validate_ai_config", staticmethod(AsyncMock(return_value=None)))
     monkeypatch.setattr(service.ChatService, "_should_persist_session", lambda self: False)
-    monkeypatch.setattr(service.ChatService, "_authorize_log_analysis", AsyncMock())
+    monkeypatch.setattr(service.ChatService, "_load_relevant_memories", AsyncMock(return_value=[]))
+    monkeypatch.setattr(agent_public, "has_pending_approval_in_session", AsyncMock(return_value=False))
     application = FastAPI()
     application.include_router(controller.ChatRouter)
     route = next(route for route in controller.ChatRouter.routes if route.name == "ai_chat_controller")
@@ -182,6 +185,8 @@ def nonstream_api(monkeypatch):
 @pytest.mark.parametrize("superuser", [False, True])
 @pytest.mark.parametrize("status", [403, 429, 503])
 async def test_nonstream_api_preserves_business_failure(nonstream_api, monkeypatch, superuser, status):
+    from app.plugin.module_ai.agent import public as agent_public
+
     application, auth = nonstream_api
     auth.user.is_superuser = superuser
     failure = CustomException(
@@ -190,12 +195,12 @@ async def test_nonstream_api_preserves_business_failure(nonstream_api, monkeypat
         code=10429 if status == 429 else 10000,
         data={"error_code": "ai_daily_quota_exceeded" if status == 429 else "fixture_failure"},
     )
-    monkeypatch.setattr(
-        service, "create_rag_chain", lambda **kw: SimpleNamespace(ainvoke=AsyncMock(side_effect=failure))
-    )
-    monkeypatch.setattr(
-        service.rag, "get_cached_chat_model", lambda: SimpleNamespace(request_tools=AsyncMock(side_effect=failure))
-    )
+
+    async def failing_stream(_auth, **_kwargs):
+        raise failure
+        yield  # pragma: no cover
+
+    monkeypatch.setattr(agent_public, "create_and_stream_chat_agent", failing_stream)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=application), base_url="http://test") as client:
         response = await client.post("/chat/ai-chat", json={"message": "测试请求"})
     assert response.status_code == status
@@ -208,15 +213,28 @@ async def test_nonstream_api_preserves_business_failure(nonstream_api, monkeypat
 
 @pytest.mark.parametrize("scenario", ["config", "provider", "empty", "success"])
 async def test_nonstream_api_reports_configuration_and_provider_failures(nonstream_api, monkeypatch, scenario):
+    from app.plugin.module_ai.agent import public as agent_public
+
     application, _ = nonstream_api
-    invoke = AsyncMock(return_value="正常回答" if scenario == "success" else "")
-    if scenario == "provider":
-        invoke.side_effect = RuntimeError("private-provider-secret")
-    elif scenario == "config":
+    called = 0
+
+    async def fake_stream(_auth, **_kwargs):
+        nonlocal called
+        called += 1
+        if scenario == "provider":
+            raise RuntimeError("private-provider-secret")
+        yield {"type": "run_created", "agent_run_id": "run-ns", "status": "pending"}
+        if scenario == "success":
+            yield {"type": "chunk", "content": "正常回答", "model_call": 1}
+            yield {"type": "succeeded", "result": "正常回答", "citations": []}
+        else:
+            yield {"type": "succeeded", "result": "", "citations": []}
+
+    if scenario == "config":
         monkeypatch.setattr(
             service.ChatService, "_validate_ai_config", staticmethod(AsyncMock(return_value="AI 服务未配置"))
         )
-    monkeypatch.setattr(service, "create_rag_chain", lambda **kw: SimpleNamespace(ainvoke=invoke))
+    monkeypatch.setattr(agent_public, "create_and_stream_chat_agent", fake_stream)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=application), base_url="http://test") as client:
         response = await client.post("/chat/ai-chat", json={"message": "测试请求"})
     assert response.status_code == (
@@ -225,16 +243,22 @@ async def test_nonstream_api_reports_configuration_and_provider_failures(nonstre
     assert response.json()["success"] is (scenario == "success")
     assert "private-provider-secret" not in response.text
     if scenario == "config":
-        invoke.assert_not_awaited()
+        assert called == 0
 
 
 @pytest.mark.parametrize("payload", [[1, 2], "answer", 42, True, None, {"type": "navigate", "path": "/system/user"}])
 async def test_nonstream_json_answer_only_exposes_object_actions(nonstream_api, monkeypatch, payload):
+    from app.plugin.module_ai.agent import public as agent_public
+
     application, _ = nonstream_api
     answer = f"```json\n{json.dumps(payload)}\n```"
-    monkeypatch.setattr(
-        service, "create_rag_chain", lambda **kw: SimpleNamespace(ainvoke=AsyncMock(return_value=answer))
-    )
+
+    async def fake_stream(_auth, **_kwargs):
+        yield {"type": "run_created", "agent_run_id": "run-json", "status": "pending"}
+        yield {"type": "chunk", "content": answer, "model_call": 1}
+        yield {"type": "succeeded", "result": answer, "citations": []}
+
+    monkeypatch.setattr(agent_public, "create_and_stream_chat_agent", fake_stream)
     async with httpx.AsyncClient(transport=httpx.ASGITransport(app=application), base_url="http://test") as client:
         response = await client.post("/chat/ai-chat", json={"message": "Return JSON"})
     assert response.status_code == 200

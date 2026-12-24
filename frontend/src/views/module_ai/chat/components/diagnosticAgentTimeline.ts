@@ -108,7 +108,9 @@ function approvalPreview(value: unknown): AgentApprovalPreview {
   };
 }
 
-export function agentTimeline(run: AgentRun): TimelineItem[] {
+export function agentTimeline(
+  run: Pick<AgentRun, "events" | "status" | "updated_at">
+): TimelineItem[] {
   const items: TimelineItem[] = [];
   const approvals = new Map<string, AgentApprovalCard>();
   let pending: AgentToolCard[] = [];
@@ -190,14 +192,18 @@ export function agentTimeline(run: AgentRun): TimelineItem[] {
       approvals.set(approvalId, card);
       items.push(card);
     } else if (
-      ["approval_approved", "approval_rejected", "approval_executed"].includes(event.type)
+      ["approval_approved", "approval_rejected", "approval_executed", "approval_resolved"].includes(
+        event.type
+      )
     ) {
       const card = approvals.get(String(event.data.approval_id));
       if (card) {
+        const resolvedStatus =
+          event.type === "approval_resolved" ? String(event.data.status || "") : "";
         card.status =
-          event.type === "approval_rejected"
+          event.type === "approval_rejected" || resolvedStatus === "rejected"
             ? "rejected"
-            : event.type === "approval_executed"
+            : event.type === "approval_executed" || resolvedStatus === "executed"
               ? "executed"
               : "approved";
         card.decidedAt = event.created_at;

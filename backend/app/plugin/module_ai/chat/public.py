@@ -6,6 +6,7 @@ from typing import Any
 from app.core.base_schema import AuthSchema
 from app.core.dependencies import _check_token_online, _load_authenticated_user
 from app.core.exceptions import CustomException
+from app.plugin.module_ai.agent.public import hydrate_agent_runs_for_session
 from app.plugin.module_ai.config import async_validate_model_base_url
 from app.plugin.module_ai.shared.log_auth import authorize_runtime_log_access as _shared_authorize_runtime_log_access
 from app.plugin.module_ai.shared.log_auth import query_runtime_logs as _shared_query_runtime_logs
@@ -77,9 +78,26 @@ async def get_saved_answer(auth: AuthSchema, *, session_id: str, run_id: str) ->
     question = next((message for message in messages if message.get("role") == "user"), {})
     if not answer:
         raise CustomException(msg="该记录没有可评价的回答", status_code=422)
+    answer_text = answer.get("content", "")
+    citations = answer.get("citations", [])
+    langsmith_run_id = run.get("langsmith_run_id")
+    agent_run_id = run.get("agent_run_id")
+    if agent_run_id and (run.get("contains_runtime_logs") or not answer_text):
+        hydrated = await hydrate_agent_runs_for_session(auth, session_id, run_ids=[agent_run_id])
+        agent_data = hydrated.get(agent_run_id)
+        if agent_data is None:
+            raise CustomException(msg="关联的诊断记录不存在或已失效", status_code=404)
+        if agent_data.get("access_denied"):
+            raise CustomException(
+                msg=agent_data.get("access_denied_reason") or "无权访问该诊断记录",
+                status_code=403,
+            )
+        answer_text = agent_data.get("result") or ""
+        citations = agent_data.get("citations") or []
+        langsmith_run_id = langsmith_run_id or agent_data.get("langsmith_run_id")
     return {
         "question": question.get("content", ""),
-        "answer": answer.get("content", ""),
-        "citations": answer.get("citations", []),
-        "langsmith_run_id": run.get("langsmith_run_id"),
+        "answer": answer_text,
+        "citations": citations,
+        "langsmith_run_id": langsmith_run_id,
     }

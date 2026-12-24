@@ -13,6 +13,7 @@ from app.core.base_crud import build_conditions
 from app.core.base_schema import AuthSchema
 from app.core.logger import logger
 from app.plugin.module_ai.memory.public import has_extractable_user_statement
+from app.plugin.module_ai.shared.runtime_logs import redact_log_text
 
 from .model import ChatSessionModel, MemoryExtractionJobModel
 from .schema import ChatSessionCreateSchema, ChatSessionUpdateSchema
@@ -152,6 +153,11 @@ class ChatSessionCRUD:
         response: str,
         citations: list[dict[str, Any]] | None = None,
         langsmith_run_id: str | None = None,
+        run_id: str | None = None,
+        agent_run_id: str | None = None,
+        agent_status: str | None = None,
+        contains_runtime_logs: bool = False,
+        enqueue_memory: bool = True,
     ) -> bool:
         try:
             conditions = (
@@ -173,43 +179,127 @@ class ChatSessionCRUD:
             if not obj:
                 return False
             runs = list(obj.runs or [])
-            self.last_run_id = uuid.uuid4().hex
-            runs.append(
-                {
-                    "run_id": self.last_run_id,
-                    "session_id": session_id,
-                    "team_id": self.team_id,
-                    "user_id": self.user_id,
-                    "langsmith_run_id": normalize_langsmith_run_id(langsmith_run_id),
-                    "content": response,
-                    "created_at": int(time.time()),
-                    "messages": [
-                        {"role": "user", "content": message[:MAX_STORED_MESSAGE_CHARS]},
-                        {
-                            "role": "assistant",
-                            "content": response[:MAX_STORED_RESPONSE_CHARS],
-                            **({"citations": citations} if citations is not None else {}),
-                        },
-                    ],
-                }
+            self.last_run_id = run_id or uuid.uuid4().hex
+            stored_user_message = (
+                redact_log_text(message)[:MAX_STORED_MESSAGE_CHARS]
+                if contains_runtime_logs
+                else message[:MAX_STORED_MESSAGE_CHARS]
             )
+            # 含运行日志的轮次绝不将日志报告正文或日志 citations 落盘到 ai_chat_session.runs，
+            # 仅保存 agent_run_id 指针，回看时由 hydrate_agent_runs_for_session 实时复核超管权限。
+            stored_response = "" if contains_runtime_logs else response[:MAX_STORED_RESPONSE_CHARS]
+            assistant_entry: dict[str, Any] = {"role": "assistant", "content": stored_response}
+            if not contains_runtime_logs and citations is not None:
+                assistant_entry["citations"] = citations
+            run_record: dict[str, Any] = {
+                "run_id": self.last_run_id,
+                "session_id": session_id,
+                "team_id": self.team_id,
+                "user_id": self.user_id,
+                "langsmith_run_id": normalize_langsmith_run_id(langsmith_run_id),
+                "content": stored_response,
+                "created_at": int(time.time()),
+                "messages": [
+                    {"role": "user", "content": stored_user_message},
+                    assistant_entry,
+                ],
+            }
+            if agent_run_id:
+                run_record["agent_run_id"] = agent_run_id
+            if agent_status:
+                run_record["agent_status"] = agent_status
+            if contains_runtime_logs:
+                run_record["contains_runtime_logs"] = True
+            runs.append(run_record)
             # ponytail: 限制 JSON 对话记录的大小；需要完整历史时再增加归档存储。
             obj.runs = runs[-MAX_STORED_RUNS:]
-            self.enqueued_memory_job = has_extractable_user_statement(message)
+            self.enqueued_memory_job = bool(
+                enqueue_memory and not contains_runtime_logs and has_extractable_user_statement(message)
+            )
             if self.enqueued_memory_job:
                 self.db.add(
                     MemoryExtractionJobModel(
                         run_id=self.last_run_id,
                         session_id=session_id,
                         user_id=self.user_id,
-                        user_message=message[:MAX_STORED_MESSAGE_CHARS],
-                        assistant_response=response[:MAX_STORED_RESPONSE_CHARS],
+                        user_message=stored_user_message,
+                        assistant_response=stored_response,
                     )
                 )
             await self.db.flush()
             return True
         except Exception as e:
             logger.error("追加聊天历史失败: {}", e)
+            return False
+
+    async def update_agent_run_crud(
+        self,
+        *,
+        session_id: str,
+        agent_run_id: str,
+        agent_status: str,
+        response: str | None = None,
+        citations: list[dict[str, Any]] | None = None,
+        langsmith_run_id: str | None = None,
+        contains_runtime_logs: bool = False,
+    ) -> bool:
+        """在审批续流等异步终态完成后同步会话中的关联运行状态（含日志轮次绝不写入正文/引用）。"""
+        try:
+            conditions = (
+                ChatSessionModel.session_id == session_id,
+                ChatSessionModel.user_id == self.user_id,
+                ChatSessionModel.is_deleted.is_(False),
+            )
+            await self.db.execute(
+                update(ChatSessionModel)
+                .where(*conditions)
+                .values(runs=ChatSessionModel.runs)
+                .execution_options(synchronize_session=False)
+            )
+            result = await self.db.execute(
+                select(ChatSessionModel).where(*conditions).with_for_update().execution_options(populate_existing=True)
+            )
+            obj = result.scalars().first()
+            if not obj:
+                return False
+            runs = [dict(item) if isinstance(item, dict) else item for item in (obj.runs or [])]
+            matched = False
+            for item in runs:
+                if not isinstance(item, dict) or item.get("agent_run_id") != agent_run_id:
+                    continue
+                matched = True
+                is_log_run = bool(item.get("contains_runtime_logs") or contains_runtime_logs)
+                item["agent_status"] = agent_status
+                if is_log_run:
+                    item["contains_runtime_logs"] = True
+                if langsmith_run_id and not item.get("langsmith_run_id"):
+                    item["langsmith_run_id"] = normalize_langsmith_run_id(langsmith_run_id)
+                if not is_log_run and response is not None:
+                    clipped = response[:MAX_STORED_RESPONSE_CHARS]
+                    item["content"] = clipped
+                    messages = [dict(msg) if isinstance(msg, dict) else msg for msg in (item.get("messages") or [])]
+                    assistant = next((msg for msg in messages if isinstance(msg, dict) and msg.get("role") == "assistant"), None)
+                    if assistant is not None:
+                        assistant["content"] = clipped
+                        if citations is not None:
+                            assistant["citations"] = citations
+                    else:
+                        messages.append(
+                            {
+                                "role": "assistant",
+                                "content": clipped,
+                                **({"citations": citations} if citations is not None else {}),
+                            }
+                        )
+                    item["messages"] = messages
+                break
+            if not matched:
+                return False
+            obj.runs = runs
+            await self.db.flush()
+            return True
+        except Exception as e:
+            logger.error("更新聊天关联 Agent 运行记录失败: {}", e)
             return False
 
     async def delete_crud(self, session_ids: list[str]) -> None:

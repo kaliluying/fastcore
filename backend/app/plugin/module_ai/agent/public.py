@@ -40,15 +40,17 @@ from .runtime import (
     subscribe_run_events,
     wake_agent_worker,
 )
-from .service import TERMINAL, authorize_sources, cancel_run
+from .service import TERMINAL, authorize_sources, cancel_run, get_run, list_runs
 from .tools import available_tools
 
 __all__ = [
     "cancel_chat_agent_run",
     "create_and_stream_chat_agent",
     "decide_chat_approval",
+    "get_chat_agent_run",
     "has_pending_approval_in_session",
     "hydrate_agent_runs_for_session",
+    "list_chat_agent_runs",
     "stream_agent_events",
 ]
 
@@ -152,6 +154,7 @@ def _build_chat_agent_messages(
     user_profile: dict[str, Any] | None,
     memories: list[dict[str, Any]] | None,
     redact_inputs: bool,
+    extra_user_hint: str | None = None,
 ) -> list[BaseMessage]:
     prompt_parts = [CHAT_AGENT_SYSTEM_PROMPT]
 
@@ -204,6 +207,11 @@ def _build_chat_agent_messages(
     if redact_inputs:
         user_content = redact_log_text(user_content)
     messages.append(HumanMessage(content=user_content))
+    if extra_user_hint and extra_user_hint.strip():
+        hint = _clip(extra_user_hint.strip(), 2_000)
+        if redact_inputs:
+            hint = redact_log_text(hint)
+        messages.append(HumanMessage(content=hint))
     return messages
 
 
@@ -338,6 +346,7 @@ async def create_and_stream_chat_agent(
     user_profile: dict[str, Any] | None = None,
     memories: list[dict[str, Any]] | None = None,
     auto_load_memories: bool = True,
+    extra_user_hint: str | None = None,
 ) -> AsyncGenerator[dict[str, Any], None]:
     """创建统一对话 Agent 任务并直连流式产出实时事件（无轮询延迟）。
 
@@ -396,6 +405,7 @@ async def create_and_stream_chat_agent(
             user_profile=user_profile,
             memories=effective_memories if memory_eligible else [],
             redact_inputs=has_log_tool,
+            extra_user_hint=extra_user_hint,
         )
     )
     goal = redact_log_text(cleaned_message)[:MAX_GOAL_CHARS]
@@ -451,6 +461,10 @@ def _format_event_row(run: Run, row: Event) -> dict[str, Any]:
         "status": run.status,
         "created_at": row.created_at.astimezone().isoformat(),
     }
+    if row.type in {"succeeded", "failed", "cancelled", "approval_required"}:
+        payload["chat_session_id"] = run.chat_session_id
+        payload["chat_run_id"] = run.chat_run_id
+        payload["use_runtime_logs"] = run.use_runtime_logs
     if row.type == "succeeded":
         payload["result"] = run.result
         payload["citations"] = run.citations
@@ -505,6 +519,18 @@ async def stream_agent_events(
                 last_seq = max(last_seq, row.seq)
             if current.status in _STREAM_STOP_STATUSES:
                 return
+            if current.status == "pending":
+                claimed = await claim_specific_run(run_id)
+                if claimed is not None:
+                    async with aclosing(run_agent_stream(claimed, auth.redis)) as live_events:
+                        async for item in live_events:
+                            seq = item.get("seq")
+                            if isinstance(seq, int):
+                                if seq <= last_seq:
+                                    continue
+                                last_seq = seq
+                            yield item
+                    return
             try:
                 live_event = await asyncio.wait_for(queue.get(), timeout=poll_interval)
             except TimeoutError:
@@ -514,6 +540,16 @@ async def stream_agent_events(
                 yield live_event
                 continue
             # 持久化事件由下一轮数据库读取按 seq 顺序严格去重输出，避免乱序或重复。
+
+
+async def list_chat_agent_runs(auth: AuthSchema, *, limit: int = 20) -> list[dict[str, Any]]:
+    """查询当前用户的对话/诊断 Agent 任务列表（不含敏感正文与引用）。"""
+    return await list_runs(auth, limit)
+
+
+async def get_chat_agent_run(auth: AuthSchema, run_id: str, *, after_seq: int = 0) -> dict[str, Any]:
+    """查询当前用户单个 Agent 任务详情与增量事件（实时复核数据源权限）。"""
+    return await get_run(auth, run_id, after_seq=after_seq)
 
 
 async def hydrate_agent_runs_for_session(

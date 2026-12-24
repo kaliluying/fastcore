@@ -133,24 +133,55 @@ async def test_get_current_trace_run_id_respects_tracing_flag_and_returns_root_u
 
 
 async def test_stream_and_non_stream_persist_langsmith_run_id_when_tracing_enabled(
-    isolated_auth: AuthSchema,
+    tmp_path: Any,
     monkeypatch: pytest.MonkeyPatch,
     usage_storage: Any,
 ) -> None:
+    from langchain_core.messages import AIMessage
+
+    from app.api.v1.module_system.user.model import UserModel
+    from app.core.security import credential_fingerprint
+    from app.plugin.module_ai.agent import public as agent_public
+    from app.plugin.module_ai.agent import runtime as agent_runtime
+    from tests.test_auth_session import FakeRedis
+
     client, captured = _make_offline_client(monkeypatch)
 
-    class FakeChain:
-        async def astream(self, **kwargs: Any):
-            yield {"type": "citations", "citations": []}
-            yield "流式回答内容"
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'ls_on.db'}")
+    async with engine.begin() as conn:
+        await conn.run_sync(MappedBase.metadata.create_all)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    async with sessions.begin() as db:
+        db.add(
+            UserModel(
+                id=7,
+                username="lsuser",
+                name="用户",
+                password="pwd",
+                is_superuser=False,
+                status=0,
+                is_deleted=False,
+            )
+        )
 
-        async def ainvoke(self, **kwargs: Any) -> str:
-            return "非流式回答内容"
+    redis = FakeRedis()
+    redis.values["user_session:ls-sess"] = json.dumps(
+        {"user_id": 7, "credential_fingerprint": credential_fingerprint(7, "pwd")}
+    ).encode()
+    redis.exists = AsyncMock(return_value=True)
 
+    monkeypatch.setattr(agent_runtime, "async_db_session", sessions)
+    monkeypatch.setattr(agent_public, "async_db_session", sessions)
+    monkeypatch.setattr(agent_runtime, "_check_token_online", AsyncMock())
+    monkeypatch.setattr(agent_runtime, "_build_permission_map", lambda _u: {"module_ai:chat:ws": 1})
+    monkeypatch.setattr(
+        agent_runtime,
+        "prepare_tool_model",
+        AsyncMock(return_value=SimpleNamespace(request_tools=AsyncMock(return_value=AIMessage(content="统一回答内容")))),
+    )
     monkeypatch.setattr(service, "load_runtime_chat_model_config", AsyncMock())
     monkeypatch.setattr(service.ChatService, "_validate_ai_config", staticmethod(AsyncMock(return_value=None)))
     monkeypatch.setattr(service, "accessible_knowledge_base_ids", AsyncMock(return_value=[]))
-    monkeypatch.setattr(service, "create_rag_chain", lambda db=None, auth=None: FakeChain())
     monkeypatch.setattr(
         model_config_service,
         "_active_config",
@@ -162,61 +193,81 @@ async def test_stream_and_non_stream_persist_langsmith_run_id_when_tracing_enabl
         ),
     )
 
-    chat = service.ChatService(isolated_auth)
-    with langsmith.tracing_context(enabled=True, client=client):
-        stream_events = [
-            event
-            async for event in chat.chat_query(
-                ChatQuerySchema(message="帮我解释角色权限"),
-                structured=True,
+    try:
+        async with sessions() as db:
+            authed = AuthSchema(
+                db=db,
+                user=SimpleNamespace(id=7, is_superuser=False, roles=[]),
+                redis=redis,
+                session_id="ls-sess",
+                permission_map={"module_ai:chat:ws": 1},
             )
-        ]
-        done_event = next(event for event in stream_events if event.get("type") == "done")
-        stream_session_id = done_event["session_id"]
-        stream_run_id = done_event["run_id"]
+            chat = service.ChatService(authed)
+            with langsmith.tracing_context(enabled=True, client=client):
+                stream_events = [
+                    event
+                    async for event in chat.chat_query(
+                        ChatQuerySchema(message="帮我解释角色权限", allow_write_tools=False),
+                        structured=True,
+                    )
+                ]
+                done_event = next(event for event in stream_events if event.get("type") == "done")
+                stream_session_id = done_event["session_id"]
+                stream_run_id = done_event["run_id"]
 
-        non_stream_result = await chat.chat_non_stream(
-            message="再解释一下菜单权限",
-            session_id=stream_session_id,
-        )
+                non_stream_result = await chat.chat_non_stream(
+                    message="再解释一下菜单权限",
+                    session_id=stream_session_id,
+                    allow_write_tools=False,
+                )
 
-    assert non_stream_result["session_id"] == stream_session_id
+            assert non_stream_result["session_id"] == stream_session_id
 
-    root_posts = [
-        body
-        for method, _, body in captured
-        if method.upper() == "POST"
-        and isinstance(body, dict)
-        and body.get("name") == "ai_chat_turn"
-        and body.get("parent_run_id") is None
-    ]
-    assert len(root_posts) == 2
-    stream_ls_run_id = str(root_posts[0]["id"])
-    non_stream_ls_run_id = str(root_posts[1]["id"])
-    assert uuid.UUID(stream_ls_run_id)
-    assert uuid.UUID(non_stream_ls_run_id)
-    assert stream_ls_run_id != non_stream_ls_run_id
+            root_posts = [
+                body
+                for method, _, body in captured
+                if method.upper() == "POST"
+                and isinstance(body, dict)
+                and body.get("name") == "ai_chat_turn"
+                and body.get("parent_run_id") is None
+            ]
+            assert len(root_posts) == 2
+            stream_ls_run_id = str(root_posts[0]["id"])
+            non_stream_ls_run_id = str(root_posts[1]["id"])
+            assert uuid.UUID(stream_ls_run_id)
+            assert uuid.UUID(non_stream_ls_run_id)
+            assert stream_ls_run_id != non_stream_ls_run_id
 
-    stored = await ChatSessionCRUD(isolated_auth).get_by_id_crud(stream_session_id)
-    assert stored is not None
-    assert len(stored.runs) == 2
-    assert stored.runs[0]["run_id"] == stream_run_id
-    assert stored.runs[0]["langsmith_run_id"] == stream_ls_run_id
-    assert stored.runs[1]["langsmith_run_id"] == non_stream_ls_run_id
+            stored = await ChatSessionCRUD(authed).get_by_id_crud(stream_session_id)
+            assert stored is not None
+            assert len(stored.runs) == 2
+            assert stored.runs[0]["run_id"] == stream_run_id
+            assert stored.runs[0]["langsmith_run_id"] == stream_ls_run_id
+            assert stored.runs[1]["langsmith_run_id"] == non_stream_ls_run_id
 
-    saved_stream = await get_saved_answer(isolated_auth, session_id=stream_session_id, run_id=stream_run_id)
-    saved_non_stream = await get_saved_answer(
-        isolated_auth, session_id=stream_session_id, run_id=stored.runs[1]["run_id"]
-    )
-    assert saved_stream["langsmith_run_id"] == stream_ls_run_id
-    assert saved_non_stream["langsmith_run_id"] == non_stream_ls_run_id
+            saved_stream = await get_saved_answer(authed, session_id=stream_session_id, run_id=stream_run_id)
+            saved_non_stream = await get_saved_answer(
+                authed, session_id=stream_session_id, run_id=stored.runs[1]["run_id"]
+            )
+            assert saved_stream["langsmith_run_id"] == stream_ls_run_id
+            assert saved_non_stream["langsmith_run_id"] == non_stream_ls_run_id
+    finally:
+        await engine.dispose()
 
 
 async def test_stream_and_non_stream_persist_none_and_never_init_client_when_tracing_disabled(
-    isolated_auth: AuthSchema,
+    tmp_path: Any,
     monkeypatch: pytest.MonkeyPatch,
     usage_storage: Any,
 ) -> None:
+    from langchain_core.messages import AIMessage
+
+    from app.api.v1.module_system.user.model import UserModel
+    from app.core.security import credential_fingerprint
+    from app.plugin.module_ai.agent import public as agent_public
+    from app.plugin.module_ai.agent import runtime as agent_runtime
+    from tests.test_auth_session import FakeRedis
+
     _clear_langsmith_env(monkeypatch)
     monkeypatch.setenv("LANGSMITH_TRACING", "false")
     get_env_var.cache_clear()
@@ -227,31 +278,68 @@ async def test_stream_and_non_stream_persist_none_and_never_init_client_when_tra
     monkeypatch.setattr(tracing, "Client", _forbid_client)
     monkeypatch.setattr(langsmith, "Client", _forbid_client)
 
-    class FakeChain:
-        async def astream(self, **kwargs: Any):
-            yield {"type": "citations", "citations": []}
-            yield "流式回答"
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'ls_off.db'}")
+    async with engine.begin() as conn:
+        await conn.run_sync(MappedBase.metadata.create_all)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    async with sessions.begin() as db:
+        db.add(
+            UserModel(
+                id=7,
+                username="lsuser2",
+                name="用户",
+                password="pwd",
+                is_superuser=False,
+                status=0,
+                is_deleted=False,
+            )
+        )
 
-        async def ainvoke(self, **kwargs: Any) -> str:
-            return "非流式回答"
+    redis = FakeRedis()
+    redis.values["user_session:ls-sess-off"] = json.dumps(
+        {"user_id": 7, "credential_fingerprint": credential_fingerprint(7, "pwd")}
+    ).encode()
+    redis.exists = AsyncMock(return_value=True)
 
+    monkeypatch.setattr(agent_runtime, "async_db_session", sessions)
+    monkeypatch.setattr(agent_public, "async_db_session", sessions)
+    monkeypatch.setattr(agent_runtime, "_check_token_online", AsyncMock())
+    monkeypatch.setattr(agent_runtime, "_build_permission_map", lambda _u: {"module_ai:chat:ws": 1})
+    monkeypatch.setattr(
+        agent_runtime,
+        "prepare_tool_model",
+        AsyncMock(return_value=SimpleNamespace(request_tools=AsyncMock(return_value=AIMessage(content="关闭追踪回答")))),
+    )
     monkeypatch.setattr(service, "load_runtime_chat_model_config", AsyncMock())
     monkeypatch.setattr(service.ChatService, "_validate_ai_config", staticmethod(AsyncMock(return_value=None)))
     monkeypatch.setattr(service, "accessible_knowledge_base_ids", AsyncMock(return_value=[]))
-    monkeypatch.setattr(service, "create_rag_chain", lambda db=None, auth=None: FakeChain())
 
-    chat = service.ChatService(isolated_auth)
-    stream_events = [
-        event async for event in chat.chat_query(ChatQuerySchema(message="普通问题一"), structured=True)
-    ]
-    session_id = next(event for event in stream_events if event.get("type") == "done")["session_id"]
-    await chat.chat_non_stream(message="普通问题二", session_id=session_id)
+    try:
+        async with sessions() as db:
+            authed = AuthSchema(
+                db=db,
+                user=SimpleNamespace(id=7, is_superuser=False, roles=[]),
+                redis=redis,
+                session_id="ls-sess-off",
+                permission_map={"module_ai:chat:ws": 1},
+            )
+            chat = service.ChatService(authed)
+            stream_events = [
+                event
+                async for event in chat.chat_query(
+                    ChatQuerySchema(message="普通问题一", allow_write_tools=False), structured=True
+                )
+            ]
+            session_id = next(event for event in stream_events if event.get("type") == "done")["session_id"]
+            await chat.chat_non_stream(message="普通问题二", session_id=session_id, allow_write_tools=False)
 
-    stored = await ChatSessionCRUD(isolated_auth).get_by_id_crud(session_id)
-    assert stored is not None
-    assert len(stored.runs) == 2
-    assert stored.runs[0]["langsmith_run_id"] is None
-    assert stored.runs[1]["langsmith_run_id"] is None
+            stored = await ChatSessionCRUD(authed).get_by_id_crud(session_id)
+            assert stored is not None
+            assert len(stored.runs) == 2
+            assert stored.runs[0]["langsmith_run_id"] is None
+            assert stored.runs[1]["langsmith_run_id"] is None
+    finally:
+        await engine.dispose()
 
 
 async def _seed_session_run(

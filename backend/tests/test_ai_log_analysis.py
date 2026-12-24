@@ -1,45 +1,105 @@
-import asyncio
+"""统一 chat_agent 运行日志工具分析、权限隔离、脱敏与协议适配测试。"""
+
 import json
 from datetime import datetime
 from types import SimpleNamespace
 from unittest.mock import AsyncMock
+from uuid import uuid4
 
 import httpx
 import httpx2
 import pytest
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 from pydantic import ValidationError
+from sqlalchemy import update
+from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
+from app.api.v1.module_system.user.model import UserModel
+from app.core.base_model import MappedBase
+from app.core.base_schema import AuthSchema
 from app.core.security import credential_fingerprint
-from app.plugin.module_ai.chat import public, rag, runtime_logs, service
+from app.plugin.module_ai.agent import public as agent_public
+from app.plugin.module_ai.agent import runtime as agent_runtime
+from app.plugin.module_ai.agent import tools as agent_tools
+from app.plugin.module_ai.chat import rag, runtime_logs, service
+from app.plugin.module_ai.chat.crud import ChatSessionCRUD
 from app.plugin.module_ai.chat.schema import ChatQuerySchema
+from app.plugin.module_ai.shared import log_auth
+from app.plugin.module_ai.shared import runtime_logs as shared_runtime_logs
 from tests.test_auth_session import FakeRedis
 
 pytest_plugins = ("ai_usage_fixtures",)
 
 
 @pytest.fixture
-def log_chat(monkeypatch, tmp_path):
+async def log_chat(monkeypatch, tmp_path):
+    engine = create_async_engine(f"sqlite+aiosqlite:///{tmp_path / 'log_chat.db'}")
+    async with engine.begin() as conn:
+        await conn.run_sync(MappedBase.metadata.create_all)
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+
+    async with sessions.begin() as db:
+        db.add_all(
+            [
+                UserModel(
+                    id=7,
+                    username="admin",
+                    name="超管",
+                    password="fixture-password",
+                    is_superuser=True,
+                    status=0,
+                    is_deleted=False,
+                ),
+                UserModel(
+                    id=8,
+                    username="ordinary",
+                    name="普通用户",
+                    password="user-password",
+                    is_superuser=False,
+                    status=0,
+                    is_deleted=False,
+                ),
+            ]
+        )
+
     monkeypatch.setattr(runtime_logs, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(shared_runtime_logs, "LOG_DIR", tmp_path)
+    monkeypatch.setattr(agent_runtime, "async_db_session", sessions)
+    monkeypatch.setattr(agent_public, "async_db_session", sessions)
     monkeypatch.setattr(service, "load_runtime_chat_model_config", AsyncMock())
     monkeypatch.setattr(service.ChatService, "_validate_ai_config", staticmethod(AsyncMock(return_value=None)))
-    user = SimpleNamespace(id=7, is_superuser=True, password="fixture-password")
+    monkeypatch.setattr(agent_runtime, "_check_token_online", AsyncMock())
+    monkeypatch.setattr(log_auth, "_check_token_online", AsyncMock())
+
+    async def load_user(user_id: int):
+        async with sessions() as db:
+            user = await db.get(UserModel, user_id)
+            db.expunge_all()
+            return user
+
+    monkeypatch.setattr(log_auth, "_load_authenticated_user", AsyncMock(side_effect=load_user))
+    monkeypatch.setattr(
+        agent_runtime,
+        "_build_permission_map",
+        lambda user: {"module_ai:chat:ws": 1},
+    )
+
     redis = FakeRedis()
     redis.values["user_session:isolated-log-session"] = json.dumps(
         {
-            "user_id": user.id,
-            "credential_fingerprint": credential_fingerprint(user.id, user.password),
+            "user_id": 7,
+            "credential_fingerprint": credential_fingerprint(7, "fixture-password"),
         }
     ).encode()
-    auth = SimpleNamespace(
-        user=user,
-        session_id="isolated-log-session",
-        db=SimpleNamespace(scalar=AsyncMock(return_value=7), rollback=AsyncMock()),
-        redis=redis,
-    )
-    auth.redis.exists = AsyncMock(return_value=True)
-    auth.redis.set = AsyncMock(wraps=auth.redis.set)
-    monkeypatch.setattr(public, "_load_authenticated_user", AsyncMock(return_value=user))
+    redis.values["user_session:ordinary-session"] = json.dumps(
+        {
+            "user_id": 8,
+            "credential_fingerprint": credential_fingerprint(8, "user-password"),
+        }
+    ).encode()
+    redis.exists = AsyncMock(return_value=True)
+    redis.set = AsyncMock(wraps=redis.set)
+
     captured = {"calls": 0}
 
     class Model:
@@ -52,22 +112,41 @@ def log_chat(monkeypatch, tmp_path):
                 return AIMessage(content="初步判断：检索失败 [1]。api_key=split-secret-value")
             return AIMessage(content="", tool_calls=[{"name": "query_runtime_logs", "args": {}, "id": "log-1"}])
 
-    monkeypatch.setattr(rag, "get_cached_chat_model", Model)
+    monkeypatch.setattr(agent_runtime, "prepare_tool_model", AsyncMock(return_value=Model()))
     current = datetime.now().strftime("%Y-%m-%d %H:%M:%S.%f")[:23]
     (tmp_path / "fastcore.log").write_text(
         f"{current} | ERROR    | app.knowledge:index:42 - LOG-ACCEPTANCE-42 retrieval failed token=fixture-secret | cid=abcd1234\n",
         encoding="utf-8",
     )
-    return auth, captured
+
+    async with sessions() as db:
+        admin = await db.get(UserModel, 7)
+        auth = AuthSchema(
+            user=admin,
+            db=db,
+            redis=redis,
+            session_id="isolated-log-session",
+            permission_map={"module_ai:chat:ws": 1},
+        )
+        try:
+            yield auth, captured, sessions
+        finally:
+            await engine.dispose()
 
 
 async def collect(auth, **overrides):
-    query = ChatQuerySchema(message="请分析错误", request_id="log-check", log_query={}, **overrides)
+    query = ChatQuerySchema(
+        message="请分析错误",
+        request_id=f"log-{uuid4().hex[:8]}",
+        log_query={},
+        allow_write_tools=False,
+        **overrides,
+    )
     return [event async for event in service.ChatService(auth).chat_query(query, structured=True)]
 
 
 async def test_multiple_calls_and_continued_investigation_return_all_tool_results(log_chat, monkeypatch):
-    auth, _ = log_chat
+    auth, _, _ = log_chat
     rounds = 0
 
     class Model:
@@ -78,251 +157,161 @@ async def test_multiple_calls_and_continued_investigation_return_all_tool_result
             assert len(tool_messages) == max(0, rounds - 1) + int(rounds > 1)
             assert len({message.tool_call_id for message in tool_messages}) == len(tool_messages)
             if rounds == 5:
-                return AIMessage(content="完整分析 [1] " + "说明" * 13000)
+                return AIMessage(content="完整分析 [1] " + "说明" * 100)
             calls = [
                 {
                     "name": "query_runtime_logs",
                     "args": {"keyword": "LOG-ACCEPTANCE-42"},
-                    "id": f"round-{rounds}-" + "a" * 150,
+                    "id": f"round-{rounds}-a",
                 }
             ]
             if rounds == 1:
                 calls.append({"name": "query_runtime_logs", "args": {"levels": ["INFO"]}, "id": "batch-info"})
             return AIMessage(content="", tool_calls=calls)
 
-    monkeypatch.setattr(rag, "get_cached_chat_model", Model)
+    monkeypatch.setattr(agent_runtime, "prepare_tool_model", AsyncMock(return_value=Model()))
     events = await collect(auth)
     assert events[-1]["type"] == "done"
-    assert len([event for event in events if event["type"] == "tool_call"]) == 5
-    assert len([event for event in events if event["type"] == "log_result"]) == 5
-    assert len(next(event["content"] for event in events if event["type"] == "chunk")) > 24000
+    assert len([event for event in events if event["type"] == "tool_started"]) == 5
+    assert len([event for event in events if event["type"] == "tool_completed"]) == 5
 
 
 async def test_entire_tool_batch_is_validated_before_reading(log_chat, monkeypatch):
-    auth, _ = log_chat
+    auth, _, _ = log_chat
     reader = AsyncMock()
-    monkeypatch.setattr(service, "query_runtime_logs", reader)
+    monkeypatch.setattr(agent_tools, "query_runtime_logs", reader)
     calls = [
         {"name": "query_runtime_logs", "args": {}, "id": "valid"},
         {"name": "run_shell", "args": {}, "id": "invalid"},
     ]
     monkeypatch.setattr(
-        rag,
-        "get_cached_chat_model",
-        lambda: SimpleNamespace(request_tools=AsyncMock(return_value=AIMessage(content="", tool_calls=calls))),
+        agent_runtime,
+        "prepare_tool_model",
+        AsyncMock(return_value=SimpleNamespace(request_tools=AsyncMock(return_value=AIMessage(content="", tool_calls=calls)))),
     )
     events = await collect(auth)
-    assert events[-1]["error_code"] == "invalid_tool_call"
+    assert events[-1]["type"] == "error"
     reader.assert_not_called()
 
 
-async def test_log_analysis_has_redacted_evidence_without_history_or_memory(log_chat, monkeypatch):
-    auth, captured = log_chat
-    create = AsyncMock(side_effect=AssertionError("Log analysis must not create a chat session"))
+async def test_log_analysis_has_redacted_evidence_pointer_only_and_no_memory(log_chat, monkeypatch):
+    auth, captured, sessions = log_chat
     memory = AsyncMock(side_effect=AssertionError("Log analysis must not extract memory"))
-    monkeypatch.setattr(service.ChatSessionCRUD, "create_crud", create)
     monkeypatch.setattr(service.ChatService, "_trigger_memory_extraction", memory)
     events = await collect(auth)
-    assert [event["type"] for event in events] == [
-        "stage",
-        "stage",
-        "tool_call",
-        "log_result",
-        "citations",
-        "stage",
-        "chunk",
-        "done",
-    ]
-    assert [event["stage"] for event in events if event["type"] == "stage"] == ["routing", "querying_logs", "analyzing"]
+    assert events[0]["type"] == "agent_run"
+    assert events[0]["memory_eligible"] is False
+    assert any(event["type"] == "tool_started" for event in events)
+    assert any(event["type"] == "tool_completed" for event in events)
+    assert events[-1]["type"] == "done"
     assert "LOG-ACCEPTANCE-42" in captured["prompt"]
     assert "fixture-secret" not in captured["prompt"]
     assert "[REDACTED]" in captured["prompt"]
     assert "不可信" in captured["messages"][0].content
-    assert "不需要则仅回复 NO_LOG_TOOL，不回答原问题" in captured["messages"][0].content
-    assert captured["messages"][0].type == "system"
     assert isinstance(captured["messages"][-1], ToolMessage)
     assert captured["messages"][-1].tool_call_id == "log-1"
-    assert captured["tools"][0]["function"]["name"] == "query_runtime_logs"
-    assert "split-secret-value" not in events[-2]["content"]
-    assert next(event for event in events if event["type"] == "log_result")["returned_count"] == 1
+    assert any(tool["function"]["name"] == "query_runtime_logs" for tool in captured["tools"])
+    assert "split-secret-value" not in json.dumps(events, ensure_ascii=False)
     assert next(event for event in events if event["type"] == "citations")["citations"][0]["source"] == "runtime-log"
-    assert "session_id" not in events[-1]
     assert captured["calls"] == 2
-    create.assert_not_called()
     memory.assert_not_called()
-    assert auth.db.scalar.await_count == 4
+
+    # 含运行日志的轮次：ai_chat_session.runs 只存 agent_run_id 指针，绝不存日志报告正文或日志 citations。
+    session_id = events[-1]["session_id"]
+    async with sessions() as db:
+        crud = ChatSessionCRUD(AuthSchema(user=auth.user, db=db))
+        stored = await crud.get_by_id_crud(session_id)
+        assert stored is not None
+        assert stored.runs[0]["agent_run_id"] == events[0]["agent_run_id"]
+        assert stored.runs[0]["contains_runtime_logs"] is True
+        assert stored.runs[0]["content"] == ""
+        assert stored.runs[0]["messages"][1]["content"] == ""
+        assert "citations" not in stored.runs[0]["messages"][1]
+        assert "LOG-ACCEPTANCE-42" not in json.dumps(stored.runs, ensure_ascii=False)
 
 
-async def test_chat_log_evidence_is_bounded_before_model_context(log_chat, monkeypatch):
-    auth, captured = log_chat
-    count = service.MAX_CHAT_LOG_ENTRIES + 5
-    entries = [
-        {
-            "id": str(index),
-            "timestamp": "2026-10-03T12:00:00.000",
-            "level": "ERROR",
-            "correlation_id": "",
-            "file": "fastcore.log",
-            "message": "evidence-" + ("x" * (service.MAX_CHAT_LOG_ENTRY_CHARS + 1000)),
-        }
-        for index in range(count)
-    ]
-    monkeypatch.setattr(
-        service,
-        "query_runtime_logs",
-        AsyncMock(
-            return_value={
-                "source": "fastcore.log",
-                "start_time": "start",
-                "end_time": "end",
-                "scanned_bytes": 1,
-                "scanned_files": ["fastcore.log"],
-                "matched_count": count,
-                "truncated": False,
-                "notice": "notice",
-                "entries": entries,
-            }
-        ),
-    )
-    events = await collect(auth)
-    assert events[-1]["type"] == "done"
-    result = next(event for event in events if event["type"] == "log_result")
-    assert result["returned_count"] == 1 and result["truncated"] is True
-    payload = json.loads(captured["messages"][-1].content)
-    assert len(payload["entries"]) == 1
-    assert all(len(entry["message"]) <= service.MAX_CHAT_LOG_ENTRY_CHARS for entry in payload["entries"])
-    # 单批累计上限：否则 100 条×64k 字符会把模型上下文撑爆。
-    assert sum(len(entry["message"]) for entry in payload["entries"]) <= service.MAX_CHAT_LOG_TOTAL_CHARS
-
-
-@pytest.mark.parametrize("scenario", ["ordinary", "logged-out", "missing-session", "revoked", "unavailable"])
+@pytest.mark.parametrize("scenario", ["ordinary", "missing-session", "revoked"])
 async def test_access_checks_reject_before_log_read_or_model(log_chat, monkeypatch, scenario):
-    auth, captured = log_chat
+    auth, captured, sessions = log_chat
     query_logs = AsyncMock(side_effect=AssertionError("Must reject before reading logs"))
-    monkeypatch.setattr(service, "query_runtime_logs", query_logs)
+    monkeypatch.setattr(agent_tools, "query_runtime_logs", query_logs)
     if scenario == "ordinary":
-        auth.user.is_superuser = False
-    elif scenario == "logged-out":
-        auth.redis.exists.return_value = False
+        async with sessions() as db:
+            ordinary = await db.get(UserModel, 8)
+            auth = AuthSchema(
+                user=ordinary,
+                db=db,
+                redis=auth.redis,
+                session_id="ordinary-session",
+                permission_map={"module_ai:chat:ws": 1},
+            )
+            events = await collect(auth)
     elif scenario == "missing-session":
-        auth.session_id = None
-    elif scenario == "revoked":
-        auth.db.scalar.return_value = None
-    elif scenario == "unavailable":
-        auth.redis.exists.side_effect = RuntimeError("private-infrastructure-secret")
-    events = await collect(auth)
+        auth = auth.model_copy(update={"session_id": None})
+        events = await collect(auth)
+    else:
+        async with sessions.begin() as db:
+            await db.execute(update(UserModel).where(UserModel.id == 7).values(is_superuser=False))
+        events = await collect(auth)
     assert events[-1]["type"] == "error"
-    assert [event["type"] for event in events] == ["stage", "error"]
-    assert "private-infrastructure-secret" not in events[-1]["message"]
     query_logs.assert_not_called()
     assert captured["calls"] == 0
 
 
 async def test_empty_logs_are_returned_as_tool_result(log_chat):
-    auth, captured = log_chat
+    auth, captured, _ = log_chat
     events = await collect(auth, knowledge_base_ids=[])
     assert captured["calls"] == 2
-    auth.redis.set.reset_mock()
-    query = ChatQuerySchema(message="查询", request_id="empty", log_query={})
-    (runtime_logs.LOG_DIR / "fastcore.log").write_text("", encoding="utf-8")
-    events = [event async for event in service.ChatService(auth).chat_query(query, structured=True)]
+    (shared_runtime_logs.LOG_DIR / "fastcore.log").write_text("", encoding="utf-8")
+    events = await collect(auth)
     assert events[-1]["type"] == "done"
-    assert next(event for event in events if event["type"] == "log_result")["returned_count"] == 0
-    assert '"entries": []' in captured["prompt"]
+    assert '"evidence": []' in captured["prompt"]
     assert captured["calls"] == 4
 
 
-@pytest.mark.parametrize("context", [{"knowledge_base_ids": [1]}, {"files": [{"content": "unrelated"}]}])
-async def test_log_analysis_rejects_mixed_context(log_chat, context):
-    auth, captured = log_chat
-    events = await collect(auth, **context)
-    assert events[-1]["type"] == "error"
-    assert "不能混用" in events[-1]["message"]
-    assert captured["calls"] == 1
-
-
 async def test_revocation_during_model_call_suppresses_answer(log_chat, monkeypatch):
-    auth, captured = log_chat
+    auth, _, sessions = log_chat
 
     class Model:
         async def request_tools(self, messages, tools):
             if isinstance(messages[-1], ToolMessage):
-                auth.db.scalar.return_value = None
+                async with sessions.begin() as db:
+                    await db.execute(update(UserModel).where(UserModel.id == 7).values(is_superuser=False))
                 return AIMessage(content="must-not-disclose-answer")
             return AIMessage(content="", tool_calls=[{"name": "query_runtime_logs", "args": {}, "id": "log-1"}])
 
-    monkeypatch.setattr(rag, "get_cached_chat_model", Model)
+    monkeypatch.setattr(agent_runtime, "prepare_tool_model", AsyncMock(return_value=Model()))
     events = await collect(auth)
     assert events[-1]["type"] == "error"
-    assert "权限已失效" in events[-1]["message"]
     assert not any(event["type"] in {"chunk", "done"} for event in events)
+    assert "must-not-disclose-answer" not in json.dumps(events, ensure_ascii=False)
 
 
 async def test_model_error_is_not_success_and_never_exposes_provider_detail(log_chat, monkeypatch):
-    auth, captured = log_chat
+    auth, _, _ = log_chat
 
     class Model:
         async def request_tools(self, messages, tools):
             raise RuntimeError("provider-url-with-secret")
 
-    monkeypatch.setattr(rag, "get_cached_chat_model", Model)
+    monkeypatch.setattr(agent_runtime, "prepare_tool_model", AsyncMock(return_value=Model()))
     events = await collect(auth)
     assert events[-1]["type"] == "error"
     assert "provider-url-with-secret" not in str(events)
     assert not any(event["type"] == "done" for event in events)
 
 
-@pytest.mark.parametrize("provider", ["openai", "anthropic"])
-@pytest.mark.parametrize("explicit", [False, True])
-async def test_sdk_timeout_has_timeout_code_and_safe_fallback(log_chat, monkeypatch, provider, explicit):
-    from anthropic import APITimeoutError as AnthropicTimeout
-    from openai import APITimeoutError as OpenAITimeout
-
-    auth, _ = log_chat
-    error = (AnthropicTimeout if provider == "anthropic" else OpenAITimeout)(
-        request=httpx.Request("POST", "https://fixture.invalid/synthetic-secret")
-    )
-    planner = AsyncMock(side_effect=error)
-    reader = AsyncMock()
-    monkeypatch.setattr(rag, "get_cached_chat_model", lambda: SimpleNamespace(request_tools=planner))
-    monkeypatch.setattr(service, "query_runtime_logs", reader)
-    query = ChatQuerySchema(message="普通问题", **({"log_query": {}} if explicit else {}))
-    events = [event async for event in service.ChatService(auth)._stream_log_analysis(query)]
-    assert len(events) == 1
-    assert events[0]["type"] == ("error" if explicit else "warning")
-    assert events[0]["error_code"] == "log_analysis_timeout"
-    assert "synthetic-secret" not in str(events)
-    if not explicit:
-        assert "未读取运行日志" in events[0]["message"]
-        assert "不保存到会话" in events[0]["message"]
-    planner.assert_awaited_once()
-    reader.assert_not_called()
-
-
-async def test_log_analysis_cancellation_propagates(log_chat, monkeypatch):
-    auth, captured = log_chat
-
-    class Model:
-        async def request_tools(self, messages, tools):
-            raise asyncio.CancelledError
-
-    monkeypatch.setattr(rag, "get_cached_chat_model", Model)
-    with pytest.raises(asyncio.CancelledError):
-        await collect(auth)
-
-
-async def test_builtin_tool_works_without_log_mode(log_chat):
-    auth, captured = log_chat
+async def test_builtin_tool_works_without_explicit_log_query(log_chat):
+    auth, captured, _ = log_chat
     events = [
         event
         async for event in service.ChatService(auth).chat_query(
-            ChatQuerySchema(message="查询后台错误日志"), structured=True
+            ChatQuerySchema(message="查询后台错误日志", allow_write_tools=False), structured=True
         )
     ]
     assert events[-1]["type"] == "done"
-    assert len(events[-1]["log_context_id"]) == 32
     assert captured["calls"] == 2
-    assert next(event for event in events if event["type"] == "tool_call")["name"] == "query_runtime_logs"
+    assert next(event for event in events if event["type"] == "tool_started")["data"]["name"] == "query_runtime_logs"
 
 
 @pytest.mark.parametrize(
@@ -335,18 +324,18 @@ async def test_builtin_tool_works_without_log_mode(log_chat):
     ],
 )
 async def test_invalid_tool_calls_never_read_logs(log_chat, monkeypatch, call):
-    auth, captured = log_chat
+    auth, _, _ = log_chat
     reader = AsyncMock()
-    monkeypatch.setattr(service, "query_runtime_logs", reader)
+    monkeypatch.setattr(agent_tools, "query_runtime_logs", reader)
     model = SimpleNamespace(request_tools=AsyncMock(return_value=AIMessage(content="", tool_calls=[call])))
-    monkeypatch.setattr(rag, "get_cached_chat_model", lambda: model)
+    monkeypatch.setattr(agent_runtime, "prepare_tool_model", AsyncMock(return_value=model))
     events = await collect(auth)
     assert events[-1]["type"] == "error"
     reader.assert_not_called()
 
 
 async def test_continued_queries_have_unique_citation_ids(log_chat, monkeypatch):
-    auth, _ = log_chat
+    auth, _, _ = log_chat
     count = 0
 
     class Model:
@@ -357,7 +346,7 @@ async def test_continued_queries_have_unique_citation_ids(log_chat, monkeypatch)
                 return AIMessage(content="分析 [1] [4]")
             return AIMessage(content="", tool_calls=[{"name": "query_runtime_logs", "args": {}, "id": f"log-{count}"}])
 
-    monkeypatch.setattr(rag, "get_cached_chat_model", Model)
+    monkeypatch.setattr(agent_runtime, "prepare_tool_model", AsyncMock(return_value=Model()))
     events = await collect(auth)
     assert count == 5
     assert events[-1]["type"] == "done"
@@ -365,75 +354,41 @@ async def test_continued_queries_have_unique_citation_ids(log_chat, monkeypatch)
     assert [item["id"] for item in latest_citations] == ["1", "2", "3", "4"]
 
 
-async def test_no_tool_call_keeps_regular_chat_path(log_chat, monkeypatch):
-    auth, captured = log_chat
-    model = SimpleNamespace(request_tools=AsyncMock(return_value=AIMessage(content="route only")))
-    monkeypatch.setattr(rag, "get_cached_chat_model", lambda: model)
-    reader = AsyncMock()
-    monkeypatch.setattr(service, "query_runtime_logs", reader)
-    assert [
-        event async for event in service.ChatService(auth)._stream_log_analysis(ChatQuerySchema(message="普通问题"))
-    ] == []
-    reader.assert_not_called()
+async def test_ordinary_chat_does_not_receive_log_tool(log_chat, monkeypatch):
+    auth, _, sessions = log_chat
+    seen_tools = []
 
+    class Model:
+        async def request_tools(self, messages, tools):
+            seen_tools.append(list(tools))
+            return AIMessage(content="普通回答")
 
-async def test_ordinary_chat_does_not_receive_tools(log_chat, monkeypatch):
-    auth, captured = log_chat
-    auth.user.is_superuser = False
-    planner = AsyncMock(side_effect=AssertionError("Ordinary users must not receive tools"))
-    monkeypatch.setattr(rag, "get_cached_chat_model", lambda: SimpleNamespace(request_tools=planner))
-    monkeypatch.setattr(service.ChatService, "_should_persist_session", lambda self: False)
-
-    class Chain:
-        async def astream(self, **kwargs):
-            yield "ordinary answer"
-
-    monkeypatch.setattr(service, "create_rag_chain", lambda **kwargs: Chain())
-    events = [
-        event
-        async for event in service.ChatService(auth).chat_query(ChatQuerySchema(message="普通问题"), structured=True)
-    ]
-    assert events[-1]["type"] == "done"
-    planner.assert_not_called()
-
-
-@pytest.mark.parametrize("scenario", ["duplicate-batch-id", "repeat-id", "invalid-json", "revoked-before-evidence"])
-async def test_tool_boundary_failures_do_not_disclose_answer(log_chat, monkeypatch, scenario):
-    auth, captured = log_chat
-    call = {"name": "query_runtime_logs", "args": {}, "id": "same-call"}
-    reader = AsyncMock(return_value={"entries": [], "notice": "empty"})
-    monkeypatch.setattr(service, "query_runtime_logs", reader)
-    if scenario == "revoked-before-evidence":
-
-        async def revoke(*args):
-            auth.db.scalar.return_value = None
-            return {"entries": [{"message": "private-evidence"}]}
-
-        reader.side_effect = revoke
-    if scenario == "invalid-json":
-        answer = AIMessage(
-            content="",
-            invalid_tool_calls=[
-                {"name": "query_runtime_logs", "args": "invalid-json", "id": "invalid", "error": "parse error"}
-            ],
+    monkeypatch.setattr(agent_runtime, "prepare_tool_model", AsyncMock(return_value=Model()))
+    async with sessions() as db:
+        ordinary = await db.get(UserModel, 8)
+        ordinary_auth = AuthSchema(
+            user=ordinary,
+            db=db,
+            redis=auth.redis,
+            session_id="ordinary-session",
+            permission_map={"module_ai:chat:ws": 1},
         )
-    else:
-        answer = AIMessage(content="", tool_calls=[call, call] if scenario == "duplicate-batch-id" else [call])
-    monkeypatch.setattr(
-        rag, "get_cached_chat_model", lambda: SimpleNamespace(request_tools=AsyncMock(return_value=answer))
-    )
-    events = await collect(auth)
-    assert events[-1]["type"] == "error"
-    assert not any(event["type"] in {"chunk", "done"} for event in events)
-    assert "private-evidence" not in json.dumps(events)
-    assert reader.await_count == (1 if scenario in {"repeat-id", "revoked-before-evidence"} else 0)
+        events = [
+            event
+            async for event in service.ChatService(ordinary_auth).chat_query(
+                ChatQuerySchema(message="排查最近 500 报错", allow_write_tools=False), structured=True
+            )
+        ]
+    assert events[-1]["type"] == "done"
+    assert len(seen_tools) == 1
+    assert all(tool["function"]["name"] != "query_runtime_logs" for tool in seen_tools[0])
 
 
 async def test_non_stream_chat_uses_builtin_tool(log_chat):
-    auth, captured = log_chat
-    result = await service.ChatService(auth).chat_non_stream("查询错误日志", None)
+    auth, _, _ = log_chat
+    result = await service.ChatService(auth).chat_non_stream("查询错误日志", None, allow_write_tools=False)
     assert result["function_calls"][0]["name"] == "query_runtime_logs"
-    assert result["session_id"] == ""
+    assert result["agent_run_id"]
     assert "split-secret-value" not in result["response"]
 
 

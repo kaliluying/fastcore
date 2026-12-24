@@ -3,7 +3,7 @@ from dataclasses import dataclass
 from typing import Annotated, Any, Literal
 
 from fastapi import Query
-from pydantic import AfterValidator, BaseModel, Field, field_validator, model_validator
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, field_validator, model_validator
 
 from app.core.base_params import BaseQueryParam
 from app.plugin.module_ai.config import validate_model_base_url
@@ -19,6 +19,8 @@ class ChatQuerySchema(BaseModel):
     files: list[dict[str, Any]] | None = Field(None, description="Ad-hoc file context")
     knowledge_base_ids: list[int] = Field(default_factory=list, max_length=20, description="Knowledge base IDs")
     request_id: str | None = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
+    use_runtime_logs: bool | None = Field(None, description="Explicit runtime log tool toggle")
+    allow_write_tools: bool = Field(True, description="Allow permitted write tools with approval")
     log_query: RuntimeLogQuerySchema | None = None
     log_context_id: str | None = Field(None, max_length=32, pattern=r"^[a-f0-9]{32}$")
 
@@ -67,6 +69,8 @@ class AiChatRequestSchema(BaseModel):
     message: str = Field(..., min_length=1, max_length=8_000, description="User message")
     session_id: str | None = Field(None, description="Session ID; creates a new session when omitted")
     knowledge_base_ids: list[int] = Field(default_factory=list, max_length=20, description="Knowledge base IDs")
+    use_runtime_logs: bool | None = Field(None, description="Explicit runtime log tool toggle")
+    allow_write_tools: bool = Field(True, description="Allow permitted write tools with approval")
     log_context_id: str | None = Field(None, max_length=32, pattern=r"^[a-f0-9]{32}$")
 
     @field_validator("message")
@@ -86,6 +90,16 @@ class AiChatResponseSchema(BaseModel):
     function_calls: list[dict[str, Any]] | None = Field(None, description="Function call metadata")
     action: dict[str, Any] | None = Field(None, description="Suggested action")
     log_context_id: str | None = None
+    agent_run_id: str | None = None
+    status: str | None = None
+
+
+class ChatAgentApprovalDecisionSchema(BaseModel):
+    """主对话内联写操作审批请求。"""
+
+    model_config = ConfigDict(extra="forbid")
+
+    decision: Literal["approve", "reject"]
 
 
 ChatProtocol = Literal["openai", "openai_responses", "anthropic"]
