@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base_model import MappedBase
@@ -20,6 +20,12 @@ class AgentRunModel(MappedBase):
     run_id: Mapped[str] = mapped_column(String(32), primary_key=True)
     user_id: Mapped[int] = mapped_column(Integer, nullable=False)
     session_id: Mapped[str] = mapped_column(String(64), nullable=False)
+    chat_session_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    chat_run_id: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    langsmith_run_id: Mapped[str | None] = mapped_column(String(64), nullable=True)
+    mode: Mapped[str] = mapped_column(
+        String(16), default="diagnostic", server_default=text("'diagnostic'"), nullable=False
+    )
     request_id: Mapped[str] = mapped_column(String(64), nullable=False)
     goal: Mapped[str] = mapped_column(Text, nullable=False)
     knowledge_base_ids: Mapped[list[int]] = mapped_column(JSON, nullable=False)

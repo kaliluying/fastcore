@@ -17,10 +17,17 @@ from app.core.logger import logger
 from app.plugin.module_ai.config import settings
 from app.plugin.module_ai.knowledge.public import cut_chinese_tokens
 from app.plugin.module_ai.memory.public import MemoryService
+from app.plugin.module_ai.shared.model_runtime import (
+    ChatModel,
+    ChatModelRuntimeConfig,
+    ToolChatModel,
+    content_to_text,
+    register_chat_model_getter,
+)
+from app.plugin.module_ai.shared.tracing import ai_trace, build_llm_runnable_config, llm_trace_config
+from app.plugin.module_ai.shared.usage import provider_call
 
-from .model_config_service import ChatModelRuntimeConfig, get_active_chat_model_config
-from .tracing import ai_trace, build_llm_runnable_config, llm_trace_config
-from .usage import provider_call
+from .model_config_service import get_active_chat_model_config
 
 MAX_QUERY_CHARS = 8_000
 MAX_DOCUMENT_CHARS = 6_000
@@ -58,45 +65,6 @@ class Retriever(Protocol):
     ) -> list[RagDocument]:
         """返回用户查询对应的上下文文档。"""
         ...
-
-
-class ChatModel(Protocol):
-    async def complete(self, prompt: str) -> str:
-        """返回一条完整回答。"""
-        ...
-
-    def stream(self, prompt: str) -> AsyncGenerator[str, None]:
-        """逐块产出回答内容（返回异步生成器，不是协程）。"""
-        ...
-
-
-class ToolChatModel(ChatModel, Protocol):
-    async def request_tools(self, messages: list[BaseMessage], tools: list[dict[str, Any]]) -> AIMessage:
-        """返回文本和结构化工具调用，同时保留服务商消息。"""
-        ...
-
-    def stream_tools(
-        self, messages: list[BaseMessage], tools: list[dict[str, Any]]
-    ) -> AsyncGenerator[AIMessageChunk, None]:
-        """逐块返回公开文本及工具协议；调用方负责归并和过滤。"""
-        ...
-
-
-def content_to_text(content: Any) -> str:
-    """规范化模型文本块，不暴露服务商实现细节。"""
-    if isinstance(content, str):
-        return content
-    if not isinstance(content, list):
-        return ""
-    parts: list[str] = []
-    for part in content:
-        if isinstance(part, str):
-            parts.append(part)
-        elif isinstance(part, dict) and isinstance(part.get("text"), str):
-            parts.append(part["text"])
-        elif not isinstance(part, dict):
-            parts.append(str(part))
-    return "".join(parts)
 
 
 _BUILTIN_NAV_SOURCES = frozenset({"system-menu", "ai-menu"})
@@ -1034,7 +1002,7 @@ class LangChainChatModel:
                 default_tags=("ai_chat", "llm", "tools"),
                 metadata={"protocol": protocol, "tool_count": len(tools)} if protocol else {"tool_count": len(tools)},
             )
-            bound = self.llm.bind_tools(tools)
+            bound = self.llm.bind_tools(tools) if tools else self.llm
             response = (
                 await bound.ainvoke(messages, config=run_config)
                 if run_config is not None and isinstance(bound, Runnable)
@@ -1053,7 +1021,7 @@ class LangChainChatModel:
                 default_tags=("ai_chat", "llm", "tools", "stream"),
                 metadata={"protocol": protocol, "tool_count": len(tools)} if protocol else {"tool_count": len(tools)},
             )
-            bound = self.llm.bind_tools(tools)
+            bound = self.llm.bind_tools(tools) if tools else self.llm
             chunks = cast(
                 "AsyncGenerator[AIMessageChunk, None]",
                 bound.astream(messages, config=run_config)
@@ -1076,6 +1044,9 @@ def _cached_chat_model(config: Any, factory: Any) -> ToolChatModel:
 def get_cached_chat_model() -> ToolChatModel:
     """复用进程内聊天客户端，直到运行配置发生变化。"""
     return _cached_chat_model(get_active_chat_model_config(), LangChainChatModel)
+
+
+register_chat_model_getter(lambda: get_cached_chat_model())
 
 
 class RagChatChain:

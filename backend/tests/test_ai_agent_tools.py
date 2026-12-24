@@ -23,6 +23,7 @@ from app.plugin.module_ai.knowledge import retrieval
 from app.plugin.module_ai.knowledge.bm25_index import BM25KnowledgeIndex
 from app.plugin.module_ai.knowledge.model import KnowledgeBaseModel, KnowledgeChunkModel, KnowledgeDocumentModel
 from app.plugin.module_ai.knowledge.public import KnowledgeSearchResult
+from app.plugin.module_ai.shared import log_auth
 
 
 def patch_registry(monkeypatch):
@@ -54,6 +55,7 @@ def auth(monkeypatch):
         check_data_scope=False,
     )
     monkeypatch.setattr(public, "_load_authenticated_user", AsyncMock(return_value=user))
+    monkeypatch.setattr(log_auth, "_load_authenticated_user", AsyncMock(return_value=user))
     patch_registry(monkeypatch)
     return auth
 
@@ -88,6 +90,12 @@ def assert_bounded_result(result, maximum):
 
 def test_definitions_only_offer_enabled_tools_and_no_model_selected_scope(auth):
     assert tools.tool_definitions(tools.available_tools(scope(logs=False, ids=[]), auth)) == []
+    # 普通用户即使传入 use_runtime_logs=True 也不得在工具 Schema 中暴露 query_runtime_logs。
+    ordinary_definitions = tools.tool_definitions(tools.available_tools(scope(), auth))
+    assert [item["function"]["name"] for item in ordinary_definitions] == ["search_knowledge"]
+    assert tools.tool_definitions(tools.available_tools(scope(logs=True, ids=[]), auth)) == []
+
+    auth.user.is_superuser = True
     definitions = tools.tool_definitions(tools.available_tools(scope(), auth))
     assert [item["function"]["name"] for item in definitions] == ["query_runtime_logs", "search_knowledge"]
     for definition in definitions:
@@ -104,12 +112,16 @@ def test_definitions_only_offer_enabled_tools_and_no_model_selected_scope(auth):
 
 
 def test_tools_require_permission_and_enabled_sources(auth):
-    assert set(tools.available_tools(scope(), auth)) == {"query_runtime_logs", "search_knowledge"}
+    # 普通用户仅看到被授权的非超管工具，绝不暴露 query_runtime_logs。
+    assert set(tools.permitted_tools(auth)) == {"search_knowledge"}
+    assert set(tools.available_tools(scope(), auth)) == {"search_knowledge"}
     assert set(tools.available_tools(scope(logs=False), auth)) == {"search_knowledge"}
     auth.permission_map.clear()
     assert tools.available_tools(scope(), auth) == {}
     auth.user.is_superuser = True
+    assert set(tools.permitted_tools(auth)) == {"query_runtime_logs", "search_knowledge"}
     assert set(tools.available_tools(scope(), auth)) == {"query_runtime_logs", "search_knowledge"}
+    assert set(tools.available_tools(scope(logs=False), auth)) == {"search_knowledge"}
 
 
 @pytest.mark.parametrize(
@@ -137,6 +149,8 @@ def test_tools_require_permission_and_enabled_sources(auth):
     ],
 )
 async def test_invalid_arguments_never_reach_the_reader(auth, monkeypatch, name, arguments):
+    if name == "query_runtime_logs":
+        auth.user.is_superuser = True
     reader, retriever, access = AsyncMock(), Mock(), AsyncMock()
     monkeypatch.setattr(tools, "query_runtime_logs", reader)
     monkeypatch.setattr(tools, "KnowledgeRetriever", retriever)
@@ -158,6 +172,8 @@ async def test_invalid_arguments_never_reach_the_reader(auth, monkeypatch, name,
     ],
 )
 def test_sync_validation_redacts_before_checkpoint_and_does_not_mutate_input(auth, name, arguments, key):
+    if name == "query_runtime_logs":
+        auth.user.is_superuser = True
     spec = tools.available_tools(scope(), auth)[name]
     original = dict(arguments)
     result = tools.sanitized_arguments(spec, tools.validate_tool_arguments(spec, arguments))

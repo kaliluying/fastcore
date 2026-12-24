@@ -10,11 +10,12 @@ import pytest
 APP = Path(__file__).parents[1] / "app"
 AI = "app.plugin.module_ai"
 AI_DEPENDENCIES = {
-    "agent": {"chat.public", "knowledge.public"},
-    "chat": {"memory.public", "knowledge.public"},
+    "shared": set(),
+    "agent": {"shared", "knowledge.public", "memory.public"},
+    "chat": {"shared", "agent.public", "memory.public", "knowledge.public"},
     "memory": set(),
     "knowledge": set(),
-    "quality": {"chat.public", "knowledge.public", "knowledge.service", "knowledge.schema"},
+    "quality": {"shared", "chat.public", "knowledge.public", "knowledge.service", "knowledge.schema"},
 }
 
 
@@ -64,6 +65,15 @@ def test_explicit_top_level_app_imports_are_acyclic():
 def test_top_level_graph_uses_named_modules_not_guesses_about_package_attributes():
     source = "import app.consumer\nfrom .package import config\nif optional:\n    import app.other"
     assert list(imports(source, "app.consumer", top_level_only=True)) == [("app.consumer", 1), ("app.package", 2)]
+
+
+def test_ai_dependency_graph_is_strict_dag():
+    graph = TopologicalSorter()
+    for source, allowed_targets in AI_DEPENDENCIES.items():
+        deps = {target.split(".")[0] for target in allowed_targets}
+        graph.add(source, *deps)
+    order = list(graph.static_order())
+    assert order.index("shared") < order.index("agent") < order.index("chat") < order.index("quality")
 
 
 @pytest.mark.parametrize("source", AI_DEPENDENCIES)

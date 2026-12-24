@@ -138,7 +138,9 @@ class FeatureMigrationTests(unittest.TestCase):
         self.assertEqual(embedding_config.down_revision, must_change.revision)
         hide_menu = load_revision("20261212_hide_system_menu")
         self.assertEqual(hide_menu.down_revision, embedding_config.revision)
-        self.assertEqual(ScriptDirectory.from_config(config).get_heads(), [hide_menu.revision])
+        chat_unification = load_revision("20261225_agent_chat_unification")
+        self.assertEqual(chat_unification.down_revision, hide_menu.revision)
+        self.assertEqual(ScriptDirectory.from_config(config).get_heads(), [chat_unification.revision])
 
     def test_hide_system_menu_migration_only_touches_menu_route(self):
         with self.engine.begin() as connection:
@@ -172,6 +174,7 @@ class FeatureMigrationTests(unittest.TestCase):
         self.assertTrue(crosses_agent_data_boundary(script, heads, "base"))
         self.assertFalse(crosses_agent_data_boundary(script, heads, "20261117_agent_approvals"))
         self.assertFalse(crosses_agent_data_boundary(script, heads, "20261203_must_change_password"))
+        self.assertFalse(crosses_agent_data_boundary(script, heads, "20261212_hide_system_menu"))
         self.assertFalse(crosses_agent_data_boundary(script, [], "base"))
 
     def test_approval_migration_matches_models_and_preserves_history(self):
@@ -209,6 +212,7 @@ class FeatureMigrationTests(unittest.TestCase):
 
     def test_agent_migration_matches_models_and_preserves_history(self):
         revision = load_revision("20261024_agent_runs")
+        unification = load_revision("20261225_agent_chat_unification")
         with self.engine.begin() as connection:
             context = MigrationContext.configure(connection)
             with patch.object(revision, "op", Operations(context)):
@@ -216,6 +220,9 @@ class FeatureMigrationTests(unittest.TestCase):
                 revision.upgrade()
                 with self.assertRaisesRegex(RuntimeError, "诊断任务"):
                     revision.downgrade()
+            with patch.object(unification, "op", Operations(context)):
+                unification.upgrade()
+                unification.upgrade()
         inspector = sa.inspect(self.engine)
         for model in (AgentRunModel, AgentEventModel):
             actual = {column["name"]: column for column in inspector.get_columns(model.__tablename__)}
@@ -234,6 +241,76 @@ class FeatureMigrationTests(unittest.TestCase):
         self.assertEqual(inspector.get_pk_constraint("ai_agent_event")["constrained_columns"], ["run_id", "seq"])
         # SQLite 忽略 VARCHAR 长度；这里守住非 SQLite 数据库上的 awaiting_approval。
         self.assertGreaterEqual(AgentRunModel.__table__.c.status.type.length, len("awaiting_approval"))
+
+    def test_agent_chat_unification_migration_is_reversible_and_compiles_offline(self):
+        added_columns = {"chat_session_id", "chat_run_id", "langsmith_run_id", "mode"}
+        added_indexes = {"ix_ai_agent_run_chat_session_id", "ix_ai_agent_run_chat_run_id"}
+        agent = load_revision("20261024_agent_runs")
+        unification = load_revision("20261225_agent_chat_unification")
+        self.assertEqual(unification.down_revision, "20261212_hide_system_menu")
+
+        with self.engine.begin() as connection:
+            context = MigrationContext.configure(connection)
+            with patch.object(agent, "op", Operations(context)):
+                agent.upgrade()
+            connection.execute(
+                sa.text(
+                    "INSERT INTO ai_agent_run "
+                    "(run_id, user_id, session_id, request_id, goal, knowledge_base_ids, use_runtime_logs, "
+                    "status, created_at, updated_at, citations, messages, model_calls, tool_calls, attempts, last_seq) "
+                    "VALUES ('legacy1', 1, 'login-sess', 'req-1', 'goal', '[]', 0, 'succeeded', "
+                    "'2026-12-20 00:00:00', '2026-12-20 00:00:00', '[]', '[]', 1, 0, 1, 1)"
+                )
+            )
+            with patch.object(unification, "op", Operations(context)):
+                unification.upgrade()
+                unification.upgrade()
+
+        inspector = sa.inspect(self.engine)
+        actual_cols = {column["name"]: column for column in inspector.get_columns("ai_agent_run")}
+        self.assertTrue(added_columns.issubset(actual_cols))
+        self.assertTrue(actual_cols["chat_session_id"]["nullable"])
+        self.assertTrue(actual_cols["chat_run_id"]["nullable"])
+        self.assertTrue(actual_cols["langsmith_run_id"]["nullable"])
+        self.assertFalse(actual_cols["mode"]["nullable"])
+        actual_indexes = {item["name"] for item in inspector.get_indexes("ai_agent_run")}
+        self.assertTrue(added_indexes.issubset(actual_indexes))
+        with self.engine.connect() as connection:
+            row = connection.execute(
+                sa.text("SELECT mode, chat_session_id, chat_run_id, langsmith_run_id FROM ai_agent_run WHERE run_id='legacy1'")
+            ).one()
+            self.assertEqual(tuple(row), ("diagnostic", None, None, None))
+
+        with self.engine.begin() as connection:
+            context = MigrationContext.configure(connection)
+            with patch.object(unification, "op", Operations(context)):
+                unification.downgrade()
+                unification.downgrade()
+
+        downgraded_cols = {column["name"] for column in sa.inspect(self.engine).get_columns("ai_agent_run")}
+        self.assertFalse(added_columns.intersection(downgraded_cols))
+        self.assertIn("session_id", downgraded_cols)
+        downgraded_indexes = {item["name"] for item in sa.inspect(self.engine).get_indexes("ai_agent_run")}
+        self.assertFalse(added_indexes.intersection(downgraded_indexes))
+
+        buffer = io.StringIO()
+        context = MigrationContext.configure(dialect_name="mysql", opts={"as_sql": True, "output_buffer": buffer})
+        mock_inspector = unittest.mock.Mock()
+        mock_inspector.get_table_names.return_value = ["ai_agent_run"]
+        mock_inspector.get_columns.return_value = [{"name": "run_id"}, {"name": "session_id"}]
+        with (
+            patch.object(unification, "op", Operations(context)),
+            patch.object(unification.sa, "inspect", return_value=mock_inspector),
+        ):
+            unification.upgrade()
+        ddl = buffer.getvalue()
+        self.assertIn("ALTER TABLE ai_agent_run ADD COLUMN chat_session_id VARCHAR(64)", ddl)
+        self.assertIn("CREATE INDEX ix_ai_agent_run_chat_session_id ON ai_agent_run (chat_session_id)", ddl)
+        self.assertIn("ALTER TABLE ai_agent_run ADD COLUMN chat_run_id VARCHAR(64)", ddl)
+        self.assertIn("CREATE INDEX ix_ai_agent_run_chat_run_id ON ai_agent_run (chat_run_id)", ddl)
+        self.assertIn("ALTER TABLE ai_agent_run ADD COLUMN langsmith_run_id VARCHAR(64)", ddl)
+        self.assertIn("ALTER TABLE ai_agent_run ADD COLUMN mode VARCHAR(16) NOT NULL DEFAULT 'diagnostic'", ddl)
+        self.assertNotIn("DROP TABLE", ddl)
 
     def test_upgrade_preserves_old_document_and_matches_new_models(self):
         self.migrate()

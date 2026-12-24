@@ -12,14 +12,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.core.ai_tools import AIToolSpec, ai_tool, get_ai_tools
 from app.core.base_schema import AuthSchema
 from app.core.exceptions import CustomException
-from app.plugin.module_ai.chat.public import (
-    RUNTIME_LOG_TOOL,
-    RuntimeLogQuerySchema,
-    query_runtime_logs,
-    redact_log_text,
-)
 from app.plugin.module_ai.config import settings
 from app.plugin.module_ai.knowledge.public import KnowledgeRetriever, accessible_knowledge_base_ids
+from app.plugin.module_ai.shared.log_auth import query_runtime_logs
+from app.plugin.module_ai.shared.runtime_logs import (
+    RUNTIME_LOG_TOOL,
+    RuntimeLogQuerySchema,
+    redact_log_text,
+)
 
 MAX_SUMMARY_CHARS = 1_000
 MAX_EVIDENCE_CHARS = 2_000
@@ -130,15 +130,24 @@ async def search_knowledge(auth: AuthSchema, data: KnowledgeSearchSchema, *, kno
 
 
 def permitted_tools(auth: AuthSchema) -> dict[str, AIToolSpec]:
-    """按当前权限筛选工具；每次执行与批准前都重新计算。"""
+    """按当前权限筛选工具；每次执行与批准前都重新计算。
+
+    运行日志工具仅向超级管理员暴露，杜绝普通用户的工具 Schema 泄露日志工具定义。
+    """
     superuser = getattr(auth.user, "is_superuser", False) is True
-    return {name: spec for name, spec in get_ai_tools().items() if superuser or spec.permission in auth.permission_map}
+    return {
+        name: spec
+        for name, spec in get_ai_tools().items()
+        if (name != "query_runtime_logs" or superuser) and (superuser or spec.permission in auth.permission_map)
+    }
 
 
-def available_tools(run, auth: AuthSchema) -> dict[str, AIToolSpec]:
-    """在已授权工具中按任务启用的数据源筛选。"""
+def available_tools(run, auth: AuthSchema, *, allow_write_tools: bool = True) -> dict[str, AIToolSpec]:
+    """在已授权工具中按任务启用的数据源与写操作策略筛选。"""
     tools = {}
     for name, spec in permitted_tools(auth).items():
+        if not allow_write_tools and spec.write:
+            continue
         if (name == "query_runtime_logs" and not run.use_runtime_logs) or (
             name == "search_knowledge" and not run.knowledge_base_ids
         ):

@@ -2,7 +2,6 @@ from __future__ import annotations
 
 import base64
 import hashlib
-from dataclasses import dataclass
 from urllib.parse import urlsplit
 
 import httpx
@@ -23,6 +22,10 @@ from app.plugin.module_ai.knowledge.public import (
     register_embedding_config_loader,
     set_active_embedding_config,
 )
+from app.plugin.module_ai.shared.model_runtime import (
+    ChatModelRuntimeConfig,
+    register_chat_model_config_loader,
+)
 
 from .model import AiModelConfigModel
 from .schema import (
@@ -31,15 +34,6 @@ from .schema import (
     AiModelConfigUpdateSchema,
     AiModelListRequestSchema,
 )
-
-
-@dataclass(frozen=True, slots=True)
-class ChatModelRuntimeConfig:
-    protocol: str
-    base_url: str
-    model: str
-    api_key: str
-
 
 _active_config: ChatModelRuntimeConfig | None = None
 
@@ -169,7 +163,11 @@ async def initialize_runtime_chat_model_config() -> ChatModelRuntimeConfig:
             auth = AuthSchema(db=db, check_data_scope=False)
             config = await load_runtime_chat_model_config(auth)
     register_embedding_config_loader(_refresh_embedding_config_from_db)
+    register_chat_model_config_loader(load_runtime_chat_model_config)
     return config
+
+
+register_chat_model_config_loader(load_runtime_chat_model_config)
 
 
 def _to_output(config: ChatModelRuntimeConfig) -> AiModelConfigOutSchema:

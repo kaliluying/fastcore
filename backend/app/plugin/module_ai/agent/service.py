@@ -8,8 +8,9 @@ from sqlalchemy import func, select, update
 from app.api.v1.module_system.user.model import UserModel
 from app.core.base_schema import AuthSchema
 from app.core.exceptions import CustomException
-from app.plugin.module_ai.chat.public import authorize_runtime_log_access, redact_log_text
 from app.plugin.module_ai.knowledge.public import accessible_knowledge_base_ids
+from app.plugin.module_ai.shared.log_auth import authorize_runtime_log_access
+from app.plugin.module_ai.shared.runtime_logs import redact_log_text
 
 from .model import AgentApprovalModel as Approval
 from .model import AgentEventModel as Event
