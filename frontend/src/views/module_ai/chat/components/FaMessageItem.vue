@@ -293,8 +293,9 @@ const formatFileSize = (bytes: number): string => {
 
     .message-header {
       display: flex;
+      gap: 8px;
       align-items: center;
-      justify-content: space-between;
+      justify-content: flex-start;
       margin-bottom: 6px;
 
       .sender-name {
@@ -307,7 +308,8 @@ const formatFileSize = (bytes: number): string => {
         display: inline-flex;
         gap: 5px;
         align-items: center;
-        padding: 3px 8px;
+        height: 26px !important;
+        padding: 0 9px;
         font-size: 11.5px;
         color: var(--fa-color-text-muted);
         background: var(--fa-glass-bg-inset);
@@ -320,6 +322,12 @@ const formatFileSize = (bytes: number): string => {
           background-color var(--fa-motion-control),
           border-color var(--fa-motion-control),
           box-shadow var(--fa-motion-control);
+
+        :deep(> span) {
+          display: inline-flex;
+          gap: 5px;
+          align-items: center;
+        }
 
         &:hover {
           color: var(--theme-color);
@@ -335,7 +343,7 @@ const formatFileSize = (bytes: number): string => {
       flex-wrap: wrap;
       gap: 8px;
       align-items: center;
-      margin-top: 10px;
+      margin-top: 12px;
 
       :deep(.action-btn--citations) {
         display: inline-flex;
@@ -373,6 +381,9 @@ const formatFileSize = (bytes: number): string => {
     }
 
     .message-body {
+      width: 100%;
+      min-width: 0;
+
       .message-files {
         display: flex;
         flex-wrap: wrap;
@@ -443,6 +454,8 @@ const formatFileSize = (bytes: number): string => {
       }
 
       .message-text {
+        min-width: 0;
+        max-width: 100%;
         font-size: 15px;
         line-height: 1.72;
         color: var(--fa-color-text);
@@ -544,6 +557,8 @@ const formatFileSize = (bytes: number): string => {
       align-items: flex-end;
 
       .message-header {
+        flex-direction: row-reverse;
+
         .sender-name {
           text-align: right;
         }
@@ -557,15 +572,21 @@ const formatFileSize = (bytes: number): string => {
         display: flex;
         flex-direction: column;
         align-items: flex-end;
+        width: 100%;
+
+        .message-files {
+          justify-content: flex-end;
+        }
 
         .message-text {
+          width: fit-content;
           max-width: 82%;
-          padding: 12px 18px;
+          padding: 10px 16px;
           color: var(--fa-color-text);
           letter-spacing: -0.01em;
           background: color-mix(in srgb, var(--theme-color) 12%, var(--fa-glass-bg-elevated));
           border: 1px solid color-mix(in srgb, var(--theme-color) 26%, var(--fa-glass-border));
-          border-radius: 20px 6px 20px 20px;
+          border-radius: 18px 6px 18px 18px;
           box-shadow: 0 4px 16px -2px color-mix(in srgb, var(--theme-color) 16%, transparent);
           -webkit-backdrop-filter: var(--fa-glass-blur);
           backdrop-filter: var(--fa-glass-blur);
@@ -624,6 +645,10 @@ const formatFileSize = (bytes: number): string => {
   .message-group {
     gap: 10px;
     margin-bottom: 18px;
+
+    .message-content .message-header .copy-button {
+      height: 30px !important;
+    }
 
     &.user .message-content .message-body .message-text {
       max-width: 92%;

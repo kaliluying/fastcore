@@ -6,50 +6,50 @@ readme = "README.md"
 requires-python = ">=3.12"
 dependencies = [
     "aiofiles==25.1.0",
-    "alembic==1.20.0",
-    "anyio==4.15.1",
+    "alembic==1.20.1",
+    "anyio==4.16.0",
     "cryptography>=50.0.2",
-    "email-validator==2.3.0",
+    "email-validator==2.4.0",
     # fastapi-limiter 的 Redis 实现依赖 0.137 之前的扁平路由列表。
     "fastapi==0.136.3",
     "fastapi-limiter==0.1.6",
     "greenlet>=3.5.6",
-    "httpx==0.28.1",
-    "loguru==0.7.3",
+    "httpx==0.29.0",
+    "loguru==0.8.0",
     "openpyxl==3.1.5",
     "pillow==12.3.0",
     "py-ip2region>=3.0.4",
-    "pydantic==2.14.1",
-    "pydantic-settings==2.15.0",
+    "pydantic==2.14.4",
+    "pydantic-settings==2.16.4",
     "pyjwt==2.15.1",
     "python-dotenv==1.2.4",
-    "python-multipart==0.0.32",
-    "redis==8.1.0",
+    "python-multipart==0.0.37",
+    "redis==8.2.1",
     "rich==15.0.0",
-    "sqlalchemy==2.1.4",
-    "starlette==1.8.0",
-    "typer==0.27.3",
+    "sqlalchemy==2.1.10",
+    "starlette==1.11.2",
+    "typer==0.29.5",
     "ua-parser==1.0.2",
-    "uvicorn[standard]==0.54.0",
+    "uvicorn[standard]==0.58.0",
 ]
 
 [project.optional-dependencies]
 mysql = [
-    "asyncmy==0.2.16",
-    "pymysql==1.2.3",
+    "asyncmy==0.2.18",
+    "pymysql==1.2.4",
 ]
 postgres = [
     "asyncpg>=0.32.0",
-    "psycopg[binary]>=3.3.6",
+    "psycopg[binary]>=3.3.11",
 ]
 sqlite = [
     "aiosqlite==0.22.1",
 ]
 all-db = [
-    "asyncmy==0.2.16",
-    "pymysql==1.2.3",
+    "asyncmy==0.2.18",
+    "pymysql==1.2.4",
     "asyncpg>=0.32.0",
-    "psycopg[binary]>=3.3.6",
+    "psycopg[binary]>=3.3.11",
     "aiosqlite==0.22.1",
 ]
 oss = [
@@ -59,25 +59,26 @@ oss = [
 [dependency-groups]
 ai = [
     "chromadb==1.5.9",
-    "fastembed==0.9.0",
+    "fastembed==0.10.0",
     "jieba==0.42.1",
-    "langchain-anthropic>=1.7.6",
-    "langchain-core==1.6.10",
-    "langchain-openai==1.7.1",
-    "openai==3.29.0",
+    "langchain-anthropic>=1.9.3",
+    "langchain-core==1.9.6",
+    "langchain-openai==1.8.11",
+    "langsmith==0.18.3",
+    "openai==3.76.1",
     "pypdf==6.20.1",
     "python-docx==1.2.0",
     "whoosh==2.7.4",
 ]
 dev = [
     "aiosqlite==0.22.1",
-    "fakeredis>=2.39.0,<3",   # 测试：内存 Redis，配合 TESTING
-    "httpx2==2.13.1",        # Anthropic 1.x SDK 的 MockTransport
-    "pytest==9.1.1",
-    "pytest-asyncio>=1.4.0",  # 异步测试支持
-    "pytest-xdist>=3.8.0",    # 多进程并行执行（pytest -n auto）
-    "ruff==0.17.0",          # 代码检查、格式化
-    "pyright==1.1.407",      # 类型检查；CI 走基线，只拦新增错误
+    "fakeredis>=2.42.0,<3",   # 测试：内存 Redis，配合 TESTING
+    "httpx2==2.18.2",        # Anthropic 1.x SDK 的 MockTransport
+    "pytest==9.2.0",
+    "pytest-asyncio>=1.5.0",  # 异步测试支持
+    "pytest-xdist>=3.9.0",    # 多进程并行执行（pytest -n auto）
+    "ruff==0.17.8",          # 代码检查、格式化
+    "pyright==1.1.414",      # 类型检查；CI 走基线，只拦新增错误
 ]
 
 [tool.uv]

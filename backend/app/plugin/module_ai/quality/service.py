@@ -8,8 +8,9 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.base_schema import AuthSchema
 from app.core.database import execute_dml
+from app.core.dependencies import schedule_after_commit
 from app.core.exceptions import CustomException
-from app.plugin.module_ai.chat.public import get_saved_answer
+from app.plugin.module_ai.chat.public import get_saved_answer, schedule_answer_feedback_sync
 from app.plugin.module_ai.knowledge.public import (
     accessible_knowledge_base_ids,
     validate_document_scope,
@@ -110,7 +111,19 @@ class QualityService:
             )
         )
         await self.db.refresh(row)
-        return self.feedback_output(row)
+        output = self.feedback_output(row)
+        langsmith_run_id = answer.get("langsmith_run_id")
+
+        async def _dispatch_langsmith_feedback() -> None:
+            schedule_answer_feedback_sync(
+                langsmith_run_id=langsmith_run_id,
+                user_id=self.user_id,
+                rating=data.rating,
+                comment=data.comment,
+            )
+
+        await schedule_after_commit(self.db, _dispatch_langsmith_feedback)
+        return output
 
     async def list_feedback(
         self, *, session_id: str | None, all_users: bool, page_no: int, page_size: int, status: str | None

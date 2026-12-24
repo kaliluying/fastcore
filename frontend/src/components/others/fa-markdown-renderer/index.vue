@@ -159,9 +159,59 @@ const renderedContent = computed(() => {
 <style lang="scss" scoped>
 .markdown-content {
   font-size: 14px;
-  line-height: 1.6;
-  color: var(--el-text-color-primary);
+  line-height: 1.7;
+  color: var(--fa-color-text, var(--el-text-color-primary));
   overflow-wrap: break-word;
+
+  :deep(> :first-child) {
+    margin-top: 0;
+  }
+
+  :deep(> :last-child) {
+    margin-bottom: 0;
+  }
+
+  :deep(h1),
+  :deep(h2),
+  :deep(h3),
+  :deep(h4),
+  :deep(h5),
+  :deep(h6) {
+    margin: 16px 0 8px;
+    font-weight: 600;
+    line-height: 1.4;
+    color: var(--fa-color-text, var(--el-text-color-primary));
+  }
+
+  :deep(h1) {
+    margin-top: 20px;
+    font-size: 1.35em;
+  }
+
+  :deep(h2) {
+    padding-bottom: 4px;
+    margin-top: 18px;
+    font-size: 1.2em;
+    border-bottom: 1px solid var(--fa-glass-border, var(--el-border-color-lighter));
+  }
+
+  :deep(h3) {
+    margin-top: 16px;
+    font-size: 1.07em;
+  }
+
+  :deep(h4),
+  :deep(h5),
+  :deep(h6) {
+    margin-top: 14px;
+    font-size: 1em;
+  }
+
+  :deep(strong),
+  :deep(b) {
+    font-weight: 600;
+    color: var(--fa-color-text, var(--el-text-color-primary));
+  }
 
   :deep(pre) {
     position: relative;
@@ -290,14 +340,36 @@ const renderedContent = computed(() => {
     margin: 8px 0;
   }
 
-  :deep(ul),
-  :deep(ol) {
-    padding-left: 24px;
+  :deep(ul) {
+    padding-left: 22px;
     margin: 8px 0;
+    list-style-type: disc;
+
+    ul {
+      margin: 4px 0;
+      list-style-type: circle;
+    }
+  }
+
+  :deep(ol) {
+    padding-left: 22px;
+    margin: 8px 0;
+    list-style-type: decimal;
+
+    ol {
+      margin: 4px 0;
+      list-style-type: lower-alpha;
+    }
   }
 
   :deep(li) {
     margin: 4px 0;
+  }
+
+  :deep(hr) {
+    margin: 16px 0;
+    border: 0;
+    border-top: 1px solid var(--fa-glass-border, var(--el-border-color-lighter));
   }
 
   :deep(a) {
@@ -312,8 +384,18 @@ const renderedContent = computed(() => {
   :deep(blockquote) {
     padding: 8px 16px;
     margin: 12px 0;
+    color: var(--fa-color-text-muted, var(--el-text-color-secondary));
     background: var(--el-fill-color-light);
     border-left: 4px solid var(--el-color-primary);
+    border-radius: 0 8px 8px 0;
+
+    > :first-child {
+      margin-top: 0;
+    }
+
+    > :last-child {
+      margin-bottom: 0;
+    }
   }
 
   :deep(table) {

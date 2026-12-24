@@ -1,10 +1,16 @@
+import base64
+import binascii
+import hashlib
 import os
+import sys
 from functools import lru_cache
 from pathlib import Path
-from typing import Any, Literal, cast
+from typing import Any, Literal, NoReturn, cast
 from urllib.parse import quote
 
-from pydantic import model_validator
+from dotenv import dotenv_values
+from pydantic import SecretStr, TypeAdapter, ValidationError, field_validator, model_validator
+from pydantic_core import InitErrorDetails
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from sqlalchemy.engine import URL
 
@@ -25,6 +31,24 @@ class Settings(BaseSettings):
     # ******************* 项目环境 ****************** #
     # ================================================= #
     ENVIRONMENT: EnvironmentEnum = EnvironmentEnum.DEV
+
+    LANGSMITH_TRACING: bool = False
+    LANGSMITH_ENDPOINT: str = ""
+    LANGSMITH_AGENT_ID: str = ""
+    LANGSMITH_AGENT_ENVIRONMENT: str = ""
+    LANGSMITH_API_KEY: SecretStr = SecretStr("")
+
+    @field_validator("LANGSMITH_API_KEY", mode="before")
+    @classmethod
+    def redact_invalid_langsmith_api_key(cls, value: Any) -> Any:
+        if isinstance(value, (str, SecretStr)):
+            return value
+        if isinstance(value, bytes):
+            try:
+                return bytes.decode(value, "utf-8")
+            except UnicodeDecodeError:
+                return []
+        return []
 
     # ================================================= #
     # ******************* 服务器配置 ****************** #
@@ -331,14 +355,29 @@ class Settings(BaseSettings):
             已校验的配置实例。
 
         Raises:
-            ValueError: JWT 密钥缺失，或生产环境密钥长度不足。
+            ValidationError: JWT 密钥缺失，或生产环境密钥长度不足/使用了 SQLite。
         """
         if not self.SECRET_KEY.strip():
-            raise ValueError("必须通过 SECRET_KEY 配置 JWT 密钥")
+            _raise_security_validation_error(
+                self.__class__.__name__,
+                "SECRET_KEY",
+                "必须通过 SECRET_KEY 配置 JWT 密钥",
+                "",
+            )
         if self.ENVIRONMENT == EnvironmentEnum.PROD and len(self.SECRET_KEY) < 32:
-            raise ValueError("生产环境必须通过 SECRET_KEY 配置至少 32 个字符的 JWT 密钥")
+            _raise_security_validation_error(
+                self.__class__.__name__,
+                "SECRET_KEY",
+                "生产环境必须通过 SECRET_KEY 配置至少 32 个字符的 JWT 密钥",
+                "***",
+            )
         if self.ENVIRONMENT == EnvironmentEnum.PROD and self.DATABASE_TYPE == "sqlite":
-            raise ValueError("生产环境必须使用 MySQL 或 PostgreSQL，SQLite 仅用于测试")
+            _raise_security_validation_error(
+                self.__class__.__name__,
+                "DATABASE_TYPE",
+                "生产环境必须使用 MySQL 或 PostgreSQL，SQLite 仅用于测试",
+                self.DATABASE_TYPE,
+            )
         if not self.UPLOAD_FILE_PATH.is_absolute():
             self.UPLOAD_FILE_PATH = BASE_DIR / self.UPLOAD_FILE_PATH
         if self.ENVIRONMENT == EnvironmentEnum.PROD:
@@ -348,11 +387,181 @@ class Settings(BaseSettings):
         return self
 
 
+def _raise_security_validation_error(
+    cls_name: str,
+    field: str,
+    message: str,
+    input_value: Any,
+) -> NoReturn:
+    raise ValidationError.from_exception_data(
+        cls_name,
+        [
+            InitErrorDetails(
+                type="value_error",
+                loc=(field,),
+                input=input_value,
+                ctx={"error": ValueError(message)},
+            )
+        ],
+    )
+
+
+_LANGSMITH_ENV_FILE_EXPORTS_ENV = "FASTCORE_LANGSMITH_ENV_FILE_EXPORTS"
+_LANGSMITH_ENV_FILE_EXPORTS: dict[str, tuple[str, str | None]] = {}
+_LANGSMITH_ENV_NAMES = {
+    "LANGSMITH_TRACING",
+    "LANGSMITH_TRACING_V2",
+    "LANGSMITH_ENDPOINT",
+    "LANGSMITH_AGENT_ID",
+    "LANGSMITH_AGENT_ENVIRONMENT",
+    "LANGSMITH_API_KEY",
+}
+
+
+def _encode_export_previous(previous: str | None) -> str:
+    if previous is None:
+        return "n"
+    return "s" + base64.urlsafe_b64encode(previous.encode("utf-8")).decode("ascii")
+
+
+def _decode_export_previous(encoded: str) -> tuple[bool, str | None]:
+    if encoded == "n":
+        return True, None
+    if encoded.startswith("s"):
+        payload = encoded[1:]
+        try:
+            raw = base64.urlsafe_b64decode(payload.encode("ascii"))
+            if base64.urlsafe_b64encode(raw).decode("ascii") != payload:
+                return False, None
+            return True, raw.decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError, ValueError):
+            return False, None
+    return False, None
+
+
+def _serialize_env_file_exports(exports: dict[str, tuple[str, str | None]]) -> str:
+    return ",".join(
+        f"{name}:{hashlib.sha256(value.encode()).hexdigest()}:{_encode_export_previous(previous)}"
+        for name, (value, previous) in exports.items()
+    )
+
+
+def _clear_env_file_exports() -> None:
+    exports = tuple(_LANGSMITH_ENV_FILE_EXPORTS.items())
+    _LANGSMITH_ENV_FILE_EXPORTS.clear()
+    if not exports:
+        for item in os.environ.get(_LANGSMITH_ENV_FILE_EXPORTS_ENV, "").split(","):
+            name, separator, metadata = item.partition(":")
+            digest, separator2, encoded_previous = metadata.partition(":")
+            value = os.environ.get(name)
+            if (
+                separator
+                and separator2
+                and name in _LANGSMITH_ENV_NAMES
+                and value is not None
+                and hashlib.sha256(value.encode()).hexdigest() == digest
+            ):
+                decoded_ok, previous = _decode_export_previous(encoded_previous)
+                if decoded_ok:
+                    exports += ((name, (value, previous)),)
+    for name, (value, previous) in exports:
+        if os.environ.get(name) == value:
+            if previous is None:
+                os.environ.pop(name, None)
+            else:
+                os.environ[name] = previous
+    os.environ.pop(_LANGSMITH_ENV_FILE_EXPORTS_ENV, None)
+
+
+def _pick_tracing_value(sdk_value: str | None, legacy_value: str | None) -> tuple[bool, str | None]:
+    if sdk_value is None and legacy_value is None:
+        return False, None
+    if sdk_value is not None and sdk_value.strip():
+        return True, sdk_value.strip()
+    if legacy_value is not None and legacy_value.strip():
+        return True, legacy_value.strip()
+    return True, ""
+
+
+def _sdk_env_tracing_enabled() -> bool:
+    for name in ("LANGSMITH_TRACING_V2", "LANGCHAIN_TRACING_V2", "LANGSMITH_TRACING", "LANGCHAIN_TRACING"):
+        value = os.environ.get(name)
+        if value is not None and value.strip() != "":
+            return value == "true"
+    return False
+
+
+def _load_settings(env_file: Path) -> Settings:
+    _clear_env_file_exports()
+    file_settings = dotenv_values(env_file)
+    process_tracing = os.environ.get("LANGSMITH_TRACING")
+    process_sdk_tracing = os.environ.get("LANGSMITH_TRACING_V2")
+    file_tracing = (
+        ""
+        if "LANGSMITH_TRACING" in file_settings and file_settings["LANGSMITH_TRACING"] is None
+        else file_settings.get("LANGSMITH_TRACING")
+    )
+    file_sdk_tracing = (
+        ""
+        if "LANGSMITH_TRACING_V2" in file_settings and file_settings["LANGSMITH_TRACING_V2"] is None
+        else file_settings.get("LANGSMITH_TRACING_V2")
+    )
+    process_explicit, process_value = _pick_tracing_value(process_sdk_tracing, process_tracing)
+    file_explicit, file_value = _pick_tracing_value(file_sdk_tracing, file_tracing)
+    if process_explicit:
+        tracing_is_explicit, tracing_value = True, process_value
+    elif file_explicit:
+        tracing_is_explicit, tracing_value = True, file_value
+    else:
+        tracing_is_explicit, tracing_value = False, None
+
+    settings_kwargs: dict[str, Any] = {"_env_file": env_file}
+    if tracing_is_explicit:
+        settings_kwargs["LANGSMITH_TRACING"] = (
+            False
+            if tracing_value is None or not tracing_value.strip()
+            else TypeAdapter(bool).validate_python(tracing_value.strip())
+        )
+    settings = Settings(**cast("Any", settings_kwargs))
+
+    if tracing_is_explicit:
+        tracing = str(settings.LANGSMITH_TRACING).lower()
+        if process_tracing is None and not process_explicit:
+            os.environ["LANGSMITH_TRACING"] = tracing
+            _LANGSMITH_ENV_FILE_EXPORTS["LANGSMITH_TRACING"] = (tracing, None)
+        if process_sdk_tracing is None:
+            if (
+                not process_explicit
+                or _sdk_env_tracing_enabled() != settings.LANGSMITH_TRACING
+                or process_tracing != tracing
+            ):
+                os.environ["LANGSMITH_TRACING_V2"] = tracing
+                _LANGSMITH_ENV_FILE_EXPORTS["LANGSMITH_TRACING_V2"] = (tracing, None)
+        elif _sdk_env_tracing_enabled() != settings.LANGSMITH_TRACING:
+            os.environ["LANGSMITH_TRACING_V2"] = tracing
+            _LANGSMITH_ENV_FILE_EXPORTS["LANGSMITH_TRACING_V2"] = (tracing, process_sdk_tracing)
+    for name, value in (
+        ("LANGSMITH_ENDPOINT", settings.LANGSMITH_ENDPOINT),
+        ("LANGSMITH_AGENT_ID", settings.LANGSMITH_AGENT_ID),
+        ("LANGSMITH_AGENT_ENVIRONMENT", settings.LANGSMITH_AGENT_ENVIRONMENT),
+        ("LANGSMITH_API_KEY", settings.LANGSMITH_API_KEY.get_secret_value()),
+    ):
+        if name not in os.environ and value:
+            os.environ[name] = value
+            _LANGSMITH_ENV_FILE_EXPORTS[name] = (value, None)
+    if _LANGSMITH_ENV_FILE_EXPORTS:
+        os.environ[_LANGSMITH_ENV_FILE_EXPORTS_ENV] = _serialize_env_file_exports(_LANGSMITH_ENV_FILE_EXPORTS)
+    langsmith_utils = sys.modules.get("langsmith.utils")
+    if langsmith_utils is not None:
+        langsmith_utils.get_env_var.cache_clear()
+    return settings
+
+
 @lru_cache(maxsize=1)
 def get_settings() -> Settings:
     env = os.getenv("ENVIRONMENT")
     env_file = ENV_DIR / f".env.{env}" if env else ENV_DIR / ".env"
-    return Settings(**cast("Any", {"_env_file": env_file}))
+    return _load_settings(env_file)
 
 
 settings = get_settings()

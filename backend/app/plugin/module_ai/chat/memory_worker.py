@@ -15,12 +15,13 @@ from app.api.v1.module_system.user.model import UserModel
 from app.core.database import async_db_session, execute_dml
 from app.core.logger import logger
 from app.plugin.module_ai.config import async_validate_model_base_url
-from app.plugin.module_ai.memory.public import MemoryExtractor, MemoryService
+from app.plugin.module_ai.memory.public import MemoryExtractor, MemoryService, has_extractable_user_statement
 
 from .model import ChatSessionModel
 from .model import MemoryExtractionJobModel as Job
 from .model_config_service import get_active_chat_model_config
 from .rag import get_cached_chat_model
+from .tracing import ai_trace, llm_trace_config
 from .usage import usage_context
 
 MEMORY_WORKERS = 4
@@ -164,13 +165,38 @@ async def _apply_job(job: Job, actions) -> None:
 
 async def process_memory_job(job: Job) -> None:
     try:
-        async with asyncio.timeout(MEMORY_TIMEOUT_SECONDS):
+        async with (
+            asyncio.timeout(MEMORY_TIMEOUT_SECONDS),
+            ai_trace(
+                "ai_memory_extraction",
+                run_type="chain",
+                inputs={"job_id": job.id, "message_chars": len(job.user_message or "")},
+                tags=["ai_memory", "background"],
+                metadata={"session_id": job.session_id, "run_id": job.run_id},
+            ) as trace_run,
+        ):
             active, existing = await _finish_sql(_load_memories(job))
             if not active:
                 await _finish_sql(_apply_job(job, []))
+                if trace_run is not None:
+                    trace_run.end(outputs={"skipped": True, "reason": "source_inactive", "action_count": 0})
+                return
+            if not has_extractable_user_statement(job.user_message):
+                await _finish_sql(_apply_job(job, []))
+                if trace_run is not None:
+                    trace_run.end(
+                        outputs={"skipped": True, "reason": "no_extractable_user_statement", "action_count": 0}
+                    )
                 return
             await async_validate_model_base_url(get_active_chat_model_config().base_url)
-            with usage_context(int(job.user_id), "memory"):
+            with (
+                usage_context(int(job.user_id), "memory"),
+                llm_trace_config(
+                    run_name="memory_extract_llm",
+                    tags=["ai_memory", "llm"],
+                    metadata={"session_id": job.session_id, "run_id": job.run_id},
+                ),
+            ):
                 extractor = MemoryExtractor(chat_model=get_cached_chat_model())
                 actions = await extractor.extract_actions(
                     user_message=job.user_message,
@@ -178,6 +204,8 @@ async def process_memory_job(job: Job) -> None:
                     existing_memories=existing,
                 )
             await _finish_sql(_apply_job(job, actions))
+            if trace_run is not None:
+                trace_run.end(outputs={"skipped": False, "action_count": len(actions)})
     except asyncio.CancelledError:
         # 即使关闭时无法连接 SQL 数据库，持久化租约仍支持后续恢复。
         await _finish_sql(_retry_job(job, immediate=True))

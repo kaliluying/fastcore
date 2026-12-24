@@ -437,8 +437,8 @@ def test_authenticated_attachment_stream_and_history_flow(ai_client, configured_
     )
     assert response.status_code == 200
     events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith("data: ")]
-    assert [event["type"] for event in events] == ["stage", "stage", "citations", "stage", "chunk", "done"]
-    assert [event["stage"] for event in events if event["type"] == "stage"] == ["routing", "retrieving", "generating"]
+    assert [event["type"] for event in events] == ["stage", "citations", "stage", "chunk", "done"]
+    assert [event["stage"] for event in events if event["type"] == "stage"] == ["retrieving", "generating"]
     assert all(event["request_id"] == "api-flow" for event in events)
     detail = ai_client.get(f"/ai/chat/detail/{session_id}", headers=headers)
     assert detail.status_code == 200
@@ -516,10 +516,8 @@ def test_real_chat_auth_enforces_knowledge_creator_scope(
         assert derived_auth == []
     else:
         expected = ["stage", "citations", "stage", "chunk", "done"]
-        if scenario == "superuser_allowed":
-            expected.insert(0, "stage")
-            assert events[0]["stage"] == "routing"
         assert [event["type"] for event in events] == expected
+        assert events[0]["stage"] == "retrieving"
         assert searched_ids == [[base["id"]]]
         assert derived_auth == [(True, scenario == "superuser_allowed")]
         assert len(prompts) == 1 and base["marker"] in prompts[0]

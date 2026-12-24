@@ -21,6 +21,7 @@ from .model_config_service import load_runtime_chat_model_config
 from .rag import ToolChatModel
 from .runtime_logs import RUNTIME_LOG_TOOL, RuntimeLogQuerySchema, redact_log_text
 from .runtime_logs import query_runtime_logs as _query_runtime_logs
+from .tracing import schedule_answer_feedback_sync
 from .usage import usage_context
 
 __all__ = [
@@ -32,6 +33,7 @@ __all__ = [
     "prepare_tool_model",
     "query_runtime_logs",
     "redact_log_text",
+    "schedule_answer_feedback_sync",
     "usage_context",
 ]
 
@@ -134,4 +136,5 @@ async def get_saved_answer(auth: AuthSchema, *, session_id: str, run_id: str) ->
         "question": question.get("content", ""),
         "answer": answer.get("content", ""),
         "citations": answer.get("citations", []),
+        "langsmith_run_id": run.get("langsmith_run_id"),
     }

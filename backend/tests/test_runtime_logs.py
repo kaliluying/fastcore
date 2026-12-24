@@ -579,12 +579,18 @@ async def test_identity_changed_before_open_rejected_without_read(logs, monkeypa
 @pytest.mark.asyncio
 async def test_fstat_must_be_regular(logs, monkeypatch):
     write_records(logs, [record("original")])
+    target = (logs.LOG_DIR / "fastcore.log").stat()
     original_fstat = os.fstat
 
     def invalid_fstat(descriptor):
         actual = original_fstat(descriptor)
-        if stat.S_ISREG(actual.st_mode):
-            return SimpleNamespace(st_mode=stat.S_IFIFO, st_dev=actual.st_dev, st_ino=actual.st_ino)
+        if (actual.st_dev, actual.st_ino) == (target.st_dev, target.st_ino):
+            return SimpleNamespace(
+                st_mode=stat.S_IFIFO,
+                st_dev=actual.st_dev,
+                st_ino=actual.st_ino,
+                st_size=actual.st_size,
+            )
         return actual
 
     monkeypatch.setattr(logs.os, "fstat", invalid_fstat)

@@ -106,20 +106,12 @@ import {
 } from "@utils";
 
 interface Props {
-  modelValue?: string;
   width?: string;
 }
 
 const props = withDefaults(defineProps<Props>(), {
-  modelValue: "",
   width: "500px",
 });
-
-interface Emits {
-  "update:modelValue": [value: string];
-}
-
-const emit = defineEmits<Emits>();
 
 const iconSelectRef = ref();
 const popoverContentRef = ref();
@@ -181,7 +173,7 @@ function filterIcons() {
 
 function selectIcon(icon: string) {
   const iconName = activeTab.value === "element" ? "el-icon-" + icon : icon;
-  emit("update:modelValue", iconName);
+  selectedIcon.value = iconName;
   popoverVisible.value = false;
 }
 

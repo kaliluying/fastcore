@@ -778,7 +778,11 @@ onDeactivated(() => {
 }
 
 .request-progress {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 900px;
   padding: 10px 20px 0;
+  margin: 0 auto;
 }
 
 .builtin-tool-notice {
@@ -880,6 +884,11 @@ onDeactivated(() => {
     padding: 0;
     background: transparent;
     border-top: 1px solid var(--fa-glass-border);
+
+    .builtin-tool-notice {
+      max-width: min(860px, calc(100% - 40px));
+      margin: 10px auto 0;
+    }
   }
 
   :deep(.evidence-panel) {

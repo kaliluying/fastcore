@@ -251,14 +251,18 @@ defineExpose({
   background: transparent;
 
   .messages-list {
-    max-width: 800px;
-    padding: 24px;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 900px;
+    padding: 24px 20px;
     margin: 0 auto;
   }
 
   .error-banner {
-    max-width: 800px;
-    padding: 12px 24px;
+    box-sizing: border-box;
+    width: 100%;
+    max-width: 900px;
+    padding: 12px 20px;
     margin: 0 auto;
   }
 }
@@ -266,7 +270,7 @@ defineExpose({
 @media (width <= 640px) {
   .chat-messages .messages-list,
   .chat-messages .error-banner {
-    padding: 12px 14px;
+    padding: 12px;
   }
 
   .scroll-bottom-pill {

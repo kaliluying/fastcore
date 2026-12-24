@@ -56,24 +56,11 @@ class JiebaAnalyzer(Analyzer):
         Yields:
             Token对象
         """
-        # 延迟导入jieba
-        try:
-            import jieba
-        except ImportError as exc:
-            raise RuntimeError("jieba is required for JiebaAnalyzer") from exc
-
-        if self.use_paddle:
-            words = jieba.cut(text, use_paddle=True)
-        else:
-            words = jieba.cut(text, cut_all=False)  # 精确模式
+        words = cut_chinese_tokens(text, use_paddle=self.use_paddle)
 
         # 生成Whoosh Token对象
         pos = 0
         for word in words:
-            word = word.strip()
-            if not word:
-                continue
-
             # 查找词在原文中的位置
             start_pos = text.find(word, pos)
             if start_pos >= 0:
@@ -126,6 +113,19 @@ class JiebaAnalyzer(Analyzer):
             raise RuntimeError("jieba is required for JiebaAnalyzer") from exc
 
         jieba.load_userdict(dict_path)
+
+
+def cut_chinese_tokens(text: str, *, use_paddle: bool = False) -> list[str]:
+    """使用已预加载的 jieba 分词器切分文本，返回去空白后的词项列表。"""
+    if not text or not text.strip():
+        return []
+    try:
+        import jieba
+    except ImportError as exc:
+        raise RuntimeError("jieba is required for JiebaAnalyzer") from exc
+
+    words = jieba.cut(text, use_paddle=True) if use_paddle else jieba.cut(text, cut_all=False)
+    return [cleaned for word in words if (cleaned := word.strip())]
 
 
 def create_jieba_analyzer(use_paddle: bool = False) -> JiebaAnalyzer:

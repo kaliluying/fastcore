@@ -36,18 +36,18 @@ async def test_context_is_shared_private_expiring_and_filters_only():
         await other_worker.get(redis, token, owner)
 
 
-async def collect(auth, **kwargs):
+async def collect(auth, *, message="缩小到15分钟", **kwargs):
     return [
         event
         async for event in service.ChatService(auth).chat_query(
-            ChatQuerySchema(message="缩小到15分钟", **kwargs), structured=True
+            ChatQuerySchema(message=message, **kwargs), structured=True
         )
     ]
 
 
 async def test_immediate_followup_is_not_blocked_by_local_cooldown(log_chat):
     auth, _ = log_chat
-    first = await collect(auth)
+    first = await collect(auth, message="查询最近报错日志")
     assert first[-1]["type"] == "done"
     followup = await collect(auth, log_context_id=first[-1]["log_context_id"])
     assert followup[-1]["type"] == "done"
@@ -140,7 +140,12 @@ async def test_tool_failure_falls_back_only_without_log_context(log_chat, monkey
 
     factory = Mock(return_value=Chain())
     monkeypatch.setattr(service, "create_rag_chain", factory)
-    events = await collect(auth, log_context_id=token, session_id="saved-session")
+    events = await collect(
+        auth,
+        message="缩小到15分钟" if with_context else "排查刚才的 500 报错",
+        log_context_id=token,
+        session_id="saved-session",
+    )
     assert "private-provider-secret" not in str(events)
     if with_context:
         assert events[-1]["type"] == "error"
@@ -148,7 +153,7 @@ async def test_tool_failure_falls_back_only_without_log_context(log_chat, monkey
     else:
         assert any(event["type"] == "warning" for event in events)
         assert events[-1] == {"type": "done"}
-        result = await service.ChatService(auth).chat_non_stream("普通问题", "saved-session")
+        result = await service.ChatService(auth).chat_non_stream("查询最近报错日志", "saved-session")
         assert "未读取运行日志" in result["response"]
         assert result["session_id"] == ""
     persistence.assert_not_called()
@@ -175,7 +180,7 @@ async def test_provider_auth_and_rate_errors_never_fall_back(log_chat, monkeypat
     monkeypatch.setattr(rag, "get_cached_chat_model", lambda: model)
     factory = Mock()
     monkeypatch.setattr(service, "create_rag_chain", factory)
-    events = await collect(auth)
+    events = await collect(auth, message="排查刚才的 500 报错")
     assert events[-1]["error_code"] == ("model_rate_limited" if status == 429 else "model_auth_error")
     assert "provider-secret" not in str(events)
     factory.assert_not_called()
@@ -193,7 +198,7 @@ async def test_error_after_log_read_never_falls_back_or_caches(log_chat, monkeyp
     monkeypatch.setattr(rag, "get_cached_chat_model", Model)
     factory = Mock()
     monkeypatch.setattr(service, "create_rag_chain", factory)
-    events = await collect(auth)
+    events = await collect(auth, message="查询最近报错日志")
     assert any(event["type"] == "log_result" for event in events)
     assert events[-1]["type"] == "error"
     assert not any(key.startswith("ai:log-context:") for key in auth.redis.values)
@@ -209,7 +214,7 @@ async def test_revoked_during_failed_routing_never_degrades(log_chat, monkeypatc
 
     model = SimpleNamespace(request_tools=AsyncMock(side_effect=fail))
     monkeypatch.setattr(rag, "get_cached_chat_model", lambda: model)
-    events = await collect(auth)
+    events = await collect(auth, message="查询最近报错日志")
     assert events[-1]["error_code"] == "permission_denied"
     assert not any(event["type"] == "warning" for event in events)
 

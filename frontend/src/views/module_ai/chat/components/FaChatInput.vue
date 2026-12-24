@@ -249,6 +249,8 @@ defineExpose({
 }
 
 .input-wrapper {
+  box-sizing: border-box;
+  width: 100%;
   max-width: 900px;
   padding: 16px 20px 18px;
   margin: 0 auto;

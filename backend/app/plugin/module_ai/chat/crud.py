@@ -12,9 +12,11 @@ from sqlalchemy import delete, func, select, update
 from app.core.base_crud import build_conditions
 from app.core.base_schema import AuthSchema
 from app.core.logger import logger
+from app.plugin.module_ai.memory.public import has_extractable_user_statement
 
 from .model import ChatSessionModel, MemoryExtractionJobModel
 from .schema import ChatSessionCreateSchema, ChatSessionUpdateSchema
+from .tracing import normalize_langsmith_run_id
 
 MAX_STORED_MESSAGE_CHARS = 8_000
 MAX_STORED_RESPONSE_CHARS = 16_000
@@ -74,13 +76,14 @@ class ChatSessionCRUD:
         self.user_id = str(auth.user.id) if auth and auth.user and auth.user.id is not None else "anonymous"
         self.team_id = None
         self.last_run_id: str | None = None
+        self.enqueued_memory_job: bool = False
 
     async def get_by_id_crud(self, session_id: str) -> ChatSession | None:
         try:
             obj = await self._get_model(session_id)
             return self._to_session(obj) if obj else None
         except Exception as e:
-            logger.error(f"获取聊天会话详情失败: {e}")
+            logger.error("获取聊天会话详情失败: {}", e)
             return None
 
     async def create_crud(self, data: ChatSessionCreateSchema) -> ChatSession | None:
@@ -97,7 +100,7 @@ class ChatSessionCRUD:
             await self.db.refresh(obj)
             return self._to_session(obj)
         except Exception as e:
-            logger.exception(f"创建聊天会话失败: {e}")
+            logger.exception("创建聊天会话失败: {}", e)
             return None
 
     async def page_crud(
@@ -138,11 +141,17 @@ class ChatSessionCRUD:
             await self.db.flush()
             return True
         except Exception as e:
-            logger.error(f"更新聊天会话失败: {e}")
+            logger.error("更新聊天会话失败: {}", e)
             return False
 
     async def append_run_crud(
-        self, *, session_id: str, message: str, response: str, citations: list[dict[str, Any]] | None = None
+        self,
+        *,
+        session_id: str,
+        message: str,
+        response: str,
+        citations: list[dict[str, Any]] | None = None,
+        langsmith_run_id: str | None = None,
     ) -> bool:
         try:
             conditions = (
@@ -171,6 +180,7 @@ class ChatSessionCRUD:
                     "session_id": session_id,
                     "team_id": self.team_id,
                     "user_id": self.user_id,
+                    "langsmith_run_id": normalize_langsmith_run_id(langsmith_run_id),
                     "content": response,
                     "created_at": int(time.time()),
                     "messages": [
@@ -185,19 +195,21 @@ class ChatSessionCRUD:
             )
             # ponytail: 限制 JSON 对话记录的大小；需要完整历史时再增加归档存储。
             obj.runs = runs[-MAX_STORED_RUNS:]
-            self.db.add(
-                MemoryExtractionJobModel(
-                    run_id=self.last_run_id,
-                    session_id=session_id,
-                    user_id=self.user_id,
-                    user_message=message[:MAX_STORED_MESSAGE_CHARS],
-                    assistant_response=response[:MAX_STORED_RESPONSE_CHARS],
+            self.enqueued_memory_job = has_extractable_user_statement(message)
+            if self.enqueued_memory_job:
+                self.db.add(
+                    MemoryExtractionJobModel(
+                        run_id=self.last_run_id,
+                        session_id=session_id,
+                        user_id=self.user_id,
+                        user_message=message[:MAX_STORED_MESSAGE_CHARS],
+                        assistant_response=response[:MAX_STORED_RESPONSE_CHARS],
+                    )
                 )
-            )
             await self.db.flush()
             return True
         except Exception as e:
-            logger.error(f"追加聊天历史失败: {e}")
+            logger.error("追加聊天历史失败: {}", e)
             return False
 
     async def delete_crud(self, session_ids: list[str]) -> None:

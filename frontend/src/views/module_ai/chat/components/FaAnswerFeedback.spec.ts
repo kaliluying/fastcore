@@ -90,5 +90,23 @@ it("submits incorrect rating with comment after previously voting helpful", asyn
     rating: "incorrect",
     comment: "答案存在错误",
   });
+  expect(wrapper.findAll("button")[1]!.classes()).toContain("is-active-incorrect");
+  wrapper.unmount();
+});
+
+it("renders feedback action buttons with icons and active helpful state", async () => {
+  api.feedback.mockResolvedValue(undefined);
+  const wrapper = mountFeedback();
+  const buttons = wrapper.findAll("button");
+  expect(buttons).toHaveLength(2);
+  expect(buttons[0]!.classes()).toContain("feedback-btn");
+  expect(buttons[1]!.classes()).toContain("feedback-btn");
+  expect(buttons[0]!.findComponent({ name: "FaSvgIcon" }).props("icon")).toBe("ri:thumb-up-line");
+  expect(buttons[1]!.findComponent({ name: "FaSvgIcon" }).props("icon")).toBe("ri:flag-line");
+
+  await buttons[0]!.trigger("click");
+  await flushPromises();
+  expect(buttons[0]!.classes()).toContain("is-active-helpful");
+  expect(buttons[0]!.findComponent({ name: "FaSvgIcon" }).props("icon")).toBe("ri:thumb-up-fill");
   wrapper.unmount();
 });

@@ -83,13 +83,13 @@ const handlePromptClick = (prompt: string) => {
   flex-direction: column;
   align-items: center;
   justify-content: flex-start;
-  padding: 28px 24px;
+  padding: 28px 20px;
   text-align: left;
   background: transparent;
 }
 
 .welcome-content {
-  width: min(760px, 100%);
+  width: min(860px, 100%);
 }
 
 .ai-mark {
@@ -220,7 +220,7 @@ const handlePromptClick = (prompt: string) => {
 
 @media (width <= 720px) {
   .welcome-screen {
-    padding: 18px 14px;
+    padding: 18px 12px;
   }
 
   .ai-mark,

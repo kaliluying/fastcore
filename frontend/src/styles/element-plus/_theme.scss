@@ -60,16 +60,16 @@
 
   // Quiet Operations controls retain a compact, stable geometry.
   $button: (
-      "hover-bg-color": var(--el-fill-color-light),
-      "hover-border-color": var(--fa-color-control-border),
-      "border-color": var(--fa-color-control-border),
-      "text-color": var(--fa-color-text),
-    ),
+    "hover-bg-color": var(--el-fill-color-light),
+    "hover-border-color": var(--fa-color-control-border),
+    "border-color": var(--fa-color-control-border),
+    "text-color": var(--fa-color-text),
+  ),
 
   // 浮层圆角为 14px。
   $messagebox: (
-      "border-radius": "14px",
-    ),
+    "border-radius": "14px",
+  ),
   $popover: (
     "border-radius": "14px",
   )

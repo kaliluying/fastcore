@@ -22,6 +22,7 @@ from .embedding import (
     sync_runtime_embedding_config,
 )
 from .extractors import DOCUMENT_FORMAT_LABEL, extract_text, is_supported_document
+from .jieba_analyzer import cut_chinese_tokens
 from .query_analyzer import QueryAnalysis, QueryAnalyzer
 from .retrieval import KnowledgeRetriever, KnowledgeSearchResult, RetrievalMode
 
@@ -105,6 +106,7 @@ __all__ = [
     "RetrievalMode",
     "accessible_knowledge_base_ids",
     "create_embedding_client",
+    "cut_chinese_tokens",
     "extract_chat_attachment",
     "get_active_embedding_config",
     "get_environment_embedding_config",

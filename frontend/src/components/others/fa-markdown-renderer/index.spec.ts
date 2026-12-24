@@ -41,4 +41,27 @@ describe("FaMarkdownRenderer code block extensions", () => {
     expect(pre.attributes("data-lang")).toBeUndefined();
     expect(pre.find(".code-copy-btn").exists()).toBe(true);
   });
+
+  it("renders structured Markdown headings, emphasis, and lists cleanly", () => {
+    const content = [
+      "### 初步判断",
+      "",
+      "我是**通用知识库智能助手**。",
+      "",
+      "### 下一步行动",
+      "",
+      "- 提出具体问题",
+      "- 附上说明文档",
+    ].join("\n");
+    const wrapper = mount(FaMarkdownRenderer, {
+      props: { content },
+    });
+    const headings = wrapper.findAll("h3");
+    expect(headings.map((h) => h.text())).toEqual(["初步判断", "下一步行动"]);
+    expect(wrapper.find("strong").text()).toBe("通用知识库智能助手");
+    expect(wrapper.findAll("ul li").map((li) => li.text())).toEqual([
+      "提出具体问题",
+      "附上说明文档",
+    ]);
+  });
 });

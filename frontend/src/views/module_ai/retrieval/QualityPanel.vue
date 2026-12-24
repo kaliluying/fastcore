@@ -214,8 +214,7 @@
           }}
         </p>
         <p class="quality-text">{{ selectedFeedback.comment || t("ai.qualityPanel.noComment") }}</p>
-        <label for="feedback-resolution">{{ t("ai.qualityPanel.resolutionLabel") }}</label
-        ><ElInput
+        <label for="feedback-resolution">{{ t("ai.qualityPanel.resolutionLabel") }}</label><ElInput
           id="feedback-resolution"
           v-model="resolution"
           type="textarea"
