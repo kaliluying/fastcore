@@ -331,7 +331,7 @@ request.interceptors.response.use(
     } else if (data?.code === ResultEnum.UNAUTHORIZED) {
       const message = data.msg || "暂无权限";
       if (showErrorMessage) ElMessage.error(message);
-      return Promise.reject(createHttpError(message, ApiStatus.unauthorized, data, error.config));
+      return Promise.reject(createHttpError(message, ApiStatus.forbidden, data, error.config));
     } else if (data?.code === ResultEnum.EXCEPTION) {
       const message = data.msg || "服务异常";
       if (showErrorMessage) ElMessage.error(message);

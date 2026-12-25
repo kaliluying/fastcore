@@ -165,7 +165,10 @@ async def test_turn_and_job_commit_or_rollback_together(queue):
         job = await db.scalar(select(Job))
         assert (job.session_id, job.run_id, job.user_id) == (session_id, run_id, "1")
         crud = ChatSessionCRUD(SimpleNamespace(db=db, user=SimpleNamespace(id=1)))
-        assert await crud.append_run_crud(session_id=session_id, message="rolled back", response="discard")
+        assert await crud.append_run_crud(
+            session_id=session_id, message="Always use rolled back replies", response="discard"
+        )
+        assert crud.enqueued_memory_job is True
         await db.rollback()
     assert await count(sessions, Job) == 1
     async with sessions() as db:

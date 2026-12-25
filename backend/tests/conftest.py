@@ -35,6 +35,10 @@ os.environ["REDIS_ENABLE"] = "true"
 os.environ["SECRET_KEY"] = "test-secret-key-for-backend-tests-32-chars"
 os.environ["POOL_SIZE"] = "1"
 os.environ["MAX_OVERFLOW"] = "1"
+os.environ["MODEL_ALLOWED_HOSTS"] = "[]"
+os.environ["OPENAI_BASE_URL"] = ""
+os.environ["OPENAI_API_KEY"] = ""
+os.environ["OPENAI_MODEL"] = ""
 
 from app.config.setting import settings
 

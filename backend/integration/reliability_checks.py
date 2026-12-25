@@ -59,7 +59,12 @@ async def verify_reliability() -> dict:
             raise ValueError("本地模型确定性失败")
         if "terminal-success" in _:
             async with async_db_session() as db:
-                previous = await db.scalar(select(Job).where(Job.user_id == str(terminal_user_id), Job.user_message == "terminal-failure"))
+                previous = await db.scalar(
+                    select(Job).where(
+                        Job.user_id == str(terminal_user_id),
+                        Job.user_message == "以后回答简洁 terminal-failure",
+                    )
+                )
                 terminal_events.append("success-after-dead" if previous.status == "dead" else "success-before-dead")
         calls += 1
         concurrent += 1
@@ -152,7 +157,7 @@ async def verify_reliability() -> dict:
                 terminal_user_id = user.id
                 crud = ChatSessionCRUD(SimpleNamespace(db=db, user=user))
                 session = await crud.create_crud(ChatSessionCreateSchema(title="终态与顺序"))
-                for message in ("terminal-failure", "以后回答简洁 terminal-success"):
+                for message in ("以后回答简洁 terminal-failure", "以后回答简洁 terminal-success"):
                     assert await crud.append_run_crud(session_id=session.session_id, message=message, response="ack")
                 await db.commit()
             worker.wake_memory_worker()

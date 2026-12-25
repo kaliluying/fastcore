@@ -8,7 +8,7 @@ from app.core import cache_util
 from app.core.base_params import PaginationQueryParam
 from app.core.base_schema import AuthSchema, BatchSetAvailable, PageResultSchema
 from app.core.cache_util import cache
-from app.core.dependencies import AuthPermission
+from app.core.dependencies import AuthPermission, schedule_after_commit
 from app.core.router_class import OperationLogRoute
 from app.utils.common_util import bytes2file_response
 
@@ -72,7 +72,7 @@ async def create_role_controller(
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_system:role:create"]))],
 ) -> JSONResponse:
     result_dict = await RoleService(auth).create(data=data)
-    await cache_util.clear(namespace=_ROLE_NS)
+    await schedule_after_commit(auth.db, lambda: cache_util.clear(namespace=_ROLE_NS))
     return SuccessResponse(data=result_dict, msg="创建角色成功")
 
 
@@ -87,7 +87,7 @@ async def update_role_controller(
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_system:role:update"]))],
 ) -> JSONResponse:
     result_dict = await RoleService(auth).update(id=id, data=data)
-    await cache_util.clear(namespace=_ROLE_NS)
+    await schedule_after_commit(auth.db, lambda: cache_util.clear(namespace=_ROLE_NS))
     return SuccessResponse(data=result_dict, msg="修改角色成功")
 
 
@@ -101,7 +101,7 @@ async def delete_role_controller(
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_system:role:delete"]))],
 ) -> JSONResponse:
     await RoleService(auth).delete(ids=ids)
-    await cache_util.clear(namespace=_ROLE_NS)
+    await schedule_after_commit(auth.db, lambda: cache_util.clear(namespace=_ROLE_NS))
     return SuccessResponse(msg="删除角色成功")
 
 
@@ -115,7 +115,7 @@ async def batch_set_available_role_controller(
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_system:role:patch"]))],
 ) -> JSONResponse:
     await RoleService(auth).set_available(data=data)
-    await cache_util.clear(namespace=_ROLE_NS)
+    await schedule_after_commit(auth.db, lambda: cache_util.clear(namespace=_ROLE_NS))
     return SuccessResponse(msg="批量修改角色状态成功")
 
 
@@ -129,7 +129,7 @@ async def set_role_permission_controller(
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_system:role:permission"]))],
 ) -> JSONResponse:
     await RoleService(auth).set_permission(data=data)
-    await cache_util.clear(namespace=_ROLE_NS)
+    await schedule_after_commit(auth.db, lambda: cache_util.clear(namespace=_ROLE_NS))
     return SuccessResponse(msg="授权角色成功")
 
 

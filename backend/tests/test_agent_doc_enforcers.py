@@ -8,6 +8,7 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DOCS_WITH_ENFORCER_TABLE = (
     REPO_ROOT / "AGENTS.md",
+    REPO_ROOT / "docs" / "CODE_GUARDRAILS.md",
     REPO_ROOT / "docs" / "ARCHITECTURE_GOVERNANCE.md",
 )
 

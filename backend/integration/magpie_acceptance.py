@@ -16,7 +16,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from agent_acceptance import PASSWORD, SCRIPT, Processes, provision, wait_until  # noqa: E402
+from agent_acceptance import PASSWORD, SCRIPT, Processes, provision, wait_until
 
 MAGPIE_URL = os.environ.get("MAGPIE_URL", "http://127.0.0.1:3425/v1")
 MAGPIE_KEY = os.environ.get("MAGPIE_KEY", "magpie")
@@ -98,7 +98,7 @@ def run(database_type: str = "mysql") -> None:
 
             started = time.monotonic()
             answer = data(client.post("/ai/chat/ai-chat", headers=headers, json={
-                "message": "只回复四个字：链路正常", "knowledge_base_ids": [],
+                "message": "这是普通知识问答，与系统日志无关。只回复四个字：春华秋实", "knowledge_base_ids": [],
             }))
             assert answer["response"].strip(), answer
             assert answer["session_id"], answer
@@ -118,9 +118,23 @@ def run(database_type: str = "mysql") -> None:
                     usage = [dict(row._mapping) for row in connection.execute(text(
                         "SELECT purpose, model, status, input_tokens, output_tokens FROM ai_usage_record ORDER BY id"))]
                 assert any(answer["session_id"] == row["session_id"] for row in sessions), sessions
-                assert any(answer["response"][:12] in json.dumps(
-                    {"session_data": row["session_data"], "runs": row["runs"]}, ensure_ascii=False)
-                           for row in sessions), "assistant reply was not persisted"
+
+                def stored_contents(row: dict) -> list[str]:
+                    runs = row["runs"]
+                    if isinstance(runs, str):
+                        runs = json.loads(runs)
+                    return [
+                        message.get("content", "")
+                        for run in runs or []
+                        for message in run.get("messages", [])
+                        if isinstance(message, dict)
+                    ]
+
+                assert any(
+                    answer["response"][:12] in content
+                    for row in sessions
+                    for content in stored_contents(row)
+                ), "assistant reply was not persisted"
                 assert {row["purpose"] for row in usage} >= {"capability_check", "chat"}, usage
                 # 记忆工作流是异步队列，落库时可能仍为 pending；这里只要求没有失败记录，
                 # 且真实对话本身已经成功计费。
@@ -147,7 +161,7 @@ def main() -> None:
     for database_type in database_types:
         try:
             run(database_type)
-        except Exception as error:  # noqa: BLE001
+        except Exception as error:
             failed = True
             print(f"{database_type}: FAIL: {error}", flush=True)
     if failed:

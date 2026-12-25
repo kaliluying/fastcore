@@ -526,7 +526,7 @@ class AuthPermission:
 
         # 权限验证 - 满足任一权限即可
         if not any(perm in user_permissions for perm in self.permissions):
-            logger.error(f"用户缺少任何所需的权限: {self.permissions}")
+            logger.error("用户缺少任何所需的权限: {}", self.permissions)
             raise CustomException(msg="无权限操作", code=10403, status_code=403)
 
         return auth
@@ -552,7 +552,7 @@ def require_superadmin(func):
     @wraps(func)
     async def wrapper(self, *args, **kwargs):
         if not self.auth.user or not self.auth.user.is_superuser:
-            raise CustomException(msg="仅平台管理员可操作")
+            raise CustomException(msg="仅平台管理员可操作", code=10403, status_code=403)
         return await func(self, *args, **kwargs)
 
     return wrapper

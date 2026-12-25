@@ -23,34 +23,12 @@
 - Alembic 的实际版本目录是 `backend/app/alembic/versions/`。生成迁移后审查脚本及其数据影响；需要随代码交付的迁移应纳入版本管理，实际提交仍按用户授权执行。
 - 开发和生产启动都会在 Redis 锁下自动迁移、初始化并校验数据库；`main.py bootstrap --env=prod` 与 `main.py migrate --env=prod` 可用于部署前预执行。启动服务或运行迁移前，确认环境文件、数据库目标和迁移的数据影响。裁剪功能保留历史迁移及已有业务数据，菜单清理需显式执行。
 
-## 前端路由与验证
+## 前端路由
 
 - 登录后的授权菜单来自用户信息，经过 `src/router/MenuProcessor.ts` 转换，再由 `src/router/core/RouteRegistry.ts` 注册。页面存在但无法访问时，沿用户菜单、转换、注册和守卫检查。
+
+## 验证与测试边界
+
 - 后端测试的 `backend/tests/conftest.py` 使用临时 SQLite 和模拟 Redis；这只证明测试环境行为。跨数据库、接口、前端或浏览器的功能，按用户级端到端验收规则取得运行证据。
-- `frontend/package.json` 的 `lint` 脚本会修复或重写文件；运行前确认修改范围，验证后检查差异。
-
-## 规则与拦截方式
-
-下表只列能被命令确定性拦住或已由测试守住的规则；没有拦截手段的判断类要求仍写在上面各节，靠评审执行。
-
-| 规则 | 谁在拦 |
-| --- | --- |
-| 后端日志调用禁止用 f-string 插值，改用 Loguru 参数化格式（`logger.info("text {}", value)`） | Ruff `G004` + `backend/scripts/check_ruff_baseline.py`，CI 同步运行 |
-| 后端布尔列过滤用 `.is_(False)` / `.is_(True)`，禁止 `== False` 比较 | `ruff` 的 `E712`（`backend/pyproject.toml`） |
-| 未使用的 `noqa` 必须删除，不为已忽略的规则写豁免 | `ruff` 的 `RUF100` |
-| 前端禁止 `any`，未知来源用 `unknown` 并收窄 | ESLint `no-restricted-syntax`（`TSAnyKeyword`，error） |
-| 前端禁止 `as unknown as` 双重断言 | ESLint `local/no-unknown-assertion`（error） |
-| 存储键必须复用键名常量 | ESLint `local/no-literal-storage-key`（error） |
-| 类型导入必须写 `import type` | ESLint `@typescript-eslint/consistent-type-imports`（error） |
-| `v-html` 只渲染经 DOMPurify 清洗的内容 | ESLint `vue/no-v-html`（error） |
-| barrel 文件不得用同名本地导出遮蔽 `export *` | `frontend/src/utils/ui/index.spec.ts`（vitest） |
-| `src/api` 不得依赖 views/store/router/components/hooks；`src/store` 不得依赖 views/components | `frontend/tests/module-boundaries.test.cjs` |
-| 上传/静态/下载目录只有 `app/config/setting.py` 一处定义 | `backend/tests/core/test_config_paths.py` |
-| 状态/账号校验只有 `app/core/validator.py` 一处实现 | `backend/tests/core/test_schema_validators.py` |
-| 日期格式只有 `DATE_FORMAT` / `DATE_TIME_FORMAT` 一处定义 | `frontend/tests/date-format.test.cjs` |
-| 浏览器保存文件只有 `saveBlobDownload` / `saveXlsxDownload` 一处实现 | `frontend/tests/download-helper.test.cjs` |
-| 业务模块必须显式登记，AI 模块依赖方向固定 | `backend/tests/test_module_boundaries.py` |
-| 前端生产构建后再做类型检查与 lint（构建会生成自动导入声明） | CI `architecture.yml` 的步骤顺序，见 `frontend/package.json` 脚本 |
-| 自动导入类型声明由 `postinstall` 生成，不能手工维护 | `frontend/package.json` 的 `postinstall` |
-| 后端不得新增 pyright 基础类型错误 | `backend/scripts/check_types.py` 与 `pyright-baseline.json`（CI） |
-| `AuthSchema` 必须带数据库会话（`db` 必填），权限单测传 `AsyncSession()` | pydantic 必填字段 + pyright |
+- 在 `frontend/` 下用 `corepack pnpm run lint:eslint:check` 检查 ESLint，用 `corepack pnpm check frontend` 运行类型检查、单元测试和架构测试。`lint` 会改写文件，运行前确认范围，运行后检查差异。
+- 修改模块依赖、公共校验、文件下载、日期格式或存储键时，查阅[代码规则与检查方式](docs/CODE_GUARDRAILS.md) 找到现有实现和回归检查。使用 `v-html` 前核实内容已由 DOMPurify 清洗。

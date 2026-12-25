@@ -120,7 +120,7 @@ async def run_recovery_phase(crash: bool) -> dict:
                         assert document.index_lease_until is None
                         assert (service.UPLOAD_DIR / document.file_path).is_file()
                         count = (await database.execute(
-                            select(func.count()).select_from(KnowledgeChunkModel).where(KnowledgeChunkModel.document_id == document_id, KnowledgeChunkModel.is_deleted == False)
+                            select(func.count()).select_from(KnowledgeChunkModel).where(KnowledgeChunkModel.document_id == document_id, KnowledgeChunkModel.is_deleted.is_(False))
                         )).scalar_one()
                         assert count > 0
                         break

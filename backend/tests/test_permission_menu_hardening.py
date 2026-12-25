@@ -286,3 +286,18 @@ def test_child_recursion_fails_closed_when_the_stored_tree_is_corrupt() -> None:
     """Recursive menu operations must stop instead of looping on corrupt data."""
     with pytest.raises(CustomException, match="循环引用"):
         get_child_recursion(1, {1: [2], 2: [1]})
+
+
+@pytest.mark.asyncio
+async def test_require_superadmin_rejects_non_superadmin_with_403() -> None:
+    """Non-superadmin calls to superadmin-only services must fail with HTTP 403, not 500."""
+    auth = AuthSchema(db=AsyncSession(), user=SimpleNamespace(id=2, is_superuser=False))
+    with pytest.raises(CustomException, match="仅平台管理员可操作") as menu_exc:
+        await menu_service.MenuService(auth).delete(ids=[1])
+    assert menu_exc.value.status_code == 403
+    assert menu_exc.value.code == 10403
+
+    with pytest.raises(CustomException, match="仅平台管理员可操作") as role_exc:
+        await RoleService(auth).delete(ids=[2])
+    assert role_exc.value.status_code == 403
+    assert role_exc.value.code == 10403

@@ -30,5 +30,6 @@ async def ensure_admin(db, plain_password: str):
     setattr(admin, "must_change_password", False)
     admin.is_superuser = True
     admin.status = 0
+    admin.avatar = "/api/v1/static/image/avatar.png"
     await db.commit()
     return admin

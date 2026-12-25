@@ -29,7 +29,21 @@ def _build_key(namespace: str, func: Callable, *args: Any, **kwargs: Any) -> str
     auth = kwargs.pop("auth", None)
     user = getattr(auth, "user", None)
     identity = getattr(user, "id", "")
-    raw = f"{func.__module__}:{func.__qualname__}:{identity}:{args}:{kwargs}"
+    roles = tuple(
+        sorted(
+            role.id
+            for role in (getattr(user, "roles", None) or ())
+            if getattr(role, "status", None) == 0 and not getattr(role, "is_deleted", False)
+        )
+    )
+    # 角色列表按绑定角色过滤；授权集合未变但绑定角色不同也必须换 key。
+    permissions = (
+        bool(getattr(user, "is_superuser", False)),
+        roles,
+        tuple(sorted(getattr(auth, "menu_ids", None) or ())),
+        tuple(sorted((getattr(auth, "permission_map", None) or {}).items())),
+    )
+    raw = f"{func.__module__}:{func.__qualname__}:{identity}:{permissions}:{args}:{kwargs}"
     return f"{_PREFIX}:{namespace}:{hashlib.md5(raw.encode()).hexdigest()}"
 
 
@@ -49,8 +63,10 @@ def cache(expire: int | None = None, namespace: str = "default"):
                     status_code=200,
                 )
             result = await func(*args, **kwargs)
-            # 提取 Response 对象的 body 进行缓存
+            # 仅缓存成功的响应，避免非 200 错误响应被缓存后按 200 重放
             if isinstance(result, Response):
+                if result.status_code != 200:
+                    return result
                 body = result.body
             else:
                 body = json.dumps(result).encode()

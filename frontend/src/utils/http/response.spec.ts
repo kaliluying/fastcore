@@ -1,6 +1,8 @@
+import { AxiosError, AxiosHeaders, type InternalAxiosRequestConfig } from "axios";
 import { ElMessage } from "element-plus";
 import { describe, expect, it, vi } from "vitest";
-import { HttpError, request } from "./index";
+import { ResultEnum } from "@/enums/api/result.enum";
+import { ApiStatus, HttpError, request } from "./index";
 
 vi.mock("element-plus", () => ({
   ElMessage: {
@@ -63,6 +65,36 @@ describe("http response interceptor business error handling", () => {
     } catch (error: unknown) {
       expect(error).toBeInstanceOf(HttpError);
       expect(errorSpy).toHaveBeenCalledWith("服务器忙");
+    }
+  });
+
+  it("maps HTTP 403 / ResultEnum.UNAUTHORIZED (10403) to ApiStatus.forbidden instead of 401", async () => {
+    const errorSpy = vi.mocked(ElMessage.error);
+    errorSpy.mockClear();
+
+    const customAdapter = async (config: InternalAxiosRequestConfig) => {
+      const response = {
+        data: { code: ResultEnum.UNAUTHORIZED, msg: "无权限操作", data: null },
+        status: 403,
+        statusText: "Forbidden",
+        headers: new AxiosHeaders(),
+        config,
+      };
+      throw new AxiosError("Forbidden", "ERR_BAD_REQUEST", config, undefined, response);
+    };
+
+    try {
+      await request.get("/common/monitoring/login-trend", {
+        adapter: customAdapter,
+        showErrorMessage: false,
+      });
+      expect.unreachable("should reject on HTTP 403");
+    } catch (error: unknown) {
+      expect(error).toBeInstanceOf(HttpError);
+      const httpErr = error as HttpError;
+      expect(httpErr.code).toBe(ApiStatus.forbidden);
+      expect(httpErr.message).toBe("无权限操作");
+      expect(errorSpy).not.toHaveBeenCalled();
     }
   });
 });
