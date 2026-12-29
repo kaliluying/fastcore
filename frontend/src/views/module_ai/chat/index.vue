@@ -307,6 +307,7 @@ const workspaceHeight = computed(
   () => `${Math.max(280, viewportHeight.value - Math.max(0, chatTop.value) - 12)}px`
 );
 let pendingSelectionId: string | null = null;
+let selectionGeneration = 0;
 
 // 移动端抽屉
 const isMobileDrawerOpen = ref(false);
@@ -462,8 +463,8 @@ const stopGeneration = () => {
 };
 
 const invalidateSession = () => {
+  selectionGeneration += 1;
   haltActiveTurn(turnState.invalidateSession());
-  return turnState.getSessionEpoch();
 };
 
 const resumeAgentRunStream = async (message: ChatMessage, afterSeq: number) => {
@@ -705,13 +706,14 @@ const handleSelectSession = async (
     ElMessage.error(t("ai.chatPage.missingSessionId"));
     return;
   }
-  const generation = invalidateSession();
+  const selection = ++selectionGeneration;
+  haltActiveTurn(turnState.stop());
   pendingSelectionId = sessionId;
   switchingSession.value = true;
   if (restoring) restoreRequired.value = true;
   try {
     const response = await AiChatAPI.getSessionDetail(sessionId);
-    if (generation !== turnState.getSessionEpoch() || !isCurrentLogin()) return;
+    if (selection !== selectionGeneration || !isCurrentLogin()) return;
     const responseData = response.data;
     if (!isSuccessResponse(responseData) || !responseData.data) {
       if (!restoring)
@@ -728,7 +730,8 @@ const handleSelectSession = async (
     const feedback = await QualityAPI.feedbackList({ session_id: sessionId, page_size: 100 }).catch(
       () => null
     );
-    if (generation !== turnState.getSessionEpoch() || !isCurrentLogin()) return;
+    if (selection !== selectionGeneration || !isCurrentLogin()) return;
+    turnState.invalidateSession();
     setCurrentSession(sessionId);
     restoreRequired.value = false;
     currentLogContextId.value = null;
@@ -786,11 +789,11 @@ const handleSelectSession = async (
         })
       );
   } catch {
-    if (generation === turnState.getSessionEpoch() && isCurrentLogin()) {
+    if (selection === selectionGeneration && isCurrentLogin()) {
       if (!restoring) ElMessage.error(t("ai.chatPage.fetchSessionDetailFailed"));
     }
   } finally {
-    if (generation === turnState.getSessionEpoch()) {
+    if (selection === selectionGeneration) {
       pendingSelectionId = null;
       switchingSession.value = false;
     }
