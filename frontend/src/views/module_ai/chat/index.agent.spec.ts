@@ -520,12 +520,13 @@ describe("chat turn state across session switches", () => {
     }
   });
 
-  it("stops a resume started while switching when the switch replaces messages", async () => {
+  it.each(["sess-b", "sess-c"])("detaches a resume when %s replaces messages", async (target) => {
     const detailB = deferred<unknown>();
+    const detailC = deferred<unknown>();
     api.detail.mockImplementation((sessionId: string) => {
       if (sessionId === "sess-a")
         return Promise.resolve(pendingApprovalDetail("sess-a", "run-a", "ap-a"));
-      return detailB.promise;
+      return sessionId === "sess-b" ? detailB.promise : detailC.promise;
     });
     let resumeSignal: AbortSignal | undefined;
     let resumeOnData: ((data: string) => void) | undefined;
@@ -555,10 +556,20 @@ describe("chat turn state across session switches", () => {
     expect(resumeOnData).toBeTypeOf("function");
     expect(resumeSignal?.aborted).toBe(false);
 
+    if (target === "sess-c") {
+      wrapper.getComponent({ name: "FaSidebar" }).vm.$emit("select-session", {
+        id: "sess-c",
+        title: "sess-c",
+      });
+      await flushPromises();
+      expect(api.cancelAgentRun).not.toHaveBeenCalled();
+      expect(resumeSignal?.aborted).toBe(false);
+      detailC.resolve(normalDetail("sess-c"));
+    }
     detailB.resolve(normalDetail("sess-b"));
     await flushPromises();
 
-    expect(wrapper.getComponent({ name: "FaSidebar" }).props("currentSessionId")).toBe("sess-b");
+    expect(wrapper.getComponent({ name: "FaSidebar" }).props("currentSessionId")).toBe(target);
     expect(resumeSignal?.aborted).toBe(true);
     expect(api.cancelAgentRun).not.toHaveBeenCalled();
     resumeOnData!(
@@ -577,8 +588,8 @@ describe("chat turn state across session switches", () => {
     await flushPromises();
 
     expect(currentMessages().map((message) => message.content)).toEqual([
-      "sess-b 的问题",
-      "sess-b 的回答",
+      `${target} 的问题`,
+      `${target} 的回答`,
     ]);
     expect(wrapper.getComponent({ name: "FaChatInput" }).props("sending")).toBe(false);
   });

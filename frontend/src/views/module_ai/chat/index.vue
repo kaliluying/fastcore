@@ -707,7 +707,7 @@ const handleSelectSession = async (
     return;
   }
   const selection = ++selectionGeneration;
-  haltActiveTurn(turnState.stop());
+  if (!switchingSession.value) haltActiveTurn(turnState.stop());
   pendingSelectionId = sessionId;
   switchingSession.value = true;
   if (restoring) restoreRequired.value = true;
