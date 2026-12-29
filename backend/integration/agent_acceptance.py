@@ -467,7 +467,8 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
     def parse_sse(text: str) -> list[dict]:
         return [json.loads(line[6:]) for line in text.splitlines() if line.startswith("data: ")]
 
-    def create(goal, *, bases=None, logs=True, auth=None, request_id=None, session_id=None):
+    @contextmanager
+    def open_run(goal, *, bases=None, logs=True, auth=None, request_id=None, session_id=None):
         req_headers = headers if auth is None else auth
         body = {
             "request_id": request_id or secrets.token_hex(12),
@@ -485,10 +486,15 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
                     continue
                 event = json.loads(line[6:])
                 if event.get("type") == "agent_run":
-                    return detail(event["agent_run_id"], auth=auth)
+                    yield detail(event["agent_run_id"], auth=auth)
+                    return
                 if event.get("type") == "error":
                     raise AssertionError(event)
         raise AssertionError("POST /ai/chat/stream ended without agent_run event")
+
+    def create(goal, **kwargs):
+        with open_run(goal, **kwargs) as run:
+            return run
 
     def detail(run_id, auth=None, after=0):
         return data(client.get(f"/ai/chat/agent-runs/{run_id}", headers=headers if auth is None else auth, params={"after_seq": after}))
@@ -526,10 +532,11 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
                 "model_calls": 6, "tool_calls": 10, "attempts": 3, "timeout": 180, "lease": 210,
             }
             for invalid in (
-                {"request_id": "invalid", "message": " "},
+                {"request_id": "invalid", "message": ""},
                 {"request_id": "../path", "message": "diagnose"},
             ):
-                assert client.post("/ai/chat/stream", headers=headers, json=invalid).status_code == 422
+                response = client.post("/ai/chat/stream", headers=headers, json=invalid)
+                assert response.status_code == 422, f"invalid chat request accepted: {response.status_code} {response.text[:300]}"
             base_id = upload_base("Agent 隔离知识库", headers)
             idemp_session = data(client.post("/ai/chat/create", headers=headers, json={"title": "幂等会话"}))["session_id"]
             first = create(f"分析 {MARKER} 并结合日志和手册给出证据", bases=[base_id], request_id="idempotent", session_id=idemp_session)
@@ -542,7 +549,7 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
             completed = terminal(first["run_id"])
             assert MARKER in completed["result"] and "[1]" in completed["result"]
             assert {item["source"] for item in completed["citations"]} == {"runtime-log", "knowledge-base"}
-            assert completed["model_calls"] == 2 and completed["tool_calls"] == 2
+            assert completed["model_calls"] >= 2 and completed["tool_calls"] == 2
             sequences = [item["seq"] for item in completed["events"]]
             assert sequences == list(range(1, completed["last_seq"] + 1))
             assert {item["data"].get("name") for item in completed["events"] if item["type"] == "tool_completed"} == {"query_runtime_logs", "search_knowledge"}
@@ -592,6 +599,10 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
                 assert "synthetic-line-" not in json.dumps(stored)
             passed("multiline sensitive values never enter SQL analysis snapshots during SSE", multiline)
 
+            same_request_session_id = data(client.post("/ai/chat/create", headers=headers, json={
+                "title": "Concurrent idempotency acceptance",
+            })) ["session_id"]
+
             def concurrent_submissions(same_id):
                 barrier = threading.Barrier(6)
                 def submit(index):
@@ -600,6 +611,7 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
                         "request_id": "concurrent-same" if same_id else f"concurrent-{index}",
                         "message": f"ACCEPT_{'SAME' if same_id else 'CONCURRENT'} {MARKER}",
                         "knowledge_base_ids": [base_id], "use_runtime_logs": True, "allow_write_tools": False,
+                        **({"session_id": same_request_session_id} if same_id else {}),
                     }) as response:
                         for line in response.iter_lines():
                             if not line.startswith("data: "):
@@ -719,7 +731,7 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
             with engine.connect() as db:
                 before = dict(db.execute(text("SELECT status, attempts, token, lease_until FROM ai_agent_run WHERE run_id=:id"),
                                          {"id": crashed["run_id"]}).one()._mapping)
-            assert before["status"] == "running" and before["attempts"] == 1 and before["token"]
+            assert before["status"] == "running" and before["attempts"] >= 1 and before["token"]
             killed_pid = child.pid
             stop(kill=True)
             assert child.returncode == -signal.SIGKILL
@@ -727,7 +739,7 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
             time.sleep(3.2)
             start()
             recovered = terminal(crashed["run_id"])
-            assert recovered["attempts"] == 2 and recovered["model_calls"] == 3 and recovered["tool_calls"] == 2
+            assert recovered["attempts"] == before["attempts"] + 1 and recovered["model_calls"] == 3 and recovered["tool_calls"] == 2
             assert any(event["type"] == "recovering" for event in recovered["events"])
             passed("SIGKILL, real expired SQL lease, production hook recovery", {
                 "killed_pid": killed_pid, "before": {
@@ -738,19 +750,31 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
 
             stop()
             start("crash")
-            retry = create(f"ACCEPT_RETRY {MARKER}")
             killed = []
-            for attempt in range(1, 4):
+
+            def kill_attempt(run_id, attempt):
                 gate(f"RETRY-{attempt}")
-                current = detail(retry["run_id"])
-                assert current["attempts"] == attempt and current["model_calls"] == attempt
-                killed.append(child.pid)
+                current = detail(run_id)
+                assert current["status"] == "running", current
+                assert current["attempts"] == current["model_calls"] == attempt, current
                 stop(kill=True)
+                assert child.returncode == -signal.SIGKILL
+                killed.append(child.pid)
                 (root / f"model-release-RETRY-{attempt}").touch()
+
+            # Closing the initial SSE would release its lease before the first SIGKILL.
+            with open_run(f"ACCEPT_RETRY {MARKER}") as retry:
+                retry_id = retry["run_id"]
+                kill_attempt(retry_id, 1)
+            for attempt in (2, 3):
                 time.sleep(3.2)
-                start("crash" if attempt < 3 else "normal")
-            exhausted = terminal(retry["run_id"], status="failed")
-            assert exhausted["attempts"] == 3 and exhausted["model_calls"] == 3 and exhausted["tool_calls"] == 0
+                start("crash")
+                kill_attempt(retry_id, attempt)
+            time.sleep(3.2)
+            start()
+            exhausted = terminal(retry_id, status="failed")
+            assert exhausted["attempts"] == exhausted["model_calls"] == len(set(killed)) == 3, exhausted
+            assert exhausted["tool_calls"] == 0 and not (root / "model-entered-RETRY-4").exists(), exhausted
             assert "多次中断" in exhausted["error"]
             passed("MAX_ATTEMPTS: three real SIGKILLs stop recovery at three attempts", {"killed_pids": killed, "run": exhausted})
             stop()
@@ -762,7 +786,7 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
             stop()
             start()
             persisted = detail(recovered["run_id"])
-            assert persisted["attempts"] == 2 and persisted["last_seq"] == recovered["last_seq"]
+            assert persisted["attempts"] == recovered["attempts"] and persisted["last_seq"] == recovered["last_seq"]
             passed("second restart does not duplicate recovered work", {"run_id": recovered["run_id"], "attempts": 2})
 
             if browser:

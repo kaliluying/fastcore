@@ -31,12 +31,16 @@ async function run() {
     });
   });
   const config = path.join(root, "vite-agent.mjs");
+  const markdown = fs.readFileSync(path.join(frontend, "src/components/others/fa-markdown-renderer/index.vue"), "utf8");
+  const chatDeps = Array.from(markdown.matchAll(/from "(highlight\.js\/lib\/languages\/[^"]+)"/g), (match) => match[1]);
+  chatDeps.push("element-plus/es/components/base/style/index");
   fs.writeFileSync(config, `import base from ${JSON.stringify(path.join(frontend, "vite.config.ts"))};
 export default (env) => {
   const config = base(env);
   config.envDir = ${JSON.stringify(frontend)};
   config.cacheDir = ${JSON.stringify(path.join(root, "vite-cache"))};
   config.server.open = false;
+  config.optimizeDeps.include.push(...${JSON.stringify(chatDeps)});
   config.server.proxy["/api/v1"].rewrite = (path) => path.replace(/^\\/api\\/v1/, "");
   return config;
 };`);
@@ -94,10 +98,11 @@ export default (env) => {
     const skip = page.getByRole("button", { name: "跳过", exact: true });
     await skip.waitFor({ timeout: 3000 }).catch(() => {});
     if (await skip.isVisible()) await skip.click();
-    const menu = page.locator(".el-menu-item").filter({ hasText: "AI 对话" });
+    const menu = page.getByRole("menuitem", { name: "AI 对话", exact: true });
     if (!(await menu.isVisible()))
       await page.locator(".el-sub-menu__title").filter({ hasText: "AI 知识库" }).click();
     await menu.click();
+    await page.waitForURL((url) => url.hash === "#/ai/chat");
     const workspace = page.locator(".chat-workspace");
     await workspace.waitFor();
     await workspace.screenshot({ path: path.join(root, "agent-browser-entry.png"), animations: "disabled" });
@@ -140,6 +145,7 @@ export default (env) => {
     await toggle.focus();
     await page.keyboard.press("Space");
     assert.equal(await toggle.getAttribute("aria-expanded"), "false");
+    await workspace.getByRole("button", { name: /查看 \d+ 条依据/ }).click();
     await workspace.locator(".fa-citation-item__title").first().click();
     const citation = page.getByRole("dialog", { name: "引用片段", exact: true });
     await citation.waitFor();
