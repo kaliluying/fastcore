@@ -30,12 +30,14 @@ async def verify_reliability() -> dict:
     import httpx
     from accounts import ensure_admin
     from fastapi import BackgroundTasks, UploadFile
+    from langchain_core.messages import AIMessage
     from sqlalchemy import func, select, update
 
     from app.api.v1.module_system.user.model import UserModel
     from app.config.setting import settings
     from app.core.base_schema import AuthSchema
     from app.core.database import async_db_session, async_engine
+    from app.plugin.module_ai.agent import runtime as agent_runtime
     from app.plugin.module_ai.chat import memory_worker as worker
     from app.plugin.module_ai.chat import service as chat
     from app.plugin.module_ai.chat.model import MemoryExtractionJobModel as Job
@@ -85,7 +87,9 @@ async def verify_reliability() -> dict:
     worker.get_cached_chat_model = lambda: SimpleNamespace(complete=complete)
     worker.async_validate_model_base_url = AsyncMock()
     chat.ChatService._validate_ai_config = staticmethod(AsyncMock(return_value=None))
-    chat.create_rag_chain = lambda **_: SimpleNamespace(ainvoke=AsyncMock(return_value="accepted"))
+    agent_runtime.prepare_tool_model = AsyncMock(
+        return_value=SimpleNamespace(request_tools=AsyncMock(return_value=AIMessage(content="accepted")))
+    )
     settings.CAPTCHA_ENABLE = False
     settings.RATE_LIMITER_TIMES = 100
     uploads.UPLOAD_RECOVERY_DELAY_SECONDS = 0
