@@ -22,7 +22,8 @@ def test_sse_auth_validation_and_event_framing(ai_client, auth_headers, monkeypa
     monkeypatch.setattr(stream.ChatService, "chat_query", query)
     body = {"message": "问题", "request_id": "sse-1"}
     assert ai_client.post("/ai/chat/stream", json=body).status_code == 401
-    assert ai_client.post("/ai/chat/stream", headers=auth_headers, json={**body, "message": ""}).status_code == 422
+    for message in ("", " \t\n"):
+        assert ai_client.post("/ai/chat/stream", headers=auth_headers, json={**body, "message": message}).status_code == 422
     response = ai_client.post("/ai/chat/stream", headers=auth_headers, json=body)
     assert response.status_code == 200
     assert response.headers["content-type"].startswith("text/event-stream")

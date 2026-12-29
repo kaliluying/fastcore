@@ -99,11 +99,9 @@ def test_permission_cache_hit_and_invalidation(test_client: TestClient) -> None:
         assert test_client.get("/system/online/list", headers=user_headers).status_code == 403
         assert load_flags == [True, False, True]
 
-        async def failed_clear(*_args, **_kwargs):
-            raise RuntimeError("redis unavailable")
-
+        failed_clear = AsyncMock(side_effect=RuntimeError("redis unavailable"))
         with (
-            patch("app.api.v1.module_system.role.service.clear_permission_cache", side_effect=failed_clear),
+            patch("app.api.v1.module_system.role.service.clear_permission_cache", failed_clear),
             pytest.raises(BaseException, match="redis unavailable"),
         ):
             test_client.put(
@@ -111,6 +109,7 @@ def test_permission_cache_hit_and_invalidation(test_client: TestClient) -> None:
                 headers=admin_headers,
                 json={"role_ids": [role_id], "menu_ids": [], "data_scope": 1},
             )
+        failed_clear.assert_awaited_once()
 
 
 @pytest.mark.asyncio
@@ -296,6 +295,27 @@ def test_unloaded_audit_relations_do_not_trigger_sql_or_noload() -> None:
     assert out.created_by is None
     assert out.updated_by is None
     assert out.deleted_by is None
+
+
+@pytest.mark.asyncio
+async def test_after_commit_callback_failure_does_not_skip_later_callbacks() -> None:
+    called: list[str] = []
+
+    async def failing_callback() -> None:
+        called.append("failed")
+        raise RuntimeError("cache backend unavailable")
+
+    async def succeeding_callback() -> None:
+        called.append("succeeded")
+
+    with (
+        patch.object(dependencies.logger, "exception") as log_exception,
+        pytest.raises(RuntimeError, match="cache backend unavailable"),
+    ):
+        await dependencies._run_after_commit_callbacks([failing_callback, succeeding_callback])
+
+    assert called == ["failed", "succeeded"]
+    log_exception.assert_called_once_with("事务提交后回调执行失败")
 
 
 @pytest.mark.asyncio

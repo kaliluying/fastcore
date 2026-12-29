@@ -22,10 +22,10 @@ class AgentAcceptanceSafetyTests(unittest.TestCase):
             for key in ("DATABASE_PASSWORD", "OPENAI_API_KEY", "PYTHONPATH", "HTTPS_PROXY"):
                 self.assertNotIn(key, clean_environment())
 
-    def test_chat_schema_accepts_whitespace_message_but_rejects_empty_message(self):
-        self.assertEqual(ChatQuerySchema(message=" ").message, " ")
-        with self.assertRaises(ValueError):
-            ChatQuerySchema(message="")
+    def test_chat_schema_rejects_empty_and_whitespace_message(self):
+        for message in ("", " ", " \t\n"):
+            with self.assertRaises(ValueError):
+                ChatQuerySchema(message=message)
 
     def test_http_model_requests_selected_tools_and_reports_real_evidence(self):
         payload = {"messages": [{"role": "user", "content": "acceptance"}], "tools": [

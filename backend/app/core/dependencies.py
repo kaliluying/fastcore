@@ -37,6 +37,19 @@ async def schedule_after_commit(db: AsyncSession | None, callback: Callable[[], 
     await callback()
 
 
+async def _run_after_commit_callbacks(callbacks: list[Callable[[], Awaitable[Any]]]) -> None:
+    first_error: Exception | None = None
+    for callback in callbacks:
+        try:
+            await callback()
+        except Exception as exc:
+            if first_error is None:
+                first_error = exc
+            logger.exception("事务提交后回调执行失败")
+    if first_error is not None:
+        raise first_error
+
+
 async def db_getter(request: Request) -> AsyncGenerator[AsyncSession, None]:
     """在依赖退出前提交写请求、回滚读请求或失败请求，并关闭会话。"""
     async with async_db_session() as session:
@@ -49,8 +62,7 @@ async def db_getter(request: Request) -> AsyncGenerator[AsyncSession, None]:
                 await session.commit()
                 if isinstance(session_info, dict):
                     callbacks = session_info.pop("_after_commit", [])
-                    for callback in callbacks:
-                        await callback()
+                    await _run_after_commit_callbacks(callbacks)
             else:
                 if isinstance(session_info, dict):
                     session_info.pop("_after_commit", None)

@@ -12,7 +12,7 @@ from contextlib import asynccontextmanager
 from datetime import datetime, timedelta
 from pathlib import Path
 
-from langchain_core.messages import AIMessage, AIMessageChunk, ToolMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 
 ROOT = Path(__file__).resolve().parents[1]
 ARTIFACTS = Path(os.environ.get("UX_E2E_DIR") or tempfile.mkdtemp(prefix="fastcore-ux-e2e-"))
@@ -219,7 +219,8 @@ class LocalToolModel:
             yield AIMessageChunk(content="ok")
             yield AIMessageChunk(content="", usage_metadata={"input_tokens": 3, "output_tokens": 4, "total_tokens": 7})
             return
-        streamed = local_stream(prompt)
+        question = next((message.content for message in reversed(messages) if isinstance(message, HumanMessage)), prompt)
+        streamed = local_stream(prompt, question=question)
         try:
             async for text in streamed:
                 yield AIMessageChunk(content=text)
@@ -227,9 +228,10 @@ class LocalToolModel:
             await streamed.aclose()
 
 
-async def local_stream(prompt):
+async def local_stream(prompt, *, question=None):
     observations["model_calls"] += 1
-    if "错误测试" in prompt and observations["failed_calls"] == 0:
+    question = prompt if question is None else question
+    if question.startswith("错误测试") and observations["failed_calls"] == 0:
         observations["failed_calls"] += 1
         raise RuntimeError("Synthetic model failure for browser recovery acceptance")
     observations["attachment_in_prompt"] |= "UX-E2E-ORCHID-42" in prompt
@@ -237,8 +239,12 @@ async def local_stream(prompt):
         "附件事实 UX-E2E-ORCHID-42 已进入对话上下文。" if "UX-E2E-ORCHID-42" in prompt else "本地模型正在回复。"
     )
     try:
+        if question.startswith("停止测试"):
+            yield "本地模型等待取消。"
+            await asyncio.Event().wait()
+            return
         for chunk in answer:
-            await asyncio.sleep(0.04 if "停止测试" not in prompt else 0.4)
+            await asyncio.sleep(0.04)
             yield chunk
     except (asyncio.CancelledError, GeneratorExit):
         observations["cancelled_calls"] += 1

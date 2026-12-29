@@ -11,6 +11,13 @@ from app.plugin.module_ai.config import validate_model_base_url
 from .runtime_logs import RuntimeLogQuerySchema
 
 
+def _strip_message(value: str) -> str:
+    value = value.strip()
+    if not value:
+        raise ValueError("用户消息内容不能为空")
+    return value
+
+
 class ChatQuerySchema(BaseModel):
     """SSE 流式聊天请求。"""
 
@@ -23,6 +30,8 @@ class ChatQuerySchema(BaseModel):
     allow_write_tools: bool = Field(True, description="Allow permitted write tools with approval")
     log_query: RuntimeLogQuerySchema | None = None
     log_context_id: str | None = Field(None, max_length=32, pattern=r"^[a-f0-9]{32}$")
+
+    _validate_message = field_validator("message")(_strip_message)
 
     @field_validator("files")
     @classmethod
@@ -73,13 +82,7 @@ class AiChatRequestSchema(BaseModel):
     allow_write_tools: bool = Field(True, description="Allow permitted write tools with approval")
     log_context_id: str | None = Field(None, max_length=32, pattern=r"^[a-f0-9]{32}$")
 
-    @field_validator("message")
-    @classmethod
-    def validate_message(cls, value: str) -> str:
-        value = value.strip()
-        if len(value) < 1:
-            raise ValueError("用户消息内容不能为空")
-        return value
+    _validate_message = field_validator("message")(_strip_message)
 
 
 class AiChatResponseSchema(BaseModel):

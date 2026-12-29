@@ -4,6 +4,7 @@ const fs = require("node:fs");
 const path = require("node:path");
 const os = require("node:os");
 const net = require("node:net");
+const { setTimeout: delay } = require("node:timers/promises");
 const { spawn, spawnSync } = require("node:child_process");
 const { chromium } = require("playwright");
 const { retainArtifacts } = require("../scripts/acceptance-artifacts.cjs");
@@ -121,19 +122,26 @@ async function run() {
     );
     await page.locator(".message-input textarea").fill("停止测试：请慢速回复");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
-    await page.getByRole("button", { name: "停止生成" }).waitFor();
+    await page.getByText("本地模型等待取消。", { exact: true }).waitFor();
     await page.locator(".message-input textarea").fill("停止后仍保留的新草稿");
-    await page.waitForTimeout(700);
-    await page.getByRole("button", { name: "停止生成" }).click();
+    await page.getByRole("button", { name: "停止生成", exact: true }).click();
     await waitVisible(".message-note");
     assert.equal(
       await page.locator(".message-input textarea").inputValue(),
       "停止后仍保留的新草稿"
     );
-    await page.waitForTimeout(800);
-    const final = await (await fetch(`${backend}/__ux_e2e/evidence`)).json();
+    const cancellationDeadline = Date.now() + 10000;
+    let final;
+    do {
+      final = await (await fetch(`${backend}/__ux_e2e/evidence`)).json();
+      if (final.cancelled_calls > completed.cancelled_calls) break;
+      await delay(100);
+    } while (Date.now() < cancellationDeadline);
+    assert.ok(
+      final.cancelled_calls > completed.cancelled_calls,
+      "Model did not observe cancellation"
+    );
     assert.equal(final.persisted_runs, completed.persisted_runs);
-    assert.ok(final.cancelled_calls >= 1);
     await page.locator(".message-input textarea").fill("错误测试：请验证失败后重试");
     await page.getByRole("button", { name: "发送消息", exact: true }).click();
     await page.getByRole("button", { name: "重试这条问题" }).waitFor();
