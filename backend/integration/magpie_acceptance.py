@@ -135,11 +135,11 @@ def run(database_type: str = "mysql") -> None:
                     for row in sessions
                     for content in stored_contents(row)
                 ), "assistant reply was not persisted"
-                assert {row["purpose"] for row in usage} >= {"capability_check", "chat"}, usage
+                assert {row["purpose"] for row in usage} >= {"capability_check", "agent"}, usage
                 # 记忆工作流是异步队列，落库时可能仍为 pending；这里只要求没有失败记录，
                 # 且真实对话本身已经成功计费。
                 assert all(row["status"] in {"succeeded", "pending"} for row in usage), usage
-                assert any(row["purpose"] == "chat" and row["status"] == "succeeded" for row in usage), usage
+                assert any(row["purpose"] == "agent" and row["status"] == "succeeded" for row in usage), usage
                 passed("real database persisted chat session and model usage", {
                     "sessions": len(sessions), "usage": usage,
                 })
