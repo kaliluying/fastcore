@@ -511,3 +511,86 @@ async def test_completed_generation_does_not_cancel_owner_on_late_heartbeat(proc
     owner.cancel()
     with pytest.raises(asyncio.CancelledError):
         await owner
+
+
+async def test_cleanup_claim_requires_no_holder_or_expired_lease(processing):
+    processing.vectors["old-generation"] = "旧代际"
+    processing.keywords["old-generation"] = "旧代际"
+    await set_document(
+        processing,
+        index_status="success",
+        index_token="active-owner",
+        index_lease_until=datetime.now() + timedelta(seconds=60),
+        index_cleanup_ids=["old-generation"],
+    )
+    await processing.lifecycle.cleanup_document_indexes(processing.document_id)
+    assert processing.vectors["old-generation"] == processing.keywords["old-generation"] == "旧代际"
+    await set_document(processing, index_token=None, index_lease_until=datetime.now() + timedelta(seconds=60))
+    await processing.lifecycle.cleanup_document_indexes(processing.document_id)
+    document, chunks = await document_snapshot(processing)
+    assert document.index_cleanup_ids is None and chunks[0].chroma_id == "old-chunk"
+    assert "old-generation" not in processing.vectors and "old-generation" not in processing.keywords
+
+
+async def test_deleted_cleanup_waits_for_tombstone_lease_expiry(processing):
+    processing.store.delete_document.side_effect = lambda _document_id: processing.vectors.clear()
+    processing.bm25.delete_by_document.side_effect = lambda _document_id: processing.keywords.clear()
+    await set_document(
+        processing,
+        is_deleted=True,
+        index_status="deleting",
+        index_token="active-cleaner",
+        index_lease_until=datetime.now() + timedelta(seconds=60),
+    )
+    await processing.lifecycle.cleanup_deleted_document(processing.document_id)
+    document, _chunks = await document_snapshot(processing)
+    assert document.index_status == "deleting"
+    assert processing.vectors == processing.keywords == {"old-chunk": "原有内容"}
+    assert processing.path.exists()
+    await set_document(processing, index_lease_until=datetime.now() - timedelta(seconds=1))
+    await processing.lifecycle.cleanup_deleted_document(processing.document_id)
+    document, _chunks = await document_snapshot(processing)
+    assert document.index_status == "deleted" and document.file_path is None
+    assert processing.vectors == processing.keywords == {}
+    assert not processing.path.exists()
+
+
+async def test_recovery_cleanup_waits_for_retry_lease_and_exhausted_attempts(processing):
+    processing.vectors["abandoned-generation"] = "未提交内容"
+    processing.keywords["abandoned-generation"] = "未提交内容"
+    await set_document(
+        processing,
+        index_status="failed",
+        index_attempts=1,
+        index_token=None,
+        index_lease_until=datetime.now() + timedelta(seconds=60),
+        index_cleanup_ids=["abandoned-generation"],
+    )
+    await recovery.recover_document_indexes()
+    assert processing.vectors["abandoned-generation"] == processing.keywords["abandoned-generation"] == "未提交内容"
+    await set_document(processing, index_attempts=3)
+    await recovery.recover_document_indexes()
+    assert processing.vectors["abandoned-generation"] == processing.keywords["abandoned-generation"] == "未提交内容"
+    await set_document(processing, index_lease_until=datetime.now() - timedelta(seconds=1))
+    await recovery.recover_document_indexes()
+    document, _chunks = await document_snapshot(processing)
+    assert document.index_cleanup_ids is None
+    assert "abandoned-generation" not in processing.vectors and "abandoned-generation" not in processing.keywords
+
+
+async def test_failed_index_with_expired_lease_records_failure_and_preserves_old_generation(processing, monkeypatch):
+    async def expire_then_fail(_chunks):
+        await set_document(processing, index_lease_until=datetime.now() - timedelta(seconds=1))
+        raise RuntimeError("provider unavailable")
+
+    processing.embeddings.embed_texts.side_effect = expire_then_fail
+    with pytest.raises(CustomException) as error:
+        await processing.lifecycle.index_document(processing.document_id)
+    assert "向量生成失败" in error.value.msg
+    document, chunks = await document_snapshot(processing)
+    assert document.index_status == "failed" and document.index_token is None
+    assert document.index_lease_until > datetime.now()
+    assert document.index_cleanup_ids is None
+    assert chunks[0].chroma_id == "old-chunk"
+    assert processing.vectors == processing.keywords == {"old-chunk": "原有内容"}
+    assert processing.path.exists()
