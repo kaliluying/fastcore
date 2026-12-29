@@ -320,4 +320,10 @@ describe("Knowledge document page", () => {
     expect(wrapper.text()).toContain("请重新上传可解析的文件");
     expect(ElMessage.success).not.toHaveBeenCalled();
   });
+
+  it("displays document id in the document list for evaluation lookup", async () => {
+    listDocument.mockResolvedValue(listResponse("success", "success") as never);
+    await mountPage();
+    expect(wrapper.text()).toContain(String(pendingDocument.id));
+  });
 });

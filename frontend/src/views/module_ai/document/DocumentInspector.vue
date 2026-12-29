@@ -5,6 +5,9 @@
     width="min(94vw, 860px)"
     @update:model-value="!$event && emit('close')"
   >
+    <p v-if="document?.id != null" class="document-meta fa-num">
+      {{ t("ai.documentInspector.documentId", { id: document.id }) }}
+    </p>
     <div class="inspector-actions">
       <ElButton :loading="downloading" @click="download">{{
         t("ai.documentInspector.downloadOriginal")
@@ -277,6 +280,13 @@ watch(
 </script>
 
 <style scoped>
+.document-meta {
+  margin: 0 0 12px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--fa-color-text-muted);
+}
+
 .inspector-actions {
   display: flex;
   flex-wrap: wrap;

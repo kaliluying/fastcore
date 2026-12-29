@@ -88,8 +88,9 @@ const click = async (wrapper: Awaited<ReturnType<typeof open>>, text: string) =>
 };
 
 describe("document inspection", () => {
-  it("shows full chunk text and retains zero-based source numbering", async () => {
+  it("shows document id and full chunk text with zero-based source numbering", async () => {
     const wrapper = await open();
+    expect(wrapper.find(".document-meta").text()).toBe("文档编号：3");
     expect(wrapper.text()).toContain("分块 0");
     expect(wrapper.find("pre").text()).toBe("完整正文\n后续内容");
     expect(api.chunks).toHaveBeenCalledWith(3, { page_no: 1, page_size: 10 });

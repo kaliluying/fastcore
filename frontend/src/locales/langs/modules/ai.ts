@@ -298,6 +298,7 @@ export const aiZh = {
     processingHint: "文档已接收，处理中将自动刷新；显示「可检索」后即可用于问答。",
     emptyTitle: "没有匹配的文档",
     emptyDesc: "调整知识库或文件名筛选；上传后可在这里查看处理进度。",
+    colId: "文档编号",
     colFileName: "文件名",
     colType: "类型",
     colSize: "大小",
@@ -333,6 +334,7 @@ export const aiZh = {
   },
   documentInspector: {
     fallbackTitle: "文档内容",
+    documentId: "文档编号：{id}",
     downloadOriginal: "下载原文件",
     allChunks: "完整分块",
     editFullText: "纠错全文",
@@ -928,6 +930,7 @@ export const aiEn = {
       'Document received and auto-refreshing. Available for Q&A once status turns "Ready".',
     emptyTitle: "No matching documents",
     emptyDesc: "Adjust knowledge base or file name filters; upload files to track progress here.",
+    colId: "Doc ID",
     colFileName: "File Name",
     colType: "Type",
     colSize: "Size",
@@ -963,6 +966,7 @@ export const aiEn = {
   },
   documentInspector: {
     fallbackTitle: "Document Content",
+    documentId: "Doc ID: {id}",
     downloadOriginal: "Download Original",
     allChunks: "All Chunks",
     editFullText: "Edit Full Text",

@@ -68,17 +68,20 @@
         {{ t("ai.common.scrollHint") }}
       </p>
       <ElTable v-if="!loading && rows.length" :data="rows" row-key="id">
+        <ElTableColumn prop="id" :label="t('ai.document.colId')" width="84" class-name="fa-num">
+          <template #default="{ row }">{{ row.id ?? "-" }}</template>
+        </ElTableColumn>
         <ElTableColumn
           prop="file_name"
           :label="t('ai.document.colFileName')"
-          min-width="220"
+          min-width="180"
           show-overflow-tooltip
         />
-        <ElTableColumn prop="file_type" :label="t('ai.document.colType')" width="90" />
-        <ElTableColumn prop="file_size" :label="t('ai.document.colSize')" width="110">
+        <ElTableColumn prop="file_type" :label="t('ai.document.colType')" width="64" />
+        <ElTableColumn prop="file_size" :label="t('ai.document.colSize')" width="86">
           <template #default="{ row }">{{ formatSize(row.file_size) }}</template>
         </ElTableColumn>
-        <ElTableColumn :label="t('ai.document.colNote')" min-width="240">
+        <ElTableColumn :label="t('ai.document.colNote')" min-width="150" show-overflow-tooltip>
           <template #default="{ row }">
             <span v-if="row.error_message" role="status">{{ row.error_message }}</span>
             <span v-else>{{
@@ -89,7 +92,7 @@
           </template>
         </ElTableColumn>
         <!-- @vue-generic {KnowledgeDocument} -->
-        <ElTableColumn :label="t('ai.document.colStatus')" width="120">
+        <ElTableColumn :label="t('ai.document.colStatus')" width="94">
           <template #default="{ row }">
             <ElTooltip v-if="row.error_message" :content="row.error_message" placement="top">
               <ElTag :type="documentStatusMeta(row).type" size="small">{{
@@ -101,17 +104,17 @@
             }}</ElTag>
           </template>
         </ElTableColumn>
-        <ElTableColumn prop="chunk_count" :label="t('ai.document.colChunkCount')" width="90" />
+        <ElTableColumn prop="chunk_count" :label="t('ai.document.colChunkCount')" width="72" />
         <ElTableColumn
           prop="created_time"
           :label="t('ai.document.colCreatedTime')"
-          width="180"
+          width="160"
           show-overflow-tooltip
         />
         <!-- @vue-generic {KnowledgeDocument} -->
         <ElTableColumn
           :label="t('ai.common.actions')"
-          width="230"
+          width="210"
           :fixed="isNarrowViewport ? false : 'right'"
         >
           <template #default="{ row }">
