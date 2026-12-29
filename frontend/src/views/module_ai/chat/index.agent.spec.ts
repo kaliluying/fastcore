@@ -1,6 +1,7 @@
 import { defineComponent, ref } from "vue";
 import { flushPromises, shallowMount, type VueWrapper } from "@vue/test-utils";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ElMessage } from "element-plus";
 import { HttpError } from "@/utils/http";
 import ChatPage from "./index.vue";
 
@@ -300,5 +301,449 @@ describe("unified inline chat agent approval & hydration", () => {
     expect(api.cancelAgentRun).toHaveBeenCalledWith("agent-run-1");
     expect(restored.agentStatus).toBe("cancelled");
     expect(wrapper.getComponent({ name: "FaChatInput" }).props("blockedReason")).toBe("");
+  });
+});
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  let reject!: (reason?: unknown) => void;
+  const promise = new Promise<T>((done, fail) => {
+    resolve = done;
+    reject = fail;
+  });
+  return { promise, resolve, reject };
+}
+
+function pendingApprovalDetail(sessionId: string, runId: string, approvalId: string) {
+  return {
+    data: {
+      success: true,
+      data: {
+        has_pending_approval: true,
+        runs: [
+          {
+            run_id: `chat-${sessionId}`,
+            agent_run_id: runId,
+            agent_status: "awaiting_approval",
+            messages: [
+              { role: "user", content: `${sessionId} 的问题` },
+              {
+                role: "assistant",
+                content: "",
+                agent_run_id: runId,
+                agent_status: "awaiting_approval",
+                agent_run: {
+                  run_id: runId,
+                  goal: `${sessionId} 的问题`,
+                  status: "awaiting_approval",
+                  created_at: "2026-12-25T10:00:00+08:00",
+                  updated_at: "2026-12-25T10:00:01+08:00",
+                  result: null,
+                  error: null,
+                  knowledge_base_ids: [],
+                  use_runtime_logs: false,
+                  model_calls: 1,
+                  tool_calls: 0,
+                  last_seq: 2,
+                  citations: [],
+                  events: [
+                    {
+                      seq: 2,
+                      type: "approval_required",
+                      message: "需要批准写操作",
+                      data: {
+                        approval_id: approvalId,
+                        tool: "demo_category_update",
+                        preview: { title: "更新分类", summary: "名称改为新值" },
+                      },
+                      created_at: "2026-12-25T10:00:01+08:00",
+                    },
+                  ],
+                },
+              },
+            ],
+          },
+        ],
+      },
+    },
+  };
+}
+
+function normalDetail(sessionId: string, hasPendingApproval = false) {
+  return {
+    data: {
+      success: true,
+      data: {
+        has_pending_approval: hasPendingApproval,
+        runs: [
+          {
+            run_id: `chat-${sessionId}`,
+            messages: [
+              { role: "user", content: `${sessionId} 的问题` },
+              { role: "assistant", content: `${sessionId} 的回答` },
+            ],
+          },
+        ],
+      },
+    },
+  };
+}
+
+async function selectSession(sessionId: string) {
+  wrapper.getComponent({ name: "FaSidebar" }).vm.$emit("select-session", {
+    id: sessionId,
+    title: sessionId,
+  });
+  await flushPromises();
+}
+
+function currentMessages() {
+  return wrapper.getComponent({ name: "FaChatMessages" }).props("messages") as Array<{
+    id: string;
+    content: string;
+    agentStatus?: string;
+    approvalError?: string;
+    agentAccessDenied?: boolean;
+    agentAccessDeniedReason?: string;
+    citations?: unknown[];
+  }>;
+}
+
+describe("chat turn state across session switches", () => {
+  it("ignores a late successful approval decision after switching sessions", async () => {
+    api.detail.mockImplementation((sessionId: string) =>
+      Promise.resolve(
+        sessionId === "sess-a"
+          ? pendingApprovalDetail("sess-a", "run-a", "ap-a")
+          : normalDetail("sess-b")
+      )
+    );
+    await selectSession("sess-a");
+    const approvalMessage = currentMessages()[1]!;
+    const decision = deferred<unknown>();
+    api.decideAgentApproval.mockReturnValueOnce(decision.promise);
+    wrapper
+      .getComponent({ name: "FaChatMessages" })
+      .vm.$emit("decide-approval", approvalMessage.id, "ap-a", "approve");
+    await flushPromises();
+    expect(api.decideAgentApproval).toHaveBeenCalledWith("run-a", "ap-a", "approve");
+
+    await selectSession("sess-b");
+    decision.resolve({ data: { data: { approval_id: "ap-a", status: "executed" } } });
+    await flushPromises();
+
+    expect(api.streamAgentRun).not.toHaveBeenCalled();
+    expect(wrapper.getComponent({ name: "FaSidebar" }).props("currentSessionId")).toBe("sess-b");
+    expect(currentMessages().map((message) => message.content)).toEqual([
+      "sess-b 的问题",
+      "sess-b 的回答",
+    ]);
+    expect(wrapper.getComponent({ name: "FaChatInput" }).props("blockedReason")).toBe("");
+    expect(wrapper.getComponent({ name: "FaChatInput" }).props("sending")).toBe(false);
+    expect(approvalMessage.agentStatus).toBe("awaiting_approval");
+  });
+
+  it("ignores a late failed approval decision after switching sessions", async () => {
+    api.detail.mockImplementation((sessionId: string) =>
+      Promise.resolve(
+        sessionId === "sess-a"
+          ? pendingApprovalDetail("sess-a", "run-a", "ap-a")
+          : normalDetail("sess-b")
+      )
+    );
+    await selectSession("sess-a");
+    const approvalMessage = currentMessages()[1]!;
+    const decision = deferred<unknown>();
+    api.decideAgentApproval.mockReturnValueOnce(decision.promise);
+    wrapper
+      .getComponent({ name: "FaChatMessages" })
+      .vm.$emit("decide-approval", approvalMessage.id, "ap-a", "approve");
+    await flushPromises();
+
+    await selectSession("sess-b");
+    decision.reject(new Error("审批失败"));
+    await flushPromises();
+
+    expect(api.streamAgentRun).not.toHaveBeenCalled();
+    expect(wrapper.getComponent({ name: "FaSidebar" }).props("currentSessionId")).toBe("sess-b");
+    expect(currentMessages().map((message) => message.content)).toEqual([
+      "sess-b 的问题",
+      "sess-b 的回答",
+    ]);
+    expect(approvalMessage.approvalError).toBeUndefined();
+    expect(wrapper.getComponent({ name: "FaChatInput" }).props("sending")).toBe(false);
+  });
+
+  it("keeps the newly selected session pending lock when a late cancel succeeds", async () => {
+    api.detail.mockImplementation((sessionId: string) =>
+      Promise.resolve(
+        sessionId === "sess-a"
+          ? pendingApprovalDetail("sess-a", "run-a", "ap-a")
+          : normalDetail("sess-b", true)
+      )
+    );
+    await selectSession("sess-a");
+    const approvalMessage = currentMessages()[1]!;
+    const cancel = deferred<unknown>();
+    api.cancelAgentRun.mockReturnValueOnce(cancel.promise);
+    wrapper
+      .getComponent({ name: "FaChatMessages" })
+      .vm.$emit("cancel-agent-run", approvalMessage.id);
+    await flushPromises();
+    expect(api.cancelAgentRun).toHaveBeenCalledWith("run-a");
+
+    await selectSession("sess-b");
+    expect(wrapper.getComponent({ name: "FaChatInput" }).props("blockedReason")).not.toBe("");
+    cancel.resolve({ data: { data: { run_id: "run-a", status: "cancelled" } } });
+    await flushPromises();
+
+    expect(wrapper.getComponent({ name: "FaSidebar" }).props("currentSessionId")).toBe("sess-b");
+    expect(wrapper.getComponent({ name: "FaChatInput" }).props("blockedReason")).not.toBe("");
+    expect(approvalMessage.agentStatus).toBe("awaiting_approval");
+  });
+
+  it("keeps the newly selected session unaffected when a late cancel fails", async () => {
+    const errorToast = vi.spyOn(ElMessage, "error").mockImplementation(() => ({}) as never);
+    try {
+      api.detail.mockImplementation((sessionId: string) =>
+        Promise.resolve(
+          sessionId === "sess-a"
+            ? pendingApprovalDetail("sess-a", "run-a", "ap-a")
+            : normalDetail("sess-b", true)
+        )
+      );
+      await selectSession("sess-a");
+      const approvalMessage = currentMessages()[1]!;
+      const cancel = deferred<unknown>();
+      api.cancelAgentRun.mockReturnValueOnce(cancel.promise);
+      wrapper
+        .getComponent({ name: "FaChatMessages" })
+        .vm.$emit("cancel-agent-run", approvalMessage.id);
+      await flushPromises();
+
+      await selectSession("sess-b");
+      errorToast.mockClear();
+      cancel.reject(new Error("取消失败"));
+      await flushPromises();
+
+      expect(errorToast).not.toHaveBeenCalled();
+      expect(wrapper.getComponent({ name: "FaSidebar" }).props("currentSessionId")).toBe("sess-b");
+      expect(wrapper.getComponent({ name: "FaChatInput" }).props("blockedReason")).not.toBe("");
+    } finally {
+      errorToast.mockRestore();
+    }
+  });
+
+  it("ignores stale resume stream frames and done from another session", async () => {
+    api.detail.mockImplementation((sessionId: string) =>
+      Promise.resolve(
+        sessionId === "sess-a"
+          ? pendingApprovalDetail("sess-a", "run-a", "ap-a")
+          : pendingApprovalDetail("sess-b", "run-b", "ap-b")
+      )
+    );
+    const streams: Record<string, (data: string) => void> = {};
+    api.streamAgentRun.mockImplementation(
+      (runId: string, _afterSeq: number, _signal: AbortSignal, onData: (data: string) => void) => {
+        streams[runId] = onData;
+        return new Promise(() => {});
+      }
+    );
+
+    await selectSession("sess-a");
+    wrapper
+      .getComponent({ name: "FaChatMessages" })
+      .vm.$emit("decide-approval", currentMessages()[1]!.id, "ap-a", "approve");
+    await flushPromises();
+    await selectSession("sess-b");
+    wrapper
+      .getComponent({ name: "FaChatMessages" })
+      .vm.$emit("decide-approval", currentMessages()[1]!.id, "ap-b", "approve");
+    await flushPromises();
+    expect(streams["run-a"]).toBeTypeOf("function");
+    expect(streams["run-b"]).toBeTypeOf("function");
+
+    streams["run-a"]!(
+      JSON.stringify({ type: "chunk", agent_run_id: "run-a", model_call: 2, content: "A迟到内容" })
+    );
+    streams["run-a"]!(
+      JSON.stringify({
+        type: "done",
+        agent_run_id: "run-a",
+        session_id: "sess-a",
+        status: "succeeded",
+        result: "A迟到结果",
+        last_seq: 9,
+      })
+    );
+    await flushPromises();
+
+    expect(wrapper.getComponent({ name: "FaSidebar" }).props("currentSessionId")).toBe("sess-b");
+    expect(currentMessages()[1]!.content).toBe("");
+    expect(currentMessages()[1]!.agentStatus).toBe("running");
+    expect(wrapper.getComponent({ name: "FaChatInput" }).props("sending")).toBe(true);
+
+    streams["run-b"]!(
+      JSON.stringify({ type: "chunk", agent_run_id: "run-b", model_call: 2, content: "B结果" })
+    );
+    streams["run-b"]!(
+      JSON.stringify({
+        type: "done",
+        agent_run_id: "run-b",
+        session_id: "sess-b",
+        status: "succeeded",
+        result: "B结果",
+        last_seq: 5,
+      })
+    );
+    await flushPromises();
+    expect(currentMessages()[1]!.content).toBe("B结果");
+    expect(currentMessages()[1]!.agentStatus).toBe("succeeded");
+    expect(wrapper.getComponent({ name: "FaChatInput" }).props("sending")).toBe(false);
+  });
+
+  it("ignores stale resume stream errors from another session", async () => {
+    api.detail.mockImplementation((sessionId: string) =>
+      Promise.resolve(
+        sessionId === "sess-a"
+          ? pendingApprovalDetail("sess-a", "run-a", "ap-a")
+          : pendingApprovalDetail("sess-b", "run-b", "ap-b")
+      )
+    );
+    const streams: Record<string, (data: string) => void> = {};
+    api.streamAgentRun.mockImplementation(
+      (runId: string, _afterSeq: number, _signal: AbortSignal, onData: (data: string) => void) => {
+        streams[runId] = onData;
+        return new Promise(() => {});
+      }
+    );
+
+    await selectSession("sess-a");
+    wrapper
+      .getComponent({ name: "FaChatMessages" })
+      .vm.$emit("decide-approval", currentMessages()[1]!.id, "ap-a", "approve");
+    await flushPromises();
+    await selectSession("sess-b");
+    wrapper
+      .getComponent({ name: "FaChatMessages" })
+      .vm.$emit("decide-approval", currentMessages()[1]!.id, "ap-b", "approve");
+    await flushPromises();
+
+    streams["run-a"]!(
+      JSON.stringify({ type: "error", agent_run_id: "run-a", message: "A迟到错误" })
+    );
+    await flushPromises();
+
+    expect(wrapper.getComponent({ name: "FaSidebar" }).props("currentSessionId")).toBe("sess-b");
+    expect(currentMessages()[1]!.content).toBe("");
+    expect(wrapper.getComponent({ name: "FaChatInput" }).props("sending")).toBe(true);
+    expect(wrapper.find(".request-progress").exists()).toBe(true);
+
+    streams["run-b"]!(
+      JSON.stringify({
+        type: "done",
+        agent_run_id: "run-b",
+        session_id: "sess-b",
+        status: "succeeded",
+        result: "B结果",
+        last_seq: 5,
+      })
+    );
+    await flushPromises();
+    expect(currentMessages()[1]!.content).toBe("B结果");
+    expect(wrapper.getComponent({ name: "FaChatInput" }).props("sending")).toBe(false);
+  });
+
+  it("continues the stream after rejecting an approval", async () => {
+    api.detail.mockResolvedValue(pendingApprovalDetail("sess-a", "run-a", "ap-a"));
+    api.streamAgentRun.mockImplementationOnce(
+      (_runId: string, _afterSeq: number, _signal: AbortSignal, onData: (data: string) => void) => {
+        onData(
+          JSON.stringify({
+            type: "approval_resolved",
+            agent_run_id: "run-a",
+            seq: 3,
+            event_type: "approval_rejected",
+            status: "rejected",
+            data: { approval_id: "ap-a", status: "rejected" },
+          })
+        );
+        onData(
+          JSON.stringify({
+            type: "done",
+            agent_run_id: "run-a",
+            session_id: "sess-a",
+            status: "succeeded",
+            result: "已拒绝执行写操作。",
+            last_seq: 4,
+          })
+        );
+        return Promise.resolve();
+      }
+    );
+    await selectSession("sess-a");
+    wrapper
+      .getComponent({ name: "FaChatMessages" })
+      .vm.$emit("decide-approval", currentMessages()[1]!.id, "ap-a", "reject");
+    await flushPromises();
+
+    expect(api.decideAgentApproval).toHaveBeenCalledWith("run-a", "ap-a", "reject");
+    expect(api.streamAgentRun).toHaveBeenCalledWith(
+      "run-a",
+      2,
+      expect.any(AbortSignal),
+      expect.any(Function)
+    );
+    expect(currentMessages()[1]!.content).toBe("已拒绝执行写操作。");
+    expect(currentMessages()[1]!.agentStatus).toBe("succeeded");
+    expect(wrapper.getComponent({ name: "FaChatInput" }).props("blockedReason")).toBe("");
+  });
+
+  it("keeps revoked historical runs stripped on page restore", async () => {
+    api.detail.mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: {
+          has_pending_approval: false,
+          runs: [
+            {
+              run_id: "chat-revoked",
+              messages: [
+                { role: "user", content: "查询日志" },
+                {
+                  role: "assistant",
+                  content: "历史日志内容",
+                  citations: [{ title: "fastcore.log" }],
+                  agent_run: {
+                    run_id: "run-revoked",
+                    goal: "查询日志",
+                    status: "succeeded",
+                    created_at: "2026-12-25T10:00:00+08:00",
+                    updated_at: "2026-12-25T10:00:01+08:00",
+                    result: "历史日志内容",
+                    error: null,
+                    knowledge_base_ids: [],
+                    use_runtime_logs: true,
+                    model_calls: 1,
+                    tool_calls: 1,
+                    last_seq: 3,
+                    citations: [{ title: "fastcore.log" }],
+                    events: [],
+                    access_denied: true,
+                    access_denied_reason: "仅超级管理员可查看含运行日志的诊断记录",
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    await selectSession("sess-revoked");
+    const assistant = currentMessages()[1]!;
+    expect(assistant.agentAccessDenied).toBe(true);
+    expect(assistant.agentAccessDeniedReason).toBe("仅超级管理员可查看含运行日志的诊断记录");
+    expect(assistant.content).toBe("");
+    expect(assistant.citations).toEqual([]);
   });
 });
