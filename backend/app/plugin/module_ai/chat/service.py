@@ -6,7 +6,7 @@ from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from copy import deepcopy
 from datetime import datetime
-from typing import Any
+from typing import Any, cast
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -22,6 +22,7 @@ from app.plugin.module_ai.shared.runtime_logs import redact_log_text
 
 from . import rag
 from .crud import ChatSession, ChatSessionCRUD, run_identifier
+from .event_projection import APPROVAL_EVENT_STATUS, AgentEventProjection
 from .log_context import log_query_contexts
 from .memory_worker import wake_memory_worker
 from .model import ChatSessionModel
@@ -83,13 +84,6 @@ _RUNTIME_LOG_STATUS_CODE_INTENT = re.compile(
     r"(?![A-Za-z0-9.]|\s*[元块个字条万千百秒分时天米斤克倍%％]))",
     re.IGNORECASE,
 )
-
-_APPROVAL_EVENT_STATUS: dict[str, str] = {
-    "approval_approved": "approved",
-    "approval_rejected": "rejected",
-    "approval_executed": "executed",
-}
-
 
 def has_runtime_log_intent(message: str) -> bool:
     """判断纯文本提问是否包含运行日志或故障排查意图。"""
@@ -308,21 +302,6 @@ def _extract_messages(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return messages
 
 
-def _merge_citations(
-    existing: list[dict[str, Any]], incoming: list[dict[str, Any]]
-) -> list[dict[str, Any]]:
-    by_id: dict[str, dict[str, Any]] = {str(item["id"]): item for item in existing if isinstance(item, dict) and "id" in item}
-    order = [str(item["id"]) for item in existing if isinstance(item, dict) and "id" in item]
-    for item in incoming:
-        if not isinstance(item, dict):
-            continue
-        cid = str(item.get("id") or (len(order) + 1))
-        if cid not in by_id:
-            order.append(cid)
-        by_id[cid] = {**item, "id": cid}
-    return [by_id[cid] for cid in order]
-
-
 class ChatService:
     def __init__(self, auth: AuthSchema) -> None:
         self.auth = auth
@@ -416,13 +395,7 @@ class ChatService:
             has_log_tool = use_runtime_logs
             has_write_tools = False
             memory_eligible = False
-            used_tool_count = 0
-            last_seq = 0
-            cumulative_citations: list[dict[str, Any]] = []
-            last_emitted_citations: list[dict[str, Any]] = []
-            current_chunk_model_call: int | None = None
-            response_chunks: list[str] = []
-            streamed_final_chunks = False
+            projection = AgentEventProjection(agent_run_id=None, structured=structured, started_stage="preparing")
 
             async with aclosing(
                 agent_public.create_and_stream_chat_agent(
@@ -444,13 +417,11 @@ class ChatService:
                 )
             ) as events:
                 async for raw_event in events:
-                    event_type = raw_event.get("type")
-                    seq = raw_event.get("seq")
-                    if isinstance(seq, int):
-                        last_seq = max(last_seq, seq)
+                    event_type = projection.observe(raw_event)
 
                     if event_type == "run_created":
                         agent_run_id = str(raw_event.get("agent_run_id") or raw_event.get("run_id") or "")
+                        projection.agent_run_id = agent_run_id
                         has_log_tool = bool(raw_event.get("has_log_tool", use_runtime_logs))
                         has_write_tools = bool(raw_event.get("has_write_tools", False))
                         memory_eligible = bool(raw_event.get("memory_eligible", False))
@@ -466,114 +437,51 @@ class ChatService:
                                 "memory_eligible": memory_eligible,
                             }
                             if attachment_citations and not has_log_tool:
-                                last_emitted_citations = list(attachment_citations)
+                                projection.last_emitted_citations = list(attachment_citations)
                                 yield {"type": "citations", "citations": list(attachment_citations)}
                         continue
 
                     if event_type in {"started", "recovering"}:
-                        if structured:
-                            yield {
-                                "type": "stage",
-                                "stage": "preparing" if event_type == "started" else "analyzing",
-                            }
+                        for event in projection.stage_events(raw_event, event_type):
+                            yield event
                         continue
 
                     if event_type == "model_call":
-                        if structured:
-                            yield {
-                                "type": "stage",
-                                "stage": "analyzing" if used_tool_count else "generating",
-                            }
+                        for event in projection.stage_events(raw_event, event_type):
+                            yield event
                         continue
 
                     if event_type == "tool_started":
-                        used_tool_count += 1
-                        streamed_final_chunks = False
                         tool_data = raw_event.get("data") or {}
                         tool_name = str(tool_data.get("name") or "")
                         if tool_name == "query_runtime_logs":
                             has_log_tool = True
                             memory_eligible = False
-                        if structured:
-                            yield {
-                                "type": "stage",
-                                "stage": "querying_logs" if tool_name == "query_runtime_logs" else "retrieving",
-                            }
-                            yield {
-                                "type": "tool_started",
-                                "agent_run_id": agent_run_id,
-                                "seq": raw_event.get("seq"),
-                                "created_at": raw_event.get("created_at"),
-                                "message": raw_event.get("message", ""),
-                                "data": tool_data,
-                            }
+                        for event in projection.tool_started(raw_event):
+                            yield event
                         continue
 
                     if event_type == "tool_completed":
-                        tool_data = raw_event.get("data") or {}
-                        tool_citations = tool_data.get("citations") or []
-                        if isinstance(tool_citations, list) and tool_citations:
-                            cumulative_citations = _merge_citations(cumulative_citations, tool_citations)
-                        if structured:
-                            yield {
-                                "type": "tool_completed",
-                                "agent_run_id": agent_run_id,
-                                "seq": raw_event.get("seq"),
-                                "created_at": raw_event.get("created_at"),
-                                "message": raw_event.get("message", ""),
-                                "data": tool_data,
-                            }
-                            if cumulative_citations:
-                                last_emitted_citations = list(cumulative_citations)
-                                yield {"type": "citations", "citations": list(cumulative_citations)}
-                            yield {"type": "stage", "stage": "analyzing"}
+                        for event in projection.tool_completed(raw_event):
+                            yield event
                         continue
 
                     if event_type == "analysis":
-                        if structured:
-                            yield {
-                                "type": "analysis",
-                                "agent_run_id": agent_run_id,
-                                "seq": raw_event.get("seq"),
-                                "created_at": raw_event.get("created_at"),
-                                "message": raw_event.get("message", ""),
-                                "data": raw_event.get("data") or {},
-                            }
+                        for event in projection.analysis_events(raw_event):
+                            yield event
                         continue
 
                     if event_type == "chunk":
-                        content = raw_event.get("content")
-                        if not isinstance(content, str) or not content:
-                            continue
-                        model_call = raw_event.get("model_call")
-                        if model_call != current_chunk_model_call:
-                            response_chunks = []
-                            current_chunk_model_call = model_call
-                        response_chunks.append(content)
-                        streamed_final_chunks = True
-                        if structured:
-                            yield {
-                                "type": "chunk",
-                                "content": content,
-                                "agent_run_id": agent_run_id,
-                                **({"model_call": model_call} if model_call is not None else {}),
-                            }
-                        else:
-                            yield content
+                        for event in projection.chunk_events(raw_event):
+                            yield event
                         continue
 
                     if event_type == "approval_required":
                         memory_eligible = False
                         has_write_tools = True
-                        if structured:
-                            yield {
-                                "type": "approval_required",
-                                "agent_run_id": agent_run_id,
-                                "seq": raw_event.get("seq"),
-                                "created_at": raw_event.get("created_at"),
-                                "message": raw_event.get("message", ""),
-                                "data": raw_event.get("data") or {},
-                            }
+                        approval_event = projection.approval_required_event(raw_event)
+                        if approval_event is not None:
+                            yield approval_event
                         if crud is not None:
                             saved = await crud.append_run_crud(
                                 session_id=active_session_id,
@@ -593,64 +501,34 @@ class ChatService:
                             if db is not None:
                                 await db.commit()
                         if structured:
-                            yield {
-                                "type": "done",
-                                "session_id": active_session_id,
-                                "run_id": chat_run_id,
-                                "agent_run_id": agent_run_id,
-                                "status": "awaiting_approval",
-                                "last_seq": last_seq,
-                            }
+                            yield projection.done_event(
+                                "awaiting_approval",
+                                session_id=active_session_id,
+                                run_id=chat_run_id,
+                            )
                         return
 
-                    if event_type in _APPROVAL_EVENT_STATUS:
-                        if structured:
-                            yield {
-                                "type": "approval_resolved",
-                                "agent_run_id": agent_run_id,
-                                "seq": raw_event.get("seq"),
-                                "created_at": raw_event.get("created_at"),
-                                "message": raw_event.get("message", ""),
-                                "event_type": event_type,
-                                "status": _APPROVAL_EVENT_STATUS[event_type],
-                                "data": raw_event.get("data") or {},
-                            }
+                    if event_type in APPROVAL_EVENT_STATUS:
+                        for event in projection.approval_resolved_events(raw_event, event_type):
+                            yield event
                         continue
 
                     if event_type == "succeeded":
-                        final_result = str(raw_event.get("result") or "".join(response_chunks))
-                        raw_citations = raw_event.get("citations")
-                        if isinstance(raw_citations, list) and raw_citations:
-                            final_citations = raw_citations
-                        elif cumulative_citations:
-                            final_citations = list(cumulative_citations)
-                        elif not has_log_tool:
-                            final_citations = list(attachment_citations)
-                        else:
-                            final_citations = []
+                        final_result = projection.succeeded_result(raw_event, use_streamed_chunks=True)
+                        final_citations = projection.succeeded_citations(
+                            raw_event, attachment_citations if not has_log_tool else []
+                        )
 
                         if not final_result.strip():
-                            empty_msg = "AI 服务没有返回内容，请检查模型配置后重试。"
-                            yield (
-                                {
-                                    "type": "error",
-                                    "message": empty_msg,
-                                    "error_code": "model_empty_response",
-                                    "status_code": 502,
-                                }
-                                if structured
-                                else empty_msg
+                            yield projection.empty_result_event(
+                                "AI 服务没有返回内容，请检查模型配置后重试。"
                             )
                             return
 
-                        if not streamed_final_chunks:
-                            if structured:
-                                yield {"type": "chunk", "content": final_result, "agent_run_id": agent_run_id}
-                            else:
-                                yield final_result
-                        if structured and final_citations and final_citations != last_emitted_citations:
-                            last_emitted_citations = list(final_citations)
-                            yield {"type": "citations", "citations": list(final_citations)}
+                        if not projection.streamed_final_chunks:
+                            yield projection.final_chunk_event(final_result)
+                        for event in projection.final_citation_events(final_citations, dedupe=True):
+                            yield event
 
                         if crud is not None:
                             can_enqueue_memory = memory_eligible and not has_log_tool and not has_write_tools
@@ -675,44 +553,26 @@ class ChatService:
                                 self._trigger_memory_extraction()
 
                         if structured:
-                            yield {
-                                "type": "done",
-                                "session_id": active_session_id,
-                                "run_id": crud.last_run_id if crud is not None else chat_run_id,
-                                "agent_run_id": agent_run_id,
-                                "status": "succeeded",
-                                "result": final_result,
-                                "citations": final_citations,
-                                "last_seq": last_seq,
-                            }
+                            yield projection.done_event(
+                                "succeeded",
+                                session_id=active_session_id,
+                                run_id=crud.last_run_id if crud is not None else chat_run_id,
+                                result=final_result,
+                                citations=final_citations,
+                            )
                         return
 
                     if event_type == "failed":
-                        raw_fail_data = raw_event.get("data")
-                        fail_data: dict[str, Any] = raw_fail_data if isinstance(raw_fail_data, dict) else {}
-                        err_msg = str(
-                            raw_event.get("error") or raw_event.get("message") or "处理请求或保存回答失败，请稍后重试。"
+                        yield projection.failed_event(
+                            raw_event,
+                            data_keys=("error_code", "retry_after", "status_code", "code"),
+                            default_message="处理请求或保存回答失败，请稍后重试。",
                         )
-                        err_payload: dict[str, Any] = {
-                            "type": "error",
-                            "message": err_msg,
-                            "agent_run_id": agent_run_id,
-                            "status": "failed",
-                        }
-                        for key in ("error_code", "retry_after", "status_code", "code"):
-                            if key in fail_data:
-                                err_payload[key] = fail_data[key]
-                        yield err_payload if structured else err_msg
                         return
 
                     if event_type == "cancelled":
-                        if structured:
-                            yield {
-                                "type": "cancelled",
-                                "agent_run_id": agent_run_id,
-                                "status": "cancelled",
-                                "message": raw_event.get("message", ""),
-                            }
+                        for event in projection.cancelled_events(raw_event):
+                            yield event
                         return
         except CustomException as exc:
             db = self._get_db()
@@ -738,124 +598,68 @@ class ChatService:
         self, run_id: str, *, after_seq: int = 0
     ) -> AsyncGenerator[dict[str, Any], None]:
         """重放并实时跟随单个 Agent 任务事件流，用于审批后恢复续流与断线重连。"""
-        used_tool_count = 0
-        last_seq = max(0, after_seq)
-        cumulative_citations: list[dict[str, Any]] = []
+        projection = AgentEventProjection(
+            agent_run_id=run_id,
+            structured=True,
+            started_stage="analyzing",
+            last_seq=max(0, after_seq),
+        )
 
         async with aclosing(
             agent_public.stream_agent_events(self.auth, run_id, after_seq=after_seq)
         ) as events:
             async for raw_event in events:
-                event_type = raw_event.get("type")
-                seq = raw_event.get("seq")
-                if isinstance(seq, int):
-                    last_seq = max(last_seq, seq)
+                event_type = projection.observe(raw_event)
 
                 if event_type in {"started", "recovering"}:
-                    yield {"type": "stage", "stage": "analyzing"}
+                    for event in projection.stage_events(raw_event, event_type):
+                        yield event
                     continue
 
                 if event_type == "model_call":
-                    yield {"type": "stage", "stage": "analyzing" if used_tool_count else "generating"}
+                    for event in projection.stage_events(raw_event, event_type):
+                        yield event
                     continue
 
                 if event_type == "tool_started":
-                    used_tool_count += 1
-                    tool_data = raw_event.get("data") or {}
-                    tool_name = str(tool_data.get("name") or "")
-                    yield {
-                        "type": "stage",
-                        "stage": "querying_logs" if tool_name == "query_runtime_logs" else "retrieving",
-                    }
-                    yield {
-                        "type": "tool_started",
-                        "agent_run_id": run_id,
-                        "seq": raw_event.get("seq"),
-                        "created_at": raw_event.get("created_at"),
-                        "message": raw_event.get("message", ""),
-                        "data": tool_data,
-                    }
+                    for event in projection.tool_started(raw_event):
+                        yield event
                     continue
 
                 if event_type == "tool_completed":
-                    tool_data = raw_event.get("data") or {}
-                    tool_citations = tool_data.get("citations") or []
-                    if isinstance(tool_citations, list) and tool_citations:
-                        cumulative_citations = _merge_citations(cumulative_citations, tool_citations)
-                    yield {
-                        "type": "tool_completed",
-                        "agent_run_id": run_id,
-                        "seq": raw_event.get("seq"),
-                        "created_at": raw_event.get("created_at"),
-                        "message": raw_event.get("message", ""),
-                        "data": tool_data,
-                    }
-                    if cumulative_citations:
-                        yield {"type": "citations", "citations": list(cumulative_citations)}
-                    yield {"type": "stage", "stage": "analyzing"}
+                    for event in projection.tool_completed(raw_event):
+                        yield event
                     continue
 
                 if event_type == "analysis":
-                    yield {
-                        "type": "analysis",
-                        "agent_run_id": run_id,
-                        "seq": raw_event.get("seq"),
-                        "created_at": raw_event.get("created_at"),
-                        "message": raw_event.get("message", ""),
-                        "data": raw_event.get("data") or {},
-                    }
+                    for event in projection.analysis_events(raw_event):
+                        yield event
                     continue
 
                 if event_type == "chunk":
-                    content = raw_event.get("content")
-                    if isinstance(content, str) and content:
-                        yield {
-                            "type": "chunk",
-                            "content": content,
-                            "agent_run_id": run_id,
-                            **(
-                                {"model_call": raw_event["model_call"]}
-                                if raw_event.get("model_call") is not None
-                                else {}
-                            ),
-                        }
+                    for event in projection.chunk_events(raw_event):
+                        yield event
                     continue
 
                 if event_type == "approval_required":
-                    yield {
-                        "type": "approval_required",
-                        "agent_run_id": run_id,
-                        "seq": raw_event.get("seq"),
-                        "created_at": raw_event.get("created_at"),
-                        "message": raw_event.get("message", ""),
-                        "data": raw_event.get("data") or {},
-                    }
-                    yield {
-                        "type": "done",
-                        "session_id": raw_event.get("chat_session_id"),
-                        "run_id": raw_event.get("chat_run_id"),
-                        "agent_run_id": run_id,
-                        "status": "awaiting_approval",
-                        "last_seq": last_seq,
-                    }
+                    approval_event = projection.approval_required_event(raw_event)
+                    if approval_event is not None:
+                        yield approval_event
+                    yield projection.done_event(
+                        "awaiting_approval",
+                        session_id=raw_event.get("chat_session_id"),
+                        run_id=raw_event.get("chat_run_id"),
+                    )
                     return
 
-                if event_type in _APPROVAL_EVENT_STATUS:
-                    yield {
-                        "type": "approval_resolved",
-                        "agent_run_id": run_id,
-                        "seq": raw_event.get("seq"),
-                        "created_at": raw_event.get("created_at"),
-                        "message": raw_event.get("message", ""),
-                        "event_type": event_type,
-                        "status": _APPROVAL_EVENT_STATUS[event_type],
-                        "data": raw_event.get("data") or {},
-                    }
+                if event_type in APPROVAL_EVENT_STATUS:
+                    for event in projection.approval_resolved_events(raw_event, event_type):
+                        yield event
                     continue
 
                 if event_type == "succeeded":
-                    final_result = str(raw_event.get("result") or "")
-                    final_citations = raw_event.get("citations") or list(cumulative_citations)
+                    final_result = projection.succeeded_result(raw_event, use_streamed_chunks=False)
+                    final_citations = projection.succeeded_citations(raw_event, [])
                     chat_session_id = raw_event.get("chat_session_id")
                     use_runtime_logs = bool(raw_event.get("use_runtime_logs"))
                     if chat_session_id and self._should_persist_session():
@@ -871,18 +675,15 @@ class ChatService:
                         db = self._get_db()
                         if db is not None:
                             await db.commit()
-                    if final_citations:
-                        yield {"type": "citations", "citations": list(final_citations)}
-                    yield {
-                        "type": "done",
-                        "session_id": chat_session_id,
-                        "run_id": raw_event.get("chat_run_id"),
-                        "agent_run_id": run_id,
-                        "status": "succeeded",
-                        "result": final_result,
-                        "citations": list(final_citations),
-                        "last_seq": last_seq,
-                    }
+                    for event in projection.final_citation_events(final_citations, dedupe=False):
+                        yield event
+                    yield projection.done_event(
+                        "succeeded",
+                        session_id=chat_session_id,
+                        run_id=raw_event.get("chat_run_id"),
+                        result=final_result,
+                        citations=list(final_citations),
+                    )
                     return
 
                 if event_type == "failed":
@@ -897,15 +698,14 @@ class ChatService:
                         db = self._get_db()
                         if db is not None:
                             await db.commit()
-                    raw_fail_data = raw_event.get("data")
-                    fail_data: dict[str, Any] = raw_fail_data if isinstance(raw_fail_data, dict) else {}
-                    yield {
-                        "type": "error",
-                        "agent_run_id": run_id,
-                        "status": "failed",
-                        "message": str(raw_event.get("error") or raw_event.get("message") or "任务执行失败"),
-                        **{k: v for k, v in fail_data.items() if k in {"error_code", "retry_after"}},
-                    }
+                    yield cast(
+                        "dict[str, Any]",
+                        projection.failed_event(
+                            raw_event,
+                            data_keys=("error_code", "retry_after"),
+                            default_message="任务执行失败",
+                        ),
+                    )
                     return
 
                 if event_type == "cancelled":
@@ -920,12 +720,8 @@ class ChatService:
                         db = self._get_db()
                         if db is not None:
                             await db.commit()
-                    yield {
-                        "type": "cancelled",
-                        "agent_run_id": run_id,
-                        "status": "cancelled",
-                        "message": raw_event.get("message", ""),
-                    }
+                    for event in projection.cancelled_events(raw_event):
+                        yield event
                     return
 
     async def chat_non_stream(

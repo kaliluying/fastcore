@@ -58,7 +58,8 @@ ai_settings.OPENAI_API_KEY = "synthetic-fixture-only"
 ai_settings.OPENAI_MODEL = "local-e2e-model"
 ai_settings.OPENAI_BASE_URL = "https://fixture.invalid"
 ai_settings.MODEL_ALLOWED_HOSTS = ["fixture.invalid"]
-if os.environ.get("UX_E2E_LOG_ANALYSIS") == "1":
+LOG_ANALYSIS = os.environ.get("UX_E2E_LOG_ANALYSIS") == "1"
+if LOG_ANALYSIS:
     logger.error("LOG-E2E-DIAG-42 backend index timeout api_key=SYNTHETIC-LOG-SECRET-42 | cid=abcde042")
     for index in range(70):
         logger.info("FULL-LOG-E2E context-{} | cid=fulle042", index)
@@ -209,14 +210,21 @@ class LocalToolModel:
         observations["feature_provider_events"].append({"operation": "stream", "model": self.config.model})
         if self.config.model == "unsupported-e2e-model":
             raise RuntimeError("Synthetic unsupported model for capability failure acceptance")
-        prompt = messages[0].content
+        if LOG_ANALYSIS or FEATURES:
+            prompt = messages[0].content
+        else:
+            prompt = f"{messages[0].content}\n{messages[-1].content}"
         if prompt.startswith("Reply with exactly: probe-ok"):
             yield AIMessageChunk(content="probe-")
             yield AIMessageChunk(content="ok")
             yield AIMessageChunk(content="", usage_metadata={"input_tokens": 3, "output_tokens": 4, "total_tokens": 7})
             return
-        async for text in local_stream(prompt):
-            yield AIMessageChunk(content=text)
+        streamed = local_stream(prompt)
+        try:
+            async for text in streamed:
+                yield AIMessageChunk(content=text)
+        finally:
+            await streamed.aclose()
 
 
 async def local_stream(prompt):
@@ -226,13 +234,13 @@ async def local_stream(prompt):
         raise RuntimeError("Synthetic model failure for browser recovery acceptance")
     observations["attachment_in_prompt"] |= "UX-E2E-ORCHID-42" in prompt
     answer = "隔离验收回答：" + (
-        "附件事实 UX-E2E-ORCHID-42 已进入真实 RAG 上下文。" if "UX-E2E-ORCHID-42" in prompt else "本地模型正在回复。"
+        "附件事实 UX-E2E-ORCHID-42 已进入对话上下文。" if "UX-E2E-ORCHID-42" in prompt else "本地模型正在回复。"
     )
     try:
         for chunk in answer:
             await asyncio.sleep(0.04 if "停止测试" not in prompt else 0.4)
             yield chunk
-    except asyncio.CancelledError:
+    except (asyncio.CancelledError, GeneratorExit):
         observations["cancelled_calls"] += 1
         raise
 
@@ -362,7 +370,7 @@ async def evidence():
             for row in ai_audits
         ),
         "citation_titles": [citation.get("title") for citation in citations],
-        "boundary": "real HTTP/SSE/auth/SQLite/RagChatChain; in-memory Redis; deterministic local model; attachment retrieval; no provider or embedding requests",
+        "boundary": "real HTTP/SSE/auth/SQLite/chat Agent; in-memory Redis; deterministic local model; attachment retrieval; no provider or embedding requests",
     }
 
 

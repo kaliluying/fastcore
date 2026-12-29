@@ -213,6 +213,7 @@ import {
   toChatCitations,
   toRuntimeLogResult,
 } from "./components/chatAgentState";
+import { createChatTurnState, type ChatTurn } from "./components/chatTurnState";
 import FaRuntimeLogReport from "./components/FaRuntimeLogReport.vue";
 import FaSidebar from "./components/FaSidebar.vue";
 import FaChatNavbar from "./components/FaChatNavbar.vue";
@@ -226,7 +227,8 @@ import { t } from "@/locales";
 // 状态
 const messages = ref<ChatMessage[]>([]);
 const usageOpen = ref(false);
-const sending = ref(false);
+const turnState = createChatTurnState();
+const { sending, processStage } = turnState;
 const error = ref("");
 const currentSessionId = ref<string | null>(null);
 const loginSession = Auth.getSessionKey();
@@ -275,7 +277,6 @@ const activeLogResults = computed(
   () => messages.value.find((message) => message.id === evidenceMessageId.value)?.logResults || []
 );
 const isEvidenceDrawerOpen = ref(false);
-const processStage = ref<ChatProcessStage>("idle");
 const elapsedSeconds = ref(0);
 let requestStartedAt = 0;
 const { pause: pauseElapsed, resume: resumeElapsed } = useIntervalFn(
@@ -305,19 +306,19 @@ const { height: viewportHeight } = useWindowSize();
 const workspaceHeight = computed(
   () => `${Math.max(280, viewportHeight.value - Math.max(0, chatTop.value) - 12)}px`
 );
-let activeRequest: { id: string; messageId: string; isResume?: boolean } | null = null;
-let sendGeneration = 0;
-let selectionGeneration = 0;
 let pendingSelectionId: string | null = null;
+let selectionGeneration = 0;
 
 // 移动端抽屉
 const isMobileDrawerOpen = ref(false);
 const isMobileViewport = useMediaQuery("(max-width: 768px)");
 
-let streamController: AbortController | null = null;
-
 // ============ 消息处理 ============
-const applyStreamPayload = (message: ChatMessage, event: Record<string, unknown>) => {
+const applyStreamPayload = (
+  message: ChatMessage,
+  event: Record<string, unknown>,
+  turn: ChatTurn
+) => {
   const type = typeof event.type === "string" ? event.type : "";
   if (
     type === "stage" &&
@@ -369,6 +370,7 @@ const applyStreamPayload = (message: ChatMessage, event: Record<string, unknown>
       sessionHasPendingApproval.value = true;
     }
     failCurrentRequest(
+      turn,
       typeof event.message === "string" && event.message
         ? event.message
         : t("ai.chatPage.generateFailed")
@@ -403,10 +405,10 @@ const applyStreamPayload = (message: ChatMessage, event: Record<string, unknown>
     }
     message.loading = false;
     message.stopped = type === "cancelled";
-    sending.value = false;
-    activeRequest = null;
-    processStage.value =
-      type === "done" && doneStatus !== "awaiting_approval" ? "complete" : "idle";
+    turnState.finishTurn(
+      turn,
+      type === "done" && doneStatus !== "awaiting_approval" ? "complete" : "idle"
+    );
     if (type === "done") {
       sidebarRef.value?.loadSessions();
       mobileSidebarRef.value?.loadSessions();
@@ -415,83 +417,85 @@ const applyStreamPayload = (message: ChatMessage, event: Record<string, unknown>
   chatMessagesRef.value?.scrollToBottom();
 };
 
-const handleStreamMessage = (data: string) => {
+const handleStreamMessage = (turn: ChatTurn, data: string) => {
   let parsed: unknown;
   try {
     parsed = JSON.parse(data);
   } catch {
     return;
   }
-  if (!isRecord(parsed) || !activeRequest || !isCurrentLogin()) return;
-  if (!activeRequest.isResume && parsed.request_id !== activeRequest.id) return;
-  const message = messages.value.find((item) => item.id === activeRequest?.messageId);
+  if (!isRecord(parsed) || !isCurrentLogin()) return;
+  if (!turnState.acceptsFrame(turn, parsed)) return;
+  const message = messages.value.find((item) => item.id === turn.messageId);
   if (!message) return;
-  applyStreamPayload(message, parsed);
+  applyStreamPayload(message, parsed, turn);
 };
 
-const failCurrentRequest = (reason: string) => {
-  sendGeneration += 1;
-  const message = messages.value.find((item) => item.id === activeRequest?.messageId);
+const failCurrentRequest = (turn: ChatTurn, reason: string) => {
+  if (!turnState.finishTurn(turn, "error")) return;
+  const message = messages.value.find((item) => item.id === turn.messageId);
   if (message) {
     message.loading = false;
     message.error = reason;
   }
-  activeRequest = null;
-  sending.value = false;
-  processStage.value = "error";
   error.value = reason;
 };
 
-const stopGeneration = () => {
-  sendGeneration += 1;
-  streamController?.abort();
-  streamController = null;
-  if (activeRequest) {
-    const message = messages.value.find((item) => item.id === activeRequest?.messageId);
-    if (message) {
-      message.loading = false;
-      message.stopped = true;
-      if (
-        message.agentRunId &&
-        message.agentStatus &&
-        ["pending", "running"].includes(message.agentStatus) &&
-        typeof AiChatAPI.cancelAgentRun === "function"
-      ) {
-        void AiChatAPI.cancelAgentRun(message.agentRunId).catch(() => {});
-        message.agentStatus = "cancelled";
-      }
-    }
+const haltActiveTurn = (turn: ChatTurn | null) => {
+  if (!turn) return;
+  const message = messages.value.find((item) => item.id === turn.messageId);
+  if (!message) return;
+  message.loading = false;
+  message.stopped = true;
+  if (
+    message.agentRunId &&
+    message.agentStatus &&
+    ["pending", "running"].includes(message.agentStatus) &&
+    typeof AiChatAPI.cancelAgentRun === "function"
+  ) {
+    void AiChatAPI.cancelAgentRun(message.agentRunId).catch(() => {});
+    message.agentStatus = "cancelled";
   }
-  activeRequest = null;
-  sending.value = false;
-  processStage.value = "idle";
+};
+
+const stopGeneration = () => {
+  haltActiveTurn(turnState.stop());
+};
+
+const invalidateSession = () => {
+  selectionGeneration += 1;
+  haltActiveTurn(turnState.invalidateSession());
 };
 
 const resumeAgentRunStream = async (message: ChatMessage, afterSeq: number) => {
   const runId = message.agentRunId;
   if (!runId || !isCurrentLogin() || typeof AiChatAPI.streamAgentRun !== "function") return;
-  sending.value = true;
   error.value = "";
-  const generation = ++sendGeneration;
   const resumeId = `resume-${runId}-${generateId()}`;
+  const turn = turnState.startTurn({
+    id: resumeId,
+    messageId: message.id,
+    runId,
+    isResume: true,
+    stage: "analyzing",
+  });
   message.loading = true;
   message.stopped = false;
   message.error = undefined;
-  activeRequest = { id: resumeId, messageId: message.id, isResume: true };
-  processStage.value = "analyzing";
-  const controller = new AbortController();
-  streamController = controller;
   try {
-    await AiChatAPI.streamAgentRun(runId, afterSeq, controller.signal, handleStreamMessage);
-    if (activeRequest?.id === resumeId) {
-      failCurrentRequest(t("ai.chatPage.streamInterrupted"));
+    await AiChatAPI.streamAgentRun(runId, afterSeq, turn.controller.signal, (data) =>
+      handleStreamMessage(turn, data)
+    );
+    if (turnState.isCurrentTurn(turn)) {
+      failCurrentRequest(turn, t("ai.chatPage.streamInterrupted"));
     }
   } catch (cause) {
-    if (generation === sendGeneration && activeRequest?.id === resumeId) {
-      failCurrentRequest(cause instanceof Error ? cause.message : t("ai.chatPage.sendFailed"));
+    if (turnState.isCurrentTurn(turn)) {
+      failCurrentRequest(
+        turn,
+        cause instanceof Error ? cause.message : t("ai.chatPage.sendFailed")
+      );
     }
-  } finally {
-    if (generation === sendGeneration) streamController = null;
   }
 };
 
@@ -504,18 +508,21 @@ const handleDecideApproval = async (
   if (!message?.agentRunId || !isCurrentLogin() || message.decidingApprovalId) return;
   if (decision === "approve" && message.approvalConflict) return;
   const runId = message.agentRunId;
+  const sessionEpoch = turnState.getSessionEpoch();
   message.decidingApprovalId = approvalId;
   message.approvalError = undefined;
   message.approvalConflict = false;
   try {
     await AiChatAPI.decideAgentApproval(runId, approvalId, decision);
-    if (!isCurrentLogin()) return;
+    if (!isCurrentLogin() || !turnState.isSessionCurrent(sessionEpoch)) return;
+    if (!messages.value.includes(message)) return;
     sessionHasPendingApproval.value = false;
     message.agentStatus = "running";
     message.decidingApprovalId = undefined;
     await resumeAgentRunStream(message, message.agentLastSeq || 0);
   } catch (cause) {
-    if (!isCurrentLogin()) return;
+    if (!isCurrentLogin() || !turnState.isSessionCurrent(sessionEpoch)) return;
+    if (!messages.value.includes(message)) return;
     message.decidingApprovalId = undefined;
     message.approvalError =
       isHttpError(cause) && cause.message
@@ -533,16 +540,13 @@ const handleCancelAgentRun = async (messageId: string) => {
   const message = messages.value.find((item) => item.id === messageId);
   if (!message?.agentRunId || !isCurrentLogin()) return;
   const runId = message.agentRunId;
-  if (activeRequest?.messageId === messageId) {
-    sendGeneration += 1;
-    streamController?.abort();
-    streamController = null;
-    activeRequest = null;
-    sending.value = false;
-    processStage.value = "idle";
+  const sessionEpoch = turnState.getSessionEpoch();
+  if (turnState.activeTurnFor()?.messageId === messageId) {
+    turnState.stop();
   }
   try {
     await AiChatAPI.cancelAgentRun(runId);
+    if (!isCurrentLogin() || !turnState.isSessionCurrent(sessionEpoch)) return;
     applyAgentSseEvent(message, {
       type: "cancelled",
       agent_run_id: runId,
@@ -554,6 +558,7 @@ const handleCancelAgentRun = async (messageId: string) => {
     message.approvalConflict = false;
     sessionHasPendingApproval.value = false;
   } catch {
+    if (!isCurrentLogin() || !turnState.isSessionCurrent(sessionEpoch)) return;
     ElMessage.error(t("ai.diagnosticAgent.cancelUnconfirmed"));
   }
 };
@@ -627,57 +632,63 @@ const handleSendMessage = async (
     ElMessage.warning(t("ai.chatPage.logFollowupConflict"));
     return;
   }
-  sending.value = true;
   toolQueryIndex.value = 0;
   error.value = "";
-  const generation = ++sendGeneration;
   const knowledgeBaseIds = [...baseIds];
   const question = message.trim() || t("ai.chatPage.attachmentQuestionFallback");
+  const requestId = generateId();
+  const assistantId = generateId();
+  addMessage("user", question, files);
+  messages.value.push({
+    id: assistantId,
+    type: "assistant",
+    content: "",
+    timestamp: Date.now(),
+    loading: true,
+    thinkingCollapsed: true,
+    citations: [],
+    request: { message: question, files, knowledgeBaseIds, logContextId },
+    retryOf,
+  });
+  evidenceMessageId.value = assistantId;
+  const turn = turnState.startTurn({
+    id: requestId,
+    messageId: assistantId,
+    stage: "preparing",
+  });
+  const body = {
+    request_id: requestId,
+    message: question,
+    session_id: currentSessionId.value,
+    log_context_id: logContextId,
+    knowledge_base_ids: knowledgeBaseIds,
+    files: files?.map((file) => ({
+      name: file.name,
+      type: file.type,
+      size: file.size,
+      content: file.content,
+    })),
+  };
   try {
-    if (generation !== sendGeneration) return;
-    const requestId = generateId();
-    const assistantId = generateId();
-    addMessage("user", question, files);
-    messages.value.push({
-      id: assistantId,
-      type: "assistant",
-      content: "",
-      timestamp: Date.now(),
-      loading: true,
-      thinkingCollapsed: true,
-      citations: [],
-      request: { message: question, files, knowledgeBaseIds, logContextId },
-      retryOf,
-    });
-    activeRequest = { id: requestId, messageId: assistantId };
-    evidenceMessageId.value = assistantId;
-    processStage.value = "preparing";
-    const controller = new AbortController();
-    streamController = controller;
-    const body = {
-      request_id: requestId,
-      message: question,
-      session_id: currentSessionId.value,
-      log_context_id: logContextId,
-      knowledge_base_ids: knowledgeBaseIds,
-      files: files?.map((file) => ({
-        name: file.name,
-        type: file.type,
-        size: file.size,
-        content: file.content,
-      })),
-    };
-    await AiChatAPI.stream(body, controller.signal, handleStreamMessage, () => {
-      if (clearInput && generation === sendGeneration) chatInputRef.value?.clearDraft(message);
-    });
-    if (activeRequest?.id === requestId) failCurrentRequest(t("ai.chatPage.streamInterrupted"));
+    await AiChatAPI.stream(
+      body,
+      turn.controller.signal,
+      (data) => handleStreamMessage(turn, data),
+      () => {
+        if (clearInput && turnState.isCurrentTurn(turn)) chatInputRef.value?.clearDraft(message);
+      }
+    );
+    if (turnState.isCurrentTurn(turn)) {
+      failCurrentRequest(turn, t("ai.chatPage.streamInterrupted"));
+    }
     chatMessagesRef.value?.scrollToBottom();
   } catch (cause) {
-    if (generation === sendGeneration && activeRequest) {
-      failCurrentRequest(cause instanceof Error ? cause.message : t("ai.chatPage.sendFailed"));
+    if (turnState.isCurrentTurn(turn)) {
+      failCurrentRequest(
+        turn,
+        cause instanceof Error ? cause.message : t("ai.chatPage.sendFailed")
+      );
     }
-  } finally {
-    if (generation === sendGeneration) streamController = null;
   }
 };
 
@@ -695,14 +706,14 @@ const handleSelectSession = async (
     ElMessage.error(t("ai.chatPage.missingSessionId"));
     return;
   }
-  stopGeneration();
-  const generation = ++selectionGeneration;
+  const selection = ++selectionGeneration;
+  if (!switchingSession.value) haltActiveTurn(turnState.stop());
   pendingSelectionId = sessionId;
   switchingSession.value = true;
   if (restoring) restoreRequired.value = true;
   try {
     const response = await AiChatAPI.getSessionDetail(sessionId);
-    if (generation !== selectionGeneration || !isCurrentLogin()) return;
+    if (selection !== selectionGeneration || !isCurrentLogin()) return;
     const responseData = response.data;
     if (!isSuccessResponse(responseData) || !responseData.data) {
       if (!restoring)
@@ -719,7 +730,8 @@ const handleSelectSession = async (
     const feedback = await QualityAPI.feedbackList({ session_id: sessionId, page_size: 100 }).catch(
       () => null
     );
-    if (generation !== selectionGeneration || !isCurrentLogin()) return;
+    if (selection !== selectionGeneration || !isCurrentLogin()) return;
+    turnState.invalidateSession();
     setCurrentSession(sessionId);
     restoreRequired.value = false;
     currentLogContextId.value = null;
@@ -777,11 +789,11 @@ const handleSelectSession = async (
         })
       );
   } catch {
-    if (generation === selectionGeneration && isCurrentLogin()) {
+    if (selection === selectionGeneration && isCurrentLogin()) {
       if (!restoring) ElMessage.error(t("ai.chatPage.fetchSessionDetailFailed"));
     }
   } finally {
-    if (generation === selectionGeneration) {
+    if (selection === selectionGeneration) {
       pendingSelectionId = null;
       switchingSession.value = false;
     }
@@ -803,8 +815,7 @@ const restoreSession = () => {
 };
 
 const handleNewSession = () => {
-  stopGeneration();
-  selectionGeneration += 1;
+  invalidateSession();
   pendingSelectionId = null;
   switchingSession.value = false;
   restoreRequired.value = false;
@@ -841,8 +852,7 @@ const handleClearChat = async () => {
         type: "warning",
       }
     );
-    stopGeneration();
-    selectionGeneration += 1;
+    invalidateSession();
     pendingSelectionId = null;
     switchingSession.value = false;
     messages.value = [];
@@ -893,10 +903,9 @@ onMounted(() => {
   restoreSession();
 });
 onUnmounted(() => {
-  selectionGeneration += 1;
+  invalidateSession();
   pendingSelectionId = null;
   switchingSession.value = false;
-  stopGeneration();
 });
 // 返回缓存视图时，重新加载离开前尚未完成的会话恢复。
 onActivated(() => {
@@ -904,11 +913,10 @@ onActivated(() => {
   if (!currentSessionId.value && !switchingSession.value) restoreSession();
 });
 onDeactivated(() => {
-  selectionGeneration += 1;
+  invalidateSession();
   pendingSelectionId = null;
   switchingSession.value = false;
   currentLogContextId.value = null;
-  stopGeneration();
 });
 </script>
 
