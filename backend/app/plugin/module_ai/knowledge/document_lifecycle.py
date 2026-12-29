@@ -128,11 +128,56 @@ class KnowledgeDocumentLifecycle:
         self.bm25_index = bm25_index
 
     @staticmethod
-    def _automatic_index_conditions(now: datetime) -> list[Any]:
+    def _lease_available(now: datetime) -> Any:
+        """索引租约空闲：无租约或已过期，可被恢复或重建接管。"""
+        return or_(
+            KnowledgeDocumentModel.index_lease_until.is_(None),
+            KnowledgeDocumentModel.index_lease_until <= now,
+        )
+
+    @staticmethod
+    def _cleanup_lease_available(now: datetime) -> Any:
+        """清理只需没有持有者或租约过期；允许无 token 但尚在重试租约内的记录。"""
+        return or_(
+            KnowledgeDocumentModel.index_token.is_(None),
+            KnowledgeDocumentModel.index_lease_until <= now,
+        )
+
+    @staticmethod
+    def _held_claim_conditions(document_id: int, token: str, now: datetime) -> list[Any]:
+        """只有仍持有未过期租约的写入者可以更新或续期自己的代际状态。"""
+        return [
+            KnowledgeDocumentModel.id == document_id,
+            KnowledgeDocumentModel.index_token == token,
+            KnowledgeDocumentModel.index_lease_until > now,
+        ]
+
+    @staticmethod
+    def _claim_release_conditions(document_id: int, token: str) -> list[Any]:
+        """失败收尾按 token 归属释放；租约已过期但未被接管时仍需记录结果。"""
+        return [
+            KnowledgeDocumentModel.id == document_id,
+            KnowledgeDocumentModel.index_token == token,
+        ]
+
+    @staticmethod
+    def _pending_cleanup_conditions() -> Any:
+        """存在待清理的旧/废弃代际分块或文件。"""
+        return or_(
+            KnowledgeDocumentModel.index_cleanup_ids.is_not(None),
+            KnowledgeDocumentModel.file_cleanup_paths.is_not(None),
+        )
+
+    @staticmethod
+    def _retry_lease_values(now: datetime) -> dict[str, Any]:
+        return {"index_token": None, "index_lease_until": now + timedelta(seconds=INDEX_RETRY_SECONDS)}
+
+    @classmethod
+    def _automatic_index_conditions(cls, now: datetime) -> list[Any]:
         """恢复扫描和原子任务认领共用持久化状态的资格判定规则。"""
         return [
             KnowledgeDocumentModel.is_deleted.is_(False),
-            or_(KnowledgeDocumentModel.index_lease_until.is_(None), KnowledgeDocumentModel.index_lease_until <= now),
+            cls._lease_available(now),
             KnowledgeDocumentModel.index_attempts < INDEX_MAX_ATTEMPTS,
             KnowledgeDocumentModel.index_status.in_(("pending", "failed", "indexing")),
         ]
@@ -141,9 +186,7 @@ class KnowledgeDocumentLifecycle:
     async def recover_pending_documents(cls) -> None:
         """核对持久化任务状态；通过 SQL 认领隔离相互竞争的应用工作进程。"""
         now = datetime.now()
-        available = or_(
-            KnowledgeDocumentModel.index_lease_until.is_(None), KnowledgeDocumentModel.index_lease_until <= now
-        )
+        available = cls._lease_available(now)
         async with async_db_session() as db:
             await db.execute(
                 update(KnowledgeDocumentModel)
@@ -175,10 +218,7 @@ class KnowledgeDocumentLifecycle:
                         .where(
                             KnowledgeDocumentModel.is_deleted.is_(False),
                             available,
-                            or_(
-                                KnowledgeDocumentModel.index_cleanup_ids.is_not(None),
-                                KnowledgeDocumentModel.file_cleanup_paths.is_not(None),
-                            ),
+                            cls._pending_cleanup_conditions(),
                             or_(
                                 KnowledgeDocumentModel.index_status == "success",
                                 and_(
@@ -347,9 +387,7 @@ class KnowledgeDocumentLifecycle:
         document = await KnowledgeDocumentCRUD(self.auth).get_or_404(id=document_id, msg="knowledge document not found")
         now = datetime.now()
         token = uuid.uuid4().hex
-        available = or_(
-            KnowledgeDocumentModel.index_lease_until.is_(None), KnowledgeDocumentModel.index_lease_until <= now
-        )
+        available = self._lease_available(now)
         conditions = [KnowledgeDocumentModel.id == document_id]
         if automatic:
             conditions.extend(self._automatic_index_conditions(now))
@@ -532,13 +570,12 @@ class KnowledgeDocumentLifecycle:
                 failed = await execute_dml(
                     self.auth.db,
                     update(KnowledgeDocumentModel)
-                    .where(KnowledgeDocumentModel.id == document_id, KnowledgeDocumentModel.index_token == token)
+                    .where(*self._claim_release_conditions(document_id, token))
                     .values(
                         parse_status="failed" if stage == "parse" else "success",
                         index_status="failed",
                         error_message=failure_message,
-                        index_token=None,
-                        index_lease_until=datetime.now() + timedelta(seconds=INDEX_RETRY_SECONDS),
+                        **self._retry_lease_values(datetime.now()),
                         **({"index_cleanup_ids": None} if cleanup_succeeded and not pending_cleanup else {}),
                     ),
                 )
@@ -576,6 +613,7 @@ class KnowledgeDocumentLifecycle:
 
     async def cleanup_document_indexes(self, document_id: int) -> None:
         token = uuid.uuid4().hex
+        now = datetime.now()
         claimed = await execute_dml(
             self.auth.db,
             update(KnowledgeDocumentModel)
@@ -583,16 +621,10 @@ class KnowledgeDocumentLifecycle:
                 KnowledgeDocumentModel.id == document_id,
                 KnowledgeDocumentModel.is_deleted.is_(False),
                 KnowledgeDocumentModel.index_status.in_(("success", "failed")),
-                or_(
-                    KnowledgeDocumentModel.index_cleanup_ids.is_not(None),
-                    KnowledgeDocumentModel.file_cleanup_paths.is_not(None),
-                ),
-                or_(
-                    KnowledgeDocumentModel.index_token.is_(None),
-                    KnowledgeDocumentModel.index_lease_until <= datetime.now(),
-                ),
+                self._pending_cleanup_conditions(),
+                self._cleanup_lease_available(now),
             )
-            .values(index_token=token, index_lease_until=datetime.now() + timedelta(seconds=INDEX_LEASE_SECONDS)),
+            .values(index_token=token, index_lease_until=now + timedelta(seconds=INDEX_LEASE_SECONDS)),
         )
         if claimed.rowcount != 1:
             await self.auth.db.rollback()
@@ -626,8 +658,8 @@ class KnowledgeDocumentLifecycle:
             await self.auth.db.rollback()
             await self.auth.db.execute(
                 update(KnowledgeDocumentModel)
-                .where(KnowledgeDocumentModel.id == document_id, KnowledgeDocumentModel.index_token == token)
-                .values(index_token=None, index_lease_until=datetime.now() + timedelta(seconds=INDEX_RETRY_SECONDS))
+                .where(*self._claim_release_conditions(document_id, token))
+                .values(**self._retry_lease_values(datetime.now()))
             )
             await self.auth.db.commit()
             raise
@@ -638,18 +670,14 @@ class KnowledgeDocumentLifecycle:
         result = await execute_dml(
             self.auth.db,
             update(KnowledgeDocumentModel)
-            .where(
-                KnowledgeDocumentModel.id == document_id,
-                KnowledgeDocumentModel.index_token == token,
-                KnowledgeDocumentModel.index_lease_until > datetime.now(),
-            )
+            .where(*self._held_claim_conditions(document_id, token, datetime.now()))
             .values(**values),
         )
         if result.rowcount != 1:
             raise CustomException(msg="索引任务租约已失效，请刷新状态", status_code=409)
 
-    @staticmethod
-    async def _renew_index_lease(document_id: int, token: str, owner: asyncio.Task | None) -> None:
+    @classmethod
+    async def _renew_index_lease(cls, document_id: int, token: str, owner: asyncio.Task | None) -> None:
         try:
             while True:
                 await asyncio.sleep(30)
@@ -658,11 +686,7 @@ class KnowledgeDocumentLifecycle:
                     result = await execute_dml(
                         db,
                         update(KnowledgeDocumentModel)
-                        .where(
-                            KnowledgeDocumentModel.id == document_id,
-                            KnowledgeDocumentModel.index_token == token,
-                            KnowledgeDocumentModel.index_lease_until > now,
-                        )
+                        .where(*cls._held_claim_conditions(document_id, token, now))
                         .values(index_lease_until=now + timedelta(seconds=INDEX_LEASE_SECONDS)),
                     )
                     await db.commit()
@@ -785,6 +809,7 @@ class KnowledgeDocumentLifecycle:
 
     async def cleanup_deleted_document(self, document_id: int) -> None:
         token = uuid.uuid4().hex
+        now = datetime.now()
         claimed = await execute_dml(
             self.auth.db,
             update(KnowledgeDocumentModel)
@@ -792,12 +817,9 @@ class KnowledgeDocumentLifecycle:
                 KnowledgeDocumentModel.id == document_id,
                 KnowledgeDocumentModel.is_deleted.is_(True),
                 KnowledgeDocumentModel.index_status == "deleting",
-                or_(
-                    KnowledgeDocumentModel.index_lease_until.is_(None),
-                    KnowledgeDocumentModel.index_lease_until <= datetime.now(),
-                ),
+                self._lease_available(now),
             )
-            .values(index_token=token, index_lease_until=datetime.now() + timedelta(seconds=INDEX_LEASE_SECONDS)),
+            .values(index_token=token, index_lease_until=now + timedelta(seconds=INDEX_LEASE_SECONDS)),
         )
         if claimed.rowcount != 1:
             await self.auth.db.rollback()
@@ -840,8 +862,8 @@ class KnowledgeDocumentLifecycle:
             await self.auth.db.rollback()
             await self.auth.db.execute(
                 update(KnowledgeDocumentModel)
-                .where(KnowledgeDocumentModel.id == document_id, KnowledgeDocumentModel.index_token == token)
-                .values(index_token=None, index_lease_until=datetime.now() + timedelta(seconds=INDEX_RETRY_SECONDS))
+                .where(*self._claim_release_conditions(document_id, token))
+                .values(**self._retry_lease_values(datetime.now()))
             )
             await self.auth.db.commit()
             raise
