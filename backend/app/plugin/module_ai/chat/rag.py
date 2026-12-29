@@ -785,6 +785,8 @@ def select_relevant_memories(
 
 
 class RagPromptBuilder:
+    """兼容保留的旧 RAG 提示词构造器；现役主对话使用 agent.runtime 的提示词。"""
+
     def build(
         self,
         *,
@@ -1050,6 +1052,8 @@ register_chat_model_getter(lambda: get_cached_chat_model())
 
 
 class RagChatChain:
+    """兼容保留的旧 RAG 编排链；现役主对话通过 agent.public 执行。"""
+
     def __init__(
         self,
         *,
@@ -1287,7 +1291,7 @@ def _extract_user_profile(user: Any | None) -> dict[str, Any]:
 
 
 def create_rag_chain(db: Any | None = None, auth: Any | None = None) -> RagChatChain:
-    """创建RAG链，根据配置选择检索器。
+    """创建兼容保留的旧RAG链，根据配置选择检索器；现役主对话不调用。
 
     RETRIEVAL_MODE配置项：
     - vector: 纯向量检索（原有模式）

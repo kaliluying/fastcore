@@ -75,7 +75,7 @@ FastCore 正式支持的运行和生产数据库为 **MySQL 与 PostgreSQL**。*
 
 文档写操作的 controller 和恢复 worker 直接使用 `knowledge/document_lifecycle.py`，知识库删除委托它清理关联文档；`knowledge/_upload_recovery.py` 是上传核对的私有实现。生命周期 module 保留 HTTP 行为、权限和数据范围检查，自行负责事务结果与存储清理顺序，提交结果不确定时保留文件，孤儿回收在锁内确认无引用后才执行。这里采用 CodeVault Scheduler Reconciliation 的“SQL 保存事实、轮询核对”原则，沿用现有 SQL 原子认领及两个独立 worker，不引入全局 Leader 或进程内任务队列。
 
-聊天会话列表统一使用 `ChatSessionCRUD.page_crud()`，旧的 `list_crud()` 已移除。会话响应格式化接收 `chat.crud.ChatSession`，自定义调用方需先将普通对象转换为该类型；HTTP 响应字段保持原样。查询分析统一从 `app.plugin.module_ai.knowledge.public` 导入 `QueryAnalysis`、`QueryAnalyzer`，不再保留 `chat.query_analyzer` 兼容入口；聊天检索器使用 `chat.hybrid_retriever.KnowledgeBaseChatRetriever`，旧名 `HybridKnowledgeRetriever` 已移除。自定义脚本需同步更新这些导入与调用。
+聊天会话列表统一使用 `ChatSessionCRUD.page_crud()`，旧的 `list_crud()` 已移除。会话响应格式化接收 `chat.crud.ChatSession`，自定义调用方需先将普通对象转换为该类型；HTTP 响应字段保持原样。查询分析统一从 `app.plugin.module_ai.knowledge.public` 导入 `QueryAnalysis`、`QueryAnalyzer`，不再保留 `chat.query_analyzer` 兼容入口；主对话的 Agent 通过 `KnowledgeRetriever` 检索指定知识库。旧编排 `create_rag_chain()`、`RagChatChain`、`RagPromptBuilder` 与 `chat.hybrid_retriever.KnowledgeBaseChatRetriever` 仍保留，供尚未确认是否迁移的外部脚本使用；新调用不应依赖这些入口。旧名 `HybridKnowledgeRetriever` 已移除。
 
 AI 内部依赖保持单向：`chat → shared / agent.public / memory.public / knowledge.public`、`agent → shared / knowledge.public / memory.public`、`quality → shared / chat.public / knowledge.*`；`shared`、`memory` 与 `knowledge` 不依赖其他 AI 功能。跨模块读取保存的回答使用 `chat.public.get_saved_answer()`，文档归属校验使用 `knowledge.public.validate_document_scope()`；质量评测继续使用承担检索与权限校验的 `KnowledgeService.query_retrieval()`，不直接访问知识库 CRUD。静态导入约束由 `backend/tests/test_module_boundaries.py` 检查，覆盖绝对、相对及函数内导入。AI 的 `module.py` 仍是组合根，统一登记各模块模型、索引和生命周期。
 

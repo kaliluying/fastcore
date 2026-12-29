@@ -20,26 +20,31 @@ MARKER = "TCPORCHIDPERSISTENCE"
 
 def serve(port: int) -> None:
     import uvicorn
+    from langchain_core.messages import AIMessage, ToolMessage
 
     from app.config.setting import settings
+    from app.plugin.module_ai.agent import runtime as agent_runtime
     from app.plugin.module_ai.chat import memory_worker as worker
-    from app.plugin.module_ai.chat import rag, service
+    from app.plugin.module_ai.chat import service
     from app.plugin.module_ai.knowledge import recovery
     from main import create_app
 
     class LocalModel:
-        async def complete(self, prompt):
-            assert MARKER in prompt
-            return MARKER
-
-        async def stream(self, prompt):
-            yield await self.complete(prompt)
+        async def request_tools(self, messages, tools):
+            if isinstance(messages[-1], ToolMessage):
+                citations = json.loads(messages[-1].content)["citations"]
+                assert any(MARKER in item["snippet"] for item in citations)
+                return AIMessage(content=MARKER)
+            return AIMessage(
+                content="",
+                tool_calls=[{"name": "search_knowledge", "args": {"query": MARKER}, "id": "acceptance-search"}],
+            )
 
     async def memory_result(_):
         return '{"actions":[]}'
 
     # 只替换外部模型边界，检索、权限、事务和生产生命周期保持实际实现。
-    rag.get_cached_chat_model = LocalModel
+    agent_runtime.prepare_tool_model = AsyncMock(return_value=LocalModel())
     worker.get_cached_chat_model = lambda: type("MemoryModel", (), {"complete": staticmethod(memory_result)})()
     service.ChatService._validate_ai_config = staticmethod(AsyncMock(return_value=None))
     settings.CAPTCHA_ENABLE = False
