@@ -443,6 +443,146 @@ describe("chat turn state across session switches", () => {
     expect(approvalMessage.agentStatus).toBe("awaiting_approval");
   });
 
+  it("keeps an in-flight approval result when switching away fails", async () => {
+    const errorToast = vi.spyOn(ElMessage, "error").mockImplementation(() => ({}) as never);
+    try {
+      const detailB = deferred<unknown>();
+      api.detail.mockImplementation((sessionId: string) => {
+        if (sessionId === "sess-a")
+          return Promise.resolve(pendingApprovalDetail("sess-a", "run-a", "ap-a"));
+        if (sessionId === "sess-b") return detailB.promise;
+        return Promise.resolve(normalDetail(sessionId));
+      });
+      api.streamAgentRun.mockImplementationOnce(
+        (
+          runId: string,
+          _afterSeq: number,
+          _signal: AbortSignal,
+          onData: (data: string) => void
+        ) => {
+          onData(
+            JSON.stringify({
+              type: "chunk",
+              agent_run_id: runId,
+              model_call: 2,
+              content: "A审批后结果",
+            })
+          );
+          onData(
+            JSON.stringify({
+              type: "done",
+              agent_run_id: runId,
+              session_id: "sess-a",
+              status: "succeeded",
+              result: "A审批后结果",
+              last_seq: 5,
+            })
+          );
+          return Promise.resolve();
+        }
+      );
+
+      await selectSession("sess-a");
+      const approvalMessage = currentMessages()[1]!;
+      const decision = deferred<unknown>();
+      api.decideAgentApproval.mockReturnValueOnce(decision.promise);
+      wrapper
+        .getComponent({ name: "FaChatMessages" })
+        .vm.$emit("decide-approval", approvalMessage.id, "ap-a", "approve");
+      await flushPromises();
+
+      wrapper.getComponent({ name: "FaSidebar" }).vm.$emit("select-session", {
+        id: "sess-b",
+        title: "sess-b",
+      });
+      await flushPromises();
+      detailB.reject(new Error("详情失败"));
+      await flushPromises();
+      expect(wrapper.getComponent({ name: "FaSidebar" }).props("currentSessionId")).toBe("sess-a");
+
+      decision.resolve({ data: { data: { approval_id: "ap-a", status: "executed" } } });
+      await flushPromises();
+
+      expect(api.decideAgentApproval).toHaveBeenCalledWith("run-a", "ap-a", "approve");
+      expect(api.streamAgentRun).toHaveBeenCalledWith(
+        "run-a",
+        2,
+        expect.any(AbortSignal),
+        expect.any(Function)
+      );
+      expect(wrapper.getComponent({ name: "FaSidebar" }).props("currentSessionId")).toBe("sess-a");
+      expect(currentMessages()[1]!.content).toBe("A审批后结果");
+      expect(currentMessages()[1]!.agentStatus).toBe("succeeded");
+      expect(wrapper.getComponent({ name: "FaChatInput" }).props("sending")).toBe(false);
+      expect(errorToast).toHaveBeenCalled();
+    } finally {
+      errorToast.mockRestore();
+    }
+  });
+
+  it("stops a resume started while switching when the switch replaces messages", async () => {
+    const detailB = deferred<unknown>();
+    api.detail.mockImplementation((sessionId: string) => {
+      if (sessionId === "sess-a")
+        return Promise.resolve(pendingApprovalDetail("sess-a", "run-a", "ap-a"));
+      return detailB.promise;
+    });
+    let resumeSignal: AbortSignal | undefined;
+    let resumeOnData: ((data: string) => void) | undefined;
+    api.streamAgentRun.mockImplementationOnce(
+      (_runId: string, _afterSeq: number, signal: AbortSignal, onData: (data: string) => void) => {
+        resumeSignal = signal;
+        resumeOnData = onData;
+        return new Promise(() => {});
+      }
+    );
+
+    await selectSession("sess-a");
+    const decision = deferred<unknown>();
+    api.decideAgentApproval.mockReturnValueOnce(decision.promise);
+    wrapper
+      .getComponent({ name: "FaChatMessages" })
+      .vm.$emit("decide-approval", currentMessages()[1]!.id, "ap-a", "approve");
+    await flushPromises();
+
+    wrapper.getComponent({ name: "FaSidebar" }).vm.$emit("select-session", {
+      id: "sess-b",
+      title: "sess-b",
+    });
+    await flushPromises();
+    decision.resolve({ data: { data: { approval_id: "ap-a", status: "executed" } } });
+    await flushPromises();
+    expect(resumeOnData).toBeTypeOf("function");
+    expect(resumeSignal?.aborted).toBe(false);
+
+    detailB.resolve(normalDetail("sess-b"));
+    await flushPromises();
+
+    expect(wrapper.getComponent({ name: "FaSidebar" }).props("currentSessionId")).toBe("sess-b");
+    expect(resumeSignal?.aborted).toBe(true);
+    expect(api.cancelAgentRun).not.toHaveBeenCalled();
+    resumeOnData!(
+      JSON.stringify({ type: "chunk", agent_run_id: "run-a", model_call: 2, content: "A迟到内容" })
+    );
+    resumeOnData!(
+      JSON.stringify({
+        type: "done",
+        agent_run_id: "run-a",
+        session_id: "sess-a",
+        status: "succeeded",
+        result: "A迟到结果",
+        last_seq: 9,
+      })
+    );
+    await flushPromises();
+
+    expect(currentMessages().map((message) => message.content)).toEqual([
+      "sess-b 的问题",
+      "sess-b 的回答",
+    ]);
+    expect(wrapper.getComponent({ name: "FaChatInput" }).props("sending")).toBe(false);
+  });
+
   it("ignores a late failed approval decision after switching sessions", async () => {
     api.detail.mockImplementation((sessionId: string) =>
       Promise.resolve(
