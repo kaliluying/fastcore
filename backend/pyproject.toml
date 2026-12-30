@@ -10,9 +10,9 @@ dependencies = [
     "anyio==4.16.0",
     "cryptography>=50.0.2",
     "email-validator==2.4.0",
-    # fastapi-limiter 的 Redis 实现依赖 0.137 之前的扁平路由列表。
+    # 暂保留 FastAPI 0.136.3；fastapi-limiter 0.2.x 已解除旧版阻塞，0.137+ 升级留作后续独立变更。
     "fastapi==0.136.3",
-    "fastapi-limiter==0.1.6",
+    "fastapi-limiter==0.2.0",
     "greenlet>=3.5.6",
     "httpx==0.29.0",
     "loguru==0.8.0",
@@ -22,6 +22,7 @@ dependencies = [
     "pydantic==2.14.4",
     "pydantic-settings==2.16.4",
     "pyjwt==2.15.1",
+    "pyrate-limiter[redis]==4.6.0",
     "python-dotenv==1.2.4",
     "python-multipart==0.0.37",
     "redis==8.2.1",

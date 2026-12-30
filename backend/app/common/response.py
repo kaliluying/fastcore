@@ -123,6 +123,7 @@ class ErrorResponse(_FastJSONResponse):
         code: int = RET.ERROR.code,
         status_code: int = status.HTTP_400_BAD_REQUEST,
         success: bool = False,
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         """初始化错误响应类。
 
@@ -132,6 +133,7 @@ class ErrorResponse(_FastJSONResponse):
             code (int): 业务状态码。
             status_code (int): HTTP 状态码。
             success (bool): 操作是否成功。
+            headers (Mapping[str, str] | None): 可选 HTTP 响应头。
         """
         content = {
             "code": code,
@@ -140,7 +142,7 @@ class ErrorResponse(_FastJSONResponse):
             "status_code": status_code,
             "success": success,
         }
-        super().__init__(content=content, status_code=status_code)
+        super().__init__(content=content, status_code=status_code, headers=headers)
         self.headers["Content-Type"] = "application/json; charset=utf-8"
 
 

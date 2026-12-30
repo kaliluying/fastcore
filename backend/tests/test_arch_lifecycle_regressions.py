@@ -48,8 +48,8 @@ def lifecycle_resources(monkeypatch):
     monkeypatch.setattr(init_app, "run_module_hooks", hooks)
     monkeypatch.setattr(init_app.cache_util, "init", AsyncMock())
     monkeypatch.setattr(init_app.cache_util, "clear", AsyncMock())
-    monkeypatch.setattr(init_app.FastAPILimiter, "init", AsyncMock())
-    monkeypatch.setattr(init_app.FastAPILimiter, "close", AsyncMock())
+    monkeypatch.setattr(init_app, "init_rate_limiter", AsyncMock())
+    monkeypatch.setattr(init_app, "close_rate_limiter", AsyncMock())
     monkeypatch.setattr(database, "async_engine", engine)
     monkeypatch.setattr(init_app, "console_start", Mock())
     monkeypatch.setattr(init_app, "console_end", Mock())
@@ -67,7 +67,7 @@ async def test_failed_startup_releases_resources_and_preserves_failure(monkeypat
     elif stage in ("cache", "cancel"):
         init_app.cache_util.init.side_effect = failure
     else:
-        init_app.FastAPILimiter.init.side_effect = failure
+        init_app.init_rate_limiter.side_effect = failure
     with pytest.raises(asyncio.CancelledError if stage == "cancel" else SystemExit) as caught:
         async with init_app.lifespan(app):
             pytest.fail("failed startup must not serve requests")
@@ -79,7 +79,7 @@ async def test_failed_startup_releases_resources_and_preserves_failure(monkeypat
     if stage in ("cache", "limiter", "cancel"):
         init_app.cache_util.clear.assert_awaited_once()
     if stage == "limiter":
-        init_app.FastAPILimiter.close.assert_awaited_once()
+        init_app.close_rate_limiter.assert_awaited_once()
 
 
 @pytest.mark.parametrize("body_failure", [False, True])
@@ -96,7 +96,7 @@ async def test_shutdown_failures_do_not_skip_remaining_resources(lifecycle_resou
     if body_failure:
         assert caught.value is failure
     init_app.cache_util.clear.assert_awaited_once()
-    init_app.FastAPILimiter.close.assert_awaited_once()
+    init_app.close_rate_limiter.assert_awaited_once()
     assert events.await_args.kwargs["status"] is False
     engine.dispose.assert_awaited_once()
 

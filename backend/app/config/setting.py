@@ -106,6 +106,8 @@ class Settings(BaseSettings):
     LOGIN_FAILURE_WINDOW_SECONDS: int = 15 * 60
     LOGIN_MAX_FAILURES: int = 5
     LOGIN_LOCK_SECONDS: int = 15 * 60
+    LOGIN_IP_RATE_LIMITER_TIMES: int = 20
+    LOGIN_IP_RATE_LIMITER_SECONDS: int = 900
     LOGIN_CAPTCHA_AFTER_FAILURES: int = 3
 
     # ================================================= #

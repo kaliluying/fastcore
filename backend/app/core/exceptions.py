@@ -1,4 +1,5 @@
 import traceback
+from collections.abc import Mapping
 from typing import Any
 
 from fastapi import FastAPI, Request, status
@@ -20,6 +21,7 @@ class CustomException(Exception):
         status_code: int = status.HTTP_500_INTERNAL_SERVER_ERROR,
         data: Any | None = None,
         success: bool = False,
+        headers: Mapping[str, str] | None = None,
     ) -> None:
         super().__init__(msg)
         self.status_code = status_code
@@ -27,6 +29,7 @@ class CustomException(Exception):
         self.msg = msg
         self.data = data
         self.success = success
+        self.headers = dict(headers) if headers is not None else None
 
     def __str__(self) -> str:
         return self.msg
@@ -61,7 +64,7 @@ def handle_exception(app: FastAPI) -> None:
             exc.msg,
             exc.data,
         )
-        return ErrorResponse(msg=exc.msg, code=exc.code, status_code=exc.status_code)
+        return ErrorResponse(msg=exc.msg, code=exc.code, status_code=exc.status_code, headers=exc.headers)
 
     @app.exception_handler(HTTPException)
     async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:

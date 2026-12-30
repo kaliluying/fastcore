@@ -24,6 +24,7 @@ from app.core.base_schema import (
 )
 from app.core.client_ip import get_client_ip
 from app.core.exceptions import CustomException
+from app.core.http_limit import memory_fallback_hit
 from app.core.logger import logger
 from app.core.redis_crud import RedisCURD
 from app.core.security import (
@@ -137,6 +138,83 @@ def _login_account_lock_key(username: str) -> str:
     return f"auth:login:account-lock:{_login_account_digest(username)}"
 
 
+def _login_ip_rate_key(request_ip: str) -> str:
+    """只按 IP 取 SHA-256 哈希，防止同一 IP 换账号撞库。"""
+    return f"auth:login:ip-rate:{_login_digest(request_ip.strip())}"
+
+
+_LOGIN_IP_INCR_SCRIPT = """
+local count = redis.call('INCR', KEYS[1])
+local ttl = redis.call('TTL', KEYS[1])
+if count == 1 or ttl == -1 then
+    redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+    ttl = tonumber(ARGV[1])
+end
+return {count, ttl}
+"""
+
+
+async def _incr_login_ip_counter(redis: Redis, key: str, seconds: int) -> tuple[int, int]:
+    """原子执行 INCR 并在首次或 ttl==-1 时补齐 EXPIRE，避免永久锁死 IP。"""
+    try:
+        result = await redis.eval(_LOGIN_IP_INCR_SCRIPT, 1, key, str(seconds))  # pyright: ignore[reportGeneralTypeIssues]
+        if isinstance(result, (list, tuple)) and len(result) == 2:
+            count = int(result[0])
+            ttl = int(result[1])
+            return count, ttl
+    except Exception as exc:
+        err_text = str(exc).lower()
+        unsupported = isinstance(exc, (AttributeError, NotImplementedError, TypeError)) or (
+            "unknown command" in err_text and "eval" in err_text
+        )
+        if not unsupported:
+            raise
+
+    # 兼容不支持 Lua eval 的轻量测试替身（如未装 lupa 的 fakeredis）。
+    count = int(await redis.incr(key))
+    ttl = -1
+    if hasattr(redis, "ttl"):
+        raw_ttl = await redis.ttl(key)
+        if isinstance(raw_ttl, int):
+            ttl = raw_ttl
+    if count == 1 or ttl == -1:
+        await redis.expire(key, seconds)
+        ttl = seconds
+    return count, ttl
+
+
+async def _enforce_login_ip_rate_limit(redis: Redis, request_ip: str) -> None:
+    """强制执行纯 IP 维度登录速率限制；Redis 异常时走进程内有界内存兜底。"""
+    times = settings.LOGIN_IP_RATE_LIMITER_TIMES
+    seconds = settings.LOGIN_IP_RATE_LIMITER_SECONDS
+    if times <= 0 or seconds <= 0:
+        return
+    key = _login_ip_rate_key(request_ip)
+    try:
+        count, ttl = await _incr_login_ip_counter(redis, key, seconds)
+        if count > times:
+            retry_after = ttl if ttl > 0 else seconds
+            raise CustomException(
+                msg="登录请求过于频繁，请稍后再试",
+                status_code=429,
+                data={"Retry-After": str(retry_after)},
+                headers={"Retry-After": str(retry_after)},
+            )
+    except CustomException:
+        raise
+    except Exception as exc:
+        logger.warning("登录 IP 限流 Redis 异常，切换进程内兜底: {}: {}", type(exc).__name__, exc)
+        allowed, retry_after_ms = memory_fallback_hit(key, times, seconds)
+        if not allowed:
+            retry_after = max(1, (retry_after_ms + 999) // 1000)
+            raise CustomException(
+                msg="登录请求过于频繁，请稍后再试",
+                status_code=429,
+                data={"Retry-After": str(retry_after)},
+                headers={"Retry-After": str(retry_after)},
+            )
+
+
 async def _read_counter(redis: Redis, key: str) -> int:
     value = await RedisCURD(redis).get(key)
     if isinstance(value, bytes):
@@ -220,6 +298,7 @@ class LoginService:
         """用户认证。"""
         _login_os, _login_browser = _parse_user_agent(request.headers.get("user-agent") or "")
         request_ip = _resolve_request_ip(request)
+        await _enforce_login_ip_rate_limit(redis, request_ip)
         login_location = await IpLocalUtil.resolve_location_for_log(request_ip)
         _login_username = login_form.username
 

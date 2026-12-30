@@ -278,20 +278,21 @@ _mock_redis.info = AsyncMock(side_effect=_redis_info)
 _mock_redis.dbsize = AsyncMock(side_effect=_redis_dbsize)
 
 # RateLimiter → no-op（需匹配 FastAPI 依赖注入签名）
-from fastapi_limiter.depends import RateLimiter
 from starlette.requests import Request
 from starlette.responses import Response
 
+from app.core.http_limit import RateLimiter
 
-async def _noop_rate_limit(request: Request, response: Response) -> None:
+
+async def _noop_rate_limit(self, request: Request, response: Response) -> None:
     pass
 
 
 ORIGINAL_RATE_LIMITER_CALL = RateLimiter.__call__
 _CONFTEST_PATCHES: list[Any] = [
     patch("redis.asyncio.Redis.from_url", return_value=_mock_redis),
-    patch("app.init_app.FastAPILimiter.init", new=AsyncMock()),
-    patch("app.init_app.FastAPILimiter.close", new=AsyncMock()),
+    patch("app.init_app.init_rate_limiter", new=AsyncMock()),
+    patch("app.init_app.close_rate_limiter", new=AsyncMock()),
     patch.object(RateLimiter, "__call__", _noop_rate_limit),
 ]
 for _patcher in _CONFTEST_PATCHES:

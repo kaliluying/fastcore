@@ -10,8 +10,6 @@ from fastapi.concurrency import asynccontextmanager
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html, get_swagger_ui_oauth2_redirect_html
 from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi_limiter import FastAPILimiter
-from fastapi_limiter.depends import RateLimiter
 
 from app.core import cache_util
 
@@ -19,7 +17,7 @@ from .common.enums import EnvironmentEnum
 from .config.path_conf import BASE_DIR
 from .config.setting import settings
 from .core.exceptions import handle_exception
-from .core.http_limit import http_limit_callback, rate_limit_identifier
+from .core.http_limit import RateLimiter, close_rate_limiter, init_rate_limiter
 from .core.logger import logger
 from .core.modules import get_module_routers, run_module_hooks
 from .core.redis_crud import RedisCURD
@@ -141,11 +139,9 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[Any, Any]:
             await cache_util.init(redis=app.state.redis)
             logger.info("✅ fastcore-cache 初始化完成")
             limiter_attempted = True
-            await FastAPILimiter.init(
-                redis=app.state.redis,
+            await init_rate_limiter(
+                app.state.redis,
                 prefix=settings.REQUEST_LIMITER_REDIS_PREFIX,
-                identifier=rate_limit_identifier,
-                http_callback=http_limit_callback,
             )
             logger.info("✅ 请求限流器初始化完成")
         except Exception as error:
@@ -173,7 +169,7 @@ async def lifespan(app: FastAPI) -> AsyncGenerator[Any, Any]:
         if cache_attempted:
             cleanups.append(("fastcore-cache", cache_util.clear))
         if limiter_attempted:
-            cleanups.append(("请求限流器", FastAPILimiter.close))
+            cleanups.append(("请求限流器", close_rate_limiter))
         if events_attempted and getattr(app.state, "redis", None) is not None:
             cleanups.append(
                 (

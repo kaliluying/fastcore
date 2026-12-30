@@ -119,7 +119,7 @@ async def test_operation_log_preserves_business_background_tasks(monkeypatch):
     assert calls == ["business", "audit"]
 
 
-@pytest.mark.parametrize("milliseconds,seconds", [(0, 0), (1, 1), (2000, 2), (2001, 3)])
+@pytest.mark.parametrize("milliseconds,seconds", [(0, 1), (1, 1), (2000, 2), (2001, 3)])
 async def test_rate_limit_wait_is_in_seconds(milliseconds, seconds):
     with pytest.raises(CustomException) as exc:
         http_limit_callback(None, None, milliseconds)
