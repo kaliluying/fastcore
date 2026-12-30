@@ -15,6 +15,7 @@ annotated-types==0.8.0
 anyio==4.16.0
     # via
     #   backend
+    #   fastapi
     #   httpx
     #   starlette
     #   watchfiles
@@ -42,11 +43,11 @@ email-validator==2.4.0
     # via backend
 et-xmlfile==2.0.0
     # via openpyxl
-fastapi==0.136.3
+fastapi==0.170.3
     # via
     #   backend
     #   fastapi-limiter
-fastapi-limiter==0.1.6
+fastapi-limiter==0.2.0
     # via backend
 greenlet==3.5.6
     # via backend
@@ -77,6 +78,8 @@ mdurl==0.1.2
     # via markdown-it-py
 openpyxl==3.1.5
     # via backend
+opentelemetry-api==1.45.1
+    # via fastapi
 pillow==12.3.0
     # via backend
 psycopg==3.3.11
@@ -103,6 +106,10 @@ pyjwt==2.15.1
     # via backend
 pymysql==1.2.4
     # via backend
+pyrate-limiter==4.6.0
+    # via
+    #   backend
+    #   fastapi-limiter
 python-dotenv==1.2.4
     # via
     #   backend
@@ -115,7 +122,7 @@ pyyaml==6.0.3
 redis==8.2.1
     # via
     #   backend
-    #   fastapi-limiter
+    #   pyrate-limiter
 rich==15.0.0
     # via
     #   backend
@@ -137,6 +144,7 @@ typing-extensions==4.16.0
     #   alembic
     #   anyio
     #   fastapi
+    #   opentelemetry-api
     #   psycopg
     #   pydantic
     #   pydantic-core

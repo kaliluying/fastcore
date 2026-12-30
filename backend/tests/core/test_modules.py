@@ -35,9 +35,21 @@ def test_registry_rejects_duplicate_names(monkeypatch):
         modules.get_modules.cache_clear()
 
 
+def _collect_route_paths(routes) -> list[str]:
+    paths: list[str] = []
+    for route in routes:
+        if hasattr(route, "effective_route_contexts"):
+            paths.extend(ctx.path for ctx in route.effective_route_contexts())
+        elif hasattr(route, "path"):
+            paths.append(route.path)
+    return paths
+
+
 def test_production_hides_demo_routes_and_seeds_but_preserves_schema(monkeypatch):
     monkeypatch.setattr(modules.settings, "ENVIRONMENT", EnvironmentEnum.PROD)
-    assert not any(route.path.startswith("/demo") for router in modules.get_module_routers() for route in router.routes)
+    assert not any(
+        path.startswith("/demo") for router in modules.get_module_routers() for path in _collect_route_paths(router.routes)
+    )
     assert not any(menu.get("route_name") == "Demo" for menu in get_seed_data("platform_menu"))
     assert "demo_category" in {model.__tablename__ for model in modules.get_module_models()}
     assert not modules.menu_is_active(permission="module_demo:category:query", route_name="DemoCategory")

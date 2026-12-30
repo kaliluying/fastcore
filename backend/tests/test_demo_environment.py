@@ -15,12 +15,22 @@ from app.init_app import register_routers
 from app.scripts.initialize import InitializeData
 
 
+def _collect_route_paths(routes) -> set[str]:
+    paths: set[str] = set()
+    for route in routes:
+        if hasattr(route, "effective_route_contexts"):
+            paths.update(ctx.path for ctx in route.effective_route_contexts())
+        elif hasattr(route, "path"):
+            paths.add(route.path)
+    return paths
+
+
 @pytest.mark.parametrize("environment", [EnvironmentEnum.DEV, EnvironmentEnum.PROD])
 def test_demo_routes_follow_environment(monkeypatch, environment):
     monkeypatch.setattr(settings, "ENVIRONMENT", environment)
     app = FastAPI()
     register_routers(app)
-    paths = {route.path for route in app.routes}
+    paths = _collect_route_paths(app.routes)
     assert ("/demo/category/list" in paths) == (environment == EnvironmentEnum.DEV)
     assert "/system/user/current/info" in paths
     assert "/ai/chat/ai-chat" in paths

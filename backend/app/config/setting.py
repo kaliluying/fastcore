@@ -194,7 +194,6 @@ class Settings(BaseSettings):
         "PUT",
         "PATCH",
         "DELETE",
-        "HEAD",
         "OPTIONS",
     ]  # 需要记录的请求方法
 

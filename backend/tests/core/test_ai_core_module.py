@@ -9,13 +9,23 @@ from app.core.plugins import get_ai_routers
 from app.scripts.initialize import get_seed_data
 
 
+def _collect_route_paths(routes) -> list[str]:
+    paths: list[str] = []
+    for route in routes:
+        if hasattr(route, "effective_route_contexts"):
+            paths.extend(ctx.path for ctx in route.effective_route_contexts())
+        elif hasattr(route, "path"):
+            paths.append(route.path)
+    return paths
+
+
 def test_ai_routes_are_registered_even_when_legacy_switch_is_false(monkeypatch):
     """The former AI_ENABLE switch must not disable the core AI routes."""
     monkeypatch.setenv("AI_ENABLE", "false")
 
     routers = get_ai_routers()
 
-    assert any(route.path.startswith("/ai") for router in routers for route in router.routes)
+    assert any(path.startswith("/ai") for router in routers for path in _collect_route_paths(router.routes))
 
 
 def test_core_application_always_registers_ai_routes(monkeypatch):
@@ -25,7 +35,7 @@ def test_core_application_always_registers_ai_routes(monkeypatch):
     monkeypatch.setenv("AI_ENABLE", "false")
     app = create_app()
 
-    assert any(route.path.startswith("/ai") for route in app.routes)
+    assert any(path.startswith("/ai") for path in _collect_route_paths(app.routes))
 
 
 def test_ai_seed_data_is_part_of_the_core_runtime():

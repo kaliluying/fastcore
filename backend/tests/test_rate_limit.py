@@ -325,10 +325,16 @@ async def test_init_app_registers_rate_limiter_and_exempts_health_router(monkeyp
     app.state.redis = FakeAsyncRedis(decode_responses=True)
     init_app.register_routers(app)
     await app.state.redis.aclose()
-    health_routes = [r for r in app.routes if getattr(r, "path", "").startswith("/common/health")]
+    route_entries: list[tuple[str, list]] = []
+    for route in app.routes:
+        if hasattr(route, "effective_route_contexts"):
+            route_entries.extend((ctx.path, list(ctx.dependencies)) for ctx in route.effective_route_contexts())
+        elif hasattr(route, "path"):
+            route_entries.append((route.path, list(getattr(route, "dependencies", []))))
+    health_routes = [(path, deps) for path, deps in route_entries if path.startswith("/common/health")]
     assert health_routes
-    for route in health_routes:
-        assert not any(isinstance(dep.call, RateLimiter) for dep in getattr(route, "dependencies", []))
+    for _path, deps in health_routes:
+        assert not any(isinstance(getattr(dep, "dependency", None), RateLimiter) for dep in deps)
 
 
 def test_http_limit_callback_zero_expire_returns_at_least_one_second():
@@ -450,3 +456,66 @@ async def test_authenticate_user_enforces_ip_rate_limit_before_db_and_heals_ttl(
     assert exc_info.value.headers is not None
     assert 0 < int(exc_info.value.headers["Retry-After"]) <= 900
     assert redis.eval_calls == 2
+
+
+@pytest.mark.asyncio
+async def test_auto_head_route_skips_operation_log_and_respects_read_rate_limit(monkeypatch):
+    from fastapi import APIRouter
+
+    from app.core import router_class
+
+    assert "HEAD" not in settings.OPERATION_RECORD_METHOD
+    _restore_real_rate_limiter_call(monkeypatch)
+    monkeypatch.setattr(router_class.settings, "OPERATION_LOG_RECORD", True)
+    writer = AsyncMock()
+    monkeypatch.setattr(router_class, "_write_operation_log_async", writer)
+
+    redis = _FakeLuaRedis()
+    await init_rate_limiter(redis, prefix="test:rl:head:")
+    try:
+        app = FastAPI()
+        handle_exception(app)
+        router = APIRouter(route_class=router_class.OperationLogRoute, dependencies=[Depends(RateLimiter(times=1, seconds=10))])
+
+        @router.get("/probe")
+        async def probe():
+            return {"ok": True}
+
+        app.include_router(router)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            first = await client.head("/probe")
+            assert first.status_code == 200
+            assert first.content == b""
+            assert writer.await_count == 0
+
+            # 正常情况下受限流约束（第 2 次触发 429 且透传 Retry-After）
+            limited = await client.head("/probe")
+            assert limited.status_code == 429
+            assert int(limited.headers["retry-after"]) >= 1
+            assert writer.await_count == 0
+    finally:
+        await close_rate_limiter()
+
+    # Redis 故障时 HEAD 属于只读方法，按 fail-open 放行且仍不写操作日志
+    broken_redis = SimpleNamespace(
+        script_load=AsyncMock(return_value="fakehash"),
+        evalsha=AsyncMock(side_effect=ConnectionError("redis down")),
+        expire=AsyncMock(side_effect=ConnectionError("redis down")),
+    )
+    await init_rate_limiter(broken_redis, prefix="test:rl:head:down:")
+    try:
+        app = FastAPI()
+        handle_exception(app)
+        router = APIRouter(route_class=router_class.OperationLogRoute, dependencies=[Depends(RateLimiter(times=1, seconds=10))])
+
+        @router.get("/probe")
+        async def probe():
+            return {"ok": True}
+
+        app.include_router(router)
+        async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://test") as client:
+            assert (await client.head("/probe")).status_code == 200
+            assert (await client.head("/probe")).status_code == 200
+            assert writer.await_count == 0
+    finally:
+        await close_rate_limiter()
