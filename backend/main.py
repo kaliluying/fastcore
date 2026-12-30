@@ -99,6 +99,7 @@ def run(
         app="main:create_app",
         host=settings.SERVER_HOST,
         port=settings.SERVER_PORT,
+        root_path=settings.ROOT_PATH,
         reload=env.value == EnvironmentEnum.DEV.value,
         reload_dirs=["app"] if env.value == EnvironmentEnum.DEV.value else None,
         reload_includes=["main.py"] if env.value == EnvironmentEnum.DEV.value else None,

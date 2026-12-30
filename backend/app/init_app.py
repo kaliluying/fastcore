@@ -5,7 +5,7 @@ from contextlib import suppress
 from typing import Any
 from uuid import uuid4
 
-from fastapi import Depends, FastAPI
+from fastapi import Depends, FastAPI, Request
 from fastapi.concurrency import asynccontextmanager
 from fastapi.openapi.docs import get_redoc_html, get_swagger_ui_html, get_swagger_ui_oauth2_redirect_html
 from fastapi.responses import HTMLResponse
@@ -228,27 +228,33 @@ def register_files(app: FastAPI) -> None:
 
 def reset_api_docs(app: FastAPI) -> None:
     swagger_ui_redirect_url = str(app.swagger_ui_oauth2_redirect_url)
-    root_openapi_url = str(app.root_path) + str(app.openapi_url)
+    openapi_url = str(app.openapi_url)
+
+    def _resolve_root_path(request: Request) -> str:
+        scope_root_path = str(request.scope.get("root_path", "")).rstrip("/")
+        return scope_root_path or settings.ROOT_PATH.rstrip("/")
 
     @app.get(swagger_ui_redirect_url, include_in_schema=False)
     async def swagger_ui_redirect():
         return get_swagger_ui_oauth2_redirect_html()
 
     @app.get(settings.DOCS_URL, include_in_schema=False)
-    async def custom_swagger_ui_html() -> HTMLResponse:
+    async def custom_swagger_ui_html(request: Request) -> HTMLResponse:
+        root_path = _resolve_root_path(request)
         return get_swagger_ui_html(
-            openapi_url=root_openapi_url,
+            openapi_url=f"{root_path}{openapi_url}",
             title=app.title + " - Swagger UI",
-            oauth2_redirect_url=app.swagger_ui_oauth2_redirect_url,
+            oauth2_redirect_url=f"{root_path}{swagger_ui_redirect_url}",
             swagger_js_url=settings.SWAGGER_JS_URL,
             swagger_css_url=settings.SWAGGER_CSS_URL,
             swagger_favicon_url=settings.FAVICON_URL,
         )
 
     @app.get(settings.REDOC_URL, include_in_schema=False)
-    async def custom_redoc_html():
+    async def custom_redoc_html(request: Request):
+        root_path = _resolve_root_path(request)
         return get_redoc_html(
-            openapi_url=root_openapi_url,
+            openapi_url=f"{root_path}{openapi_url}",
             title=app.title + " - ReDoc",
             redoc_js_url=settings.REDOC_JS_URL,
             redoc_favicon_url=settings.FAVICON_URL,
