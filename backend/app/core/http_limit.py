@@ -190,6 +190,11 @@ async def close_rate_limiter() -> None:
     _redis_script_hash = None
 
 
+def get_redis_client() -> Any | None:
+    """返回已初始化的限流器 Redis 客户端（未初始化时为 None）。"""
+    return _redis_client
+
+
 def _build_redis_bucket_key(times: int, seconds: int, identifier: str) -> str:
     digest = hashlib.sha256(f"{times}:{seconds}:{identifier}".encode()).hexdigest()
     return f"{_redis_prefix}{digest}"

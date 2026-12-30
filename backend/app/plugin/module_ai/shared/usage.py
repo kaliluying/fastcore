@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 from collections.abc import AsyncGenerator, Awaitable, Callable
 from contextlib import asynccontextmanager, contextmanager, nullcontext
 from contextvars import ContextVar
@@ -17,12 +18,117 @@ from sqlalchemy.exc import IntegrityError
 
 from app.core.database import async_db_session, execute_dml
 from app.core.exceptions import CustomException
+from app.core.http_limit import get_redis_client, memory_fallback_hit
 from app.core.logger import logger
+from app.plugin.module_ai.config import settings as ai_settings
 
 from .usage_model import AiUsageDailyModel, AiUsageQuotaModel, AiUsageRecordModel
 
 _usage_owner: ContextVar[tuple[int, str] | None] = ContextVar("ai_usage_owner", default=None)
 _before_send: ContextVar[Callable[[], Awaitable[None]] | None] = ContextVar("ai_before_send", default=None)
+
+AI_QPS_WINDOW_SECONDS = 60
+_AI_QPS_INCR_SCRIPT = """
+local count = redis.call('INCR', KEYS[1])
+local ttl = redis.call('TTL', KEYS[1])
+if count == 1 or ttl == -1 then
+    redis.call('EXPIRE', KEYS[1], tonumber(ARGV[1]))
+    ttl = tonumber(ARGV[1])
+end
+return {count, ttl}
+"""
+_last_qps_warn_at: float = 0.0
+_QPS_WARN_INTERVAL_SECONDS = 30.0
+
+
+def _ai_qps_key(user_id: int) -> str:
+    digest = hashlib.sha256(str(int(user_id)).encode("utf-8")).hexdigest()
+    return f"ai:qps:{digest}"
+
+
+def _warn_qps_fallback(message: str, exc: BaseException | None = None) -> None:
+    global _last_qps_warn_at
+    now = monotonic()
+    if now - _last_qps_warn_at < _QPS_WARN_INTERVAL_SECONDS:
+        return
+    _last_qps_warn_at = now
+    if exc is not None:
+        logger.warning("{}: {}: {}", message, type(exc).__name__, exc)
+    else:
+        logger.warning("{}", message)
+
+
+def _get_qps_redis() -> Any | None:
+    return get_redis_client()
+
+
+async def _incr_ai_qps_counter(redis: Any, key: str, seconds: int) -> tuple[int, int]:
+    """原子执行 INCR 并在首次或 ttl==-1 时补齐 EXPIRE，避免永久锁死用户。"""
+    try:
+        result = await redis.eval(_AI_QPS_INCR_SCRIPT, 1, key, str(seconds))
+        if isinstance(result, (list, tuple)) and len(result) == 2:
+            return int(result[0]), int(result[1])
+    except Exception as exc:
+        err_text = str(exc).lower()
+        unsupported = isinstance(exc, (AttributeError, NotImplementedError, TypeError)) or (
+            "unknown command" in err_text and "eval" in err_text
+        )
+        if not unsupported:
+            raise
+
+    # 兼容不支持 Lua eval 的轻量测试替身（如未装 lupa 的 fakeredis）。
+    count = int(await redis.incr(key))
+    ttl = -1
+    if hasattr(redis, "ttl"):
+        raw_ttl = await redis.ttl(key)
+        if isinstance(raw_ttl, int):
+            ttl = raw_ttl
+    if count == 1 or ttl == -1:
+        await redis.expire(key, seconds)
+        ttl = seconds
+    return count, ttl
+
+
+def _raise_ai_rate_limited(retry_after: int) -> None:
+    seconds = max(1, int(retry_after))
+    retry_after_str = str(seconds)
+    raise CustomException(
+        msg="AI 调用过于频繁，请稍后重试",
+        status_code=429,
+        data={
+            "error_code": "ai_rate_limited",
+            "Retry-After": retry_after_str,
+            "retry_after": seconds,
+        },
+        headers={"Retry-After": retry_after_str},
+    )
+
+
+async def enforce_ai_qps_limit(user_id: int) -> None:
+    """在扣减 DB 自然日配额前校验按用户维度的分钟级 QPS 限流。"""
+    limit = int(ai_settings.AI_QPS_LIMIT_PER_MIN)
+    if limit <= 0:
+        return
+    seconds = AI_QPS_WINDOW_SECONDS
+    key = _ai_qps_key(user_id)
+    redis = _get_qps_redis()
+    if redis is None:
+        _warn_qps_fallback("AI QPS 限流未获取到 Redis 客户端，切换进程内有界内存兜底")
+        allowed, retry_after_ms = memory_fallback_hit(key, limit, seconds)
+        if not allowed:
+            _raise_ai_rate_limited((retry_after_ms + 999) // 1000)
+        return
+    try:
+        count, ttl = await _incr_ai_qps_counter(redis, key, seconds)
+        if count > limit:
+            _raise_ai_rate_limited(ttl if ttl > 0 else seconds)
+    except CustomException:
+        raise
+    except Exception as exc:
+        _warn_qps_fallback("AI QPS 限流 Redis 异常，切换进程内有界内存兜底", exc)
+        allowed, retry_after_ms = memory_fallback_hit(key, limit, seconds)
+        if not allowed:
+            _raise_ai_rate_limited((retry_after_ms + 999) // 1000)
 
 
 @contextmanager
@@ -76,6 +182,7 @@ async def reserve_call(config: Any, purpose: str) -> int:
     if owner is None:
         raise CustomException(msg="模型调用缺少用户身份", status_code=403)
     user_id, scope = owner
+    await enforce_ai_qps_limit(user_id)
     day = usage_day()
     async with async_db_session() as db, db.begin():
         # 在保存点内尝试创建；唯一键使并发的首次调用串行执行。

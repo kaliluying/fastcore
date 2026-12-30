@@ -8,7 +8,7 @@ from functools import lru_cache
 from typing import Any, Literal, cast
 from urllib.parse import urlparse
 
-from pydantic import model_validator
+from pydantic import Field, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.config.path_conf import BASE_DIR, ENV_DIR
@@ -42,6 +42,9 @@ class AiPluginSettings(BaseSettings):
     S3_BASE_URL: str = ""
     S3_ACCESS_KEY_ID: str = ""
     S3_ACCESS_KEY_SECRET: str = ""
+    AI_QPS_LIMIT_PER_MIN: int = Field(default=10, ge=0)
+    AI_MAX_CONCURRENT_GLOBAL: int = Field(default=8, ge=0)
+    AI_MAX_CONCURRENT_PER_USER: int = Field(default=2, ge=0)
 
     @model_validator(mode="after")
     def validate_storage_settings(self) -> "AiPluginSettings":

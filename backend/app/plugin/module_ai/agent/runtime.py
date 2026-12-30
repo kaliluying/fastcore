@@ -37,6 +37,7 @@ from app.core.dependencies import _build_permission_map, _check_token_online, _l
 from app.core.exceptions import CustomException
 from app.core.logger import logger
 from app.core.security import verify_session_credentials
+from app.plugin.module_ai.config import settings as ai_settings
 from app.plugin.module_ai.shared.model_runtime import prepare_tool_model
 from app.plugin.module_ai.shared.runtime_logs import redact_log_text
 from app.plugin.module_ai.shared.tracing import ai_trace, get_current_trace_run_id, llm_trace_config
@@ -74,6 +75,56 @@ _inline_tasks: set[asyncio.Task] = set()
 _redis: Redis | None = None
 _worker_wakeup: asyncio.Event | None = None
 _run_subscribers: dict[str, set[asyncio.Queue[dict[str, Any]]]] = {}
+_active_global: int = 0
+_active_by_user: dict[int, int] = {}
+
+
+def _acquire_agent_slot(user_id: int) -> None:
+    """非阻塞原子准入检查：全局与单用户并发均通过后才占位，避免排队堆积内存。"""
+    global _active_global
+    max_global = int(ai_settings.AI_MAX_CONCURRENT_GLOBAL)
+    max_per_user = int(ai_settings.AI_MAX_CONCURRENT_PER_USER)
+    if max_global > 0 and _active_global >= max_global:
+        raise CustomException(
+            msg="当前 AI 并发请求已满，请稍后重试",
+            status_code=429,
+            data={"error_code": "agent_concurrency_limited", "Retry-After": "5", "retry_after": 5},
+            headers={"Retry-After": "5"},
+        )
+    user_active = _active_by_user.get(user_id, 0)
+    if max_per_user > 0 and user_active >= max_per_user:
+        raise CustomException(
+            msg="您当前并发进行的 AI 任务过多，请等待完成后重试",
+            status_code=429,
+            data={"error_code": "agent_user_concurrency_limited", "Retry-After": "5", "retry_after": 5},
+            headers={"Retry-After": "5"},
+        )
+    _active_global += 1
+    _active_by_user[user_id] = user_active + 1
+
+
+def _release_agent_slot(user_id: int) -> None:
+    """严格归还并发占位；用户计数归零时移除键，防止字典泄漏。"""
+    global _active_global
+    if _active_global > 0:
+        _active_global -= 1
+    remaining = _active_by_user.get(user_id, 0) - 1
+    if remaining > 0:
+        _active_by_user[user_id] = remaining
+    else:
+        _active_by_user.pop(user_id, None)
+
+
+def get_agent_concurrency_stats() -> dict[str, Any]:
+    """返回当前进程内 Agent 并发占用快照（用于诊断与测试断言）。"""
+    return {"active_global": _active_global, "active_by_user": dict(_active_by_user)}
+
+
+def reset_agent_concurrency() -> None:
+    """重置进程内 Agent 并发计数（主要用于测试隔离）。"""
+    global _active_global
+    _active_global = 0
+    _active_by_user.clear()
 
 SYSTEM_PROMPT = (
     "你是后台诊断 Agent。围绕用户目标选择工具、多次查询并核对证据。"
@@ -1243,8 +1294,11 @@ async def run_agent_stream(
     allow_write_tools: bool = True,
 ) -> AsyncGenerator[dict[str, Any], None]:
     """在当前进程内执行已认领的任务并实时产出事件流，供统一对话 SSE 直连。"""
+    user_id = int(run.user_id)
+    _acquire_agent_slot(user_id)
     queue: asyncio.Queue[dict[str, Any] | None] = asyncio.Queue(maxsize=16)
     closed = False
+    task: asyncio.Task[None] | None = None
 
     async def on_event(event: dict[str, Any]) -> None:
         if not closed:
@@ -1258,10 +1312,10 @@ async def run_agent_stream(
                 with suppress(asyncio.QueueFull):
                     queue.put_nowait(None)
 
-    task = asyncio.create_task(runner(), name=f"chat-agent-{run.run_id[:8]}")
-    _inline_tasks.add(task)
-    task.add_done_callback(_inline_tasks.discard)
     try:
+        task = asyncio.create_task(runner(), name=f"chat-agent-{run.run_id[:8]}")
+        _inline_tasks.add(task)
+        task.add_done_callback(_inline_tasks.discard)
         while True:
             event = await queue.get()
             if event is None:
@@ -1269,10 +1323,13 @@ async def run_agent_stream(
             yield event
     finally:
         closed = True
-        if not task.done():
-            task.cancel()
-            with anyio.CancelScope(shield=True):
-                await asyncio.gather(task, return_exceptions=True)
+        try:
+            if task is not None and not task.done():
+                task.cancel()
+                with anyio.CancelScope(shield=True):
+                    await asyncio.gather(task, return_exceptions=True)
+        finally:
+            _release_agent_slot(user_id)
 
 
 async def _worker(redis) -> None:
