@@ -48,6 +48,7 @@ class BM25KnowledgeIndex:
         self.schema = Schema(
             chunk_id=ID(stored=True, unique=True),
             content=TEXT(stored=True, analyzer=self._create_analyzer()),
+            display_content=STORED(),
             knowledge_base_id=ID(stored=True),
             document_id=ID(stored=True),
             chunk_index=STORED(),
@@ -101,29 +102,43 @@ class BM25KnowledgeIndex:
     async def add_chunks(
         self,
         chunks: list[dict[str, Any]],
+        *,
+        display_contents: list[str] | None = None,
     ) -> None:
         """批量添加文档块到BM25索引。
 
         Args:
             chunks: 文档块列表，每个元素包含:
                 - id: chunk主键
-                - content: 文本内容
+                - content: 索引文本内容（可含上下文前缀）
                 - knowledge_base_id: 知识库ID
                 - document_id: 文档ID
                 - chunk_index: 块索引
                 - file_name: 文件名
+            display_contents: 可选的展示用干净正文列表，与 chunks 一一对应；
+                未传时回落到对应 chunk["content"]，避免破坏存量调用方。
         """
         if not chunks:
             return
+        if display_contents is not None and len(display_contents) != len(chunks):
+            raise ValueError("display_contents length must match chunks length")
 
         def _write():
             ix = self._get_index()
             writer = ix.writer(timeout=10)
             try:
-                for chunk in chunks:
+                if "display_content" not in writer.schema:
+                    writer.add_field("display_content", STORED())
+                for idx, chunk in enumerate(chunks):
+                    display_text = (
+                        display_contents[idx]
+                        if display_contents is not None
+                        else chunk.get("display_content", chunk["content"])
+                    )
                     writer.add_document(
                         chunk_id=str(chunk["id"]),
                         content=chunk["content"],
+                        display_content=display_text,
                         knowledge_base_id=str(chunk["knowledge_base_id"]),
                         document_id=str(chunk["document_id"]),
                         chunk_index=chunk.get("chunk_index", 0),
@@ -213,15 +228,16 @@ class BM25KnowledgeIndex:
                 search_results = searcher.search(q, limit=top_k, filter=scope)
 
                 for hit in search_results:
+                    fields = hit.fields()
                     results.append(
                         {
-                            "chunk_id": hit["chunk_id"],
-                            "content": hit["content"],
+                            "chunk_id": fields["chunk_id"],
+                            "content": fields.get("display_content") or fields.get("content", ""),
                             "score": hit.score,
-                            "knowledge_base_id": int(hit["knowledge_base_id"]),
-                            "document_id": int(hit["document_id"]),
-                            "chunk_index": hit.get("chunk_index", 0),
-                            "file_name": hit.get("file_name", ""),
+                            "knowledge_base_id": int(fields["knowledge_base_id"]),
+                            "document_id": int(fields["document_id"]),
+                            "chunk_index": fields.get("chunk_index", 0),
+                            "file_name": fields.get("file_name", ""),
                         }
                     )
 

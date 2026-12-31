@@ -30,6 +30,11 @@ class AiPluginSettings(BaseSettings):
     LOCAL_EMBEDDING_MODEL: str = "BAAI/bge-small-zh-v1.5"
     LOCAL_EMBEDDING_CACHE_DIR: str = str(BASE_DIR / "data" / "fastembed")
     LOCAL_EMBEDDING_BATCH_SIZE: int = 8
+    CHUNK_SIZE: int = Field(default=1000, ge=100)
+    CHUNK_OVERLAP: int = Field(default=150, ge=0)
+    CHUNK_STRUCTURE_AWARE: bool = True
+    CHUNK_CONTEXTUAL_PREFIX: bool = True
+    CHUNK_CONTEXTUAL_PREFIX_MAX_CHARS: int = Field(default=160, ge=16, le=512)
     CHROMA_PERSIST_DIR: str = str(BASE_DIR / "data" / "chroma")
     CHROMA_COLLECTION_NAME: str = "knowledge_base"
     RETRIEVAL_MODE: Literal["vector", "bm25", "hybrid"] = "hybrid"
@@ -69,6 +74,12 @@ class AiPluginSettings(BaseSettings):
         if value is not None and not math.isfinite(value):
             raise ValueError("RERANK_MIN_SCORE 必须是有限数值")
         return value
+
+    @model_validator(mode="after")
+    def validate_chunk_settings(self) -> "AiPluginSettings":
+        if self.CHUNK_OVERLAP >= self.CHUNK_SIZE:
+            raise ValueError("CHUNK_OVERLAP 必须小于 CHUNK_SIZE")
+        return self
 
     @model_validator(mode="after")
     def validate_storage_settings(self) -> "AiPluginSettings":

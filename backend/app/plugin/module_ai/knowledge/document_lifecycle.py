@@ -33,7 +33,7 @@ from .extractors import DOCUMENT_FORMAT_LABEL, DocumentExtractionError, extract_
 from .model import KnowledgeBaseModel, KnowledgeDocumentModel
 from .schema import KnowledgeDocumentOutSchema
 from .storage import StoredUpload, get_s3_storage, normalize_object_key, storage_backend
-from .text_splitter import split_text
+from .text_splitter import format_chunk_with_context, split_text_structured
 
 UPLOAD_DIR = BASE_DIR / "storage" / "knowledge"
 INDEX_MAX_ATTEMPTS = 3
@@ -441,10 +441,30 @@ class KnowledgeDocumentLifecycle:
             finally:
                 if is_temp:
                     await anyio.to_thread.run_sync(partial(local_path.unlink, missing_ok=True))
-            chunks = split_text(text)
+            structured_chunks = split_text_structured(
+                text,
+                chunk_size=settings.CHUNK_SIZE,
+                overlap=settings.CHUNK_OVERLAP,
+                structure_aware=settings.CHUNK_STRUCTURE_AWARE,
+            )
+            chunks = [chunk.content for chunk in structured_chunks]
             if not chunks:
                 failure_message = "未提取到文字，请确认文档包含可复制的文本；扫描件请先识别文字后重新上传。"
                 raise CustomException(msg="document text is empty")
+
+            indexed_texts = (
+                [
+                    format_chunk_with_context(
+                        chunk.content,
+                        document_name=file_name,
+                        section_path=chunk.section_path,
+                        max_prefix_chars=settings.CHUNK_CONTEXTUAL_PREFIX_MAX_CHARS,
+                    )
+                    for chunk in structured_chunks
+                ]
+                if settings.CHUNK_CONTEXTUAL_PREFIX
+                else chunks
+            )
 
             now = datetime.now()
             stage = "index"
@@ -465,7 +485,8 @@ class KnowledgeDocumentLifecycle:
                 if self.embedding_client is None:
                     await sync_runtime_embedding_config()
                 embedding_client = await anyio.to_thread.run_sync(self._get_embedding_client)
-                embeddings = await embedding_client.embed_texts(chunks)
+                # 仅在 Embedding 与 BM25 索引文本中拼接上下文前缀，DB 与 Chroma 展示正文保持干净。
+                embeddings = await embedding_client.embed_texts(indexed_texts)
                 metadatas = [
                     build_chroma_metadata(
                         knowledge_base_id=knowledge_base_id,
@@ -485,16 +506,18 @@ class KnowledgeDocumentLifecycle:
                 await self.auth.db.commit()
 
             if retrieval_mode in ("hybrid", "bm25"):
+                # BM25 content 含上下文前缀；重建索引必须从原文件重新提取，勿直接从 DB content 回灌。
                 bm25_chunks = [
                     {
                         "id": chroma_ids[index],
                         "content": content,
+                        "display_content": chunks[index],
                         "knowledge_base_id": knowledge_base_id,
                         "document_id": document_id,
                         "chunk_index": index,
                         "file_name": file_name,
                     }
-                    for index, content in enumerate(chunks)
+                    for index, content in enumerate(indexed_texts)
                 ]
                 await self._update_index_claim(document_id, token, updated_time=datetime.now())
                 bm25_started = True
