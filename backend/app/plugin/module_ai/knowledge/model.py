@@ -64,11 +64,43 @@ class KnowledgeDocumentModel(ModelMixin, UserMixin):
     file_cleanup_paths: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True), default=None, nullable=True)
 
     knowledge_base: Mapped[KnowledgeBaseModel] = relationship("KnowledgeBaseModel", back_populates="documents")
+    parent_chunks: Mapped[list["KnowledgeParentChunkModel"]] = relationship(
+        "KnowledgeParentChunkModel",
+        back_populates="document",
+        cascade="all, delete-orphan",
+    )
     chunks: Mapped[list["KnowledgeChunkModel"]] = relationship(
         "KnowledgeChunkModel",
         back_populates="document",
         cascade="all, delete-orphan",
     )
+
+
+class KnowledgeParentChunkModel(ModelMixin, UserMixin):
+    """Parent-Child 父分块元数据与完整正文。"""
+
+    __tablename__ = "ai_knowledge_parent_chunk"
+    __table_args__ = {"comment": "AI knowledge parent chunk"}
+    __loader_options__: list[str] = ["document", "created_by", "updated_by", "deleted_by"]
+
+    knowledge_base_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("ai_knowledge_base.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    document_id: Mapped[int] = mapped_column(
+        Integer,
+        ForeignKey("ai_knowledge_document.id", ondelete="CASCADE"),
+        nullable=False,
+        index=True,
+    )
+    parent_index: Mapped[int] = mapped_column(Integer, nullable=False)
+    section_path: Mapped[str | None] = mapped_column(String(500), default=None, nullable=True)
+    content: Mapped[str] = mapped_column(Text, nullable=False)
+    token_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)
+
+    document: Mapped[KnowledgeDocumentModel] = relationship("KnowledgeDocumentModel", back_populates="parent_chunks")
 
 
 class KnowledgeChunkModel(ModelMixin, UserMixin):
@@ -90,6 +122,7 @@ class KnowledgeChunkModel(ModelMixin, UserMixin):
         nullable=False,
         index=True,
     )
+    parent_chunk_id: Mapped[int | None] = mapped_column(Integer, default=None, nullable=True, index=True)
     chunk_index: Mapped[int] = mapped_column(Integer, nullable=False)
     content: Mapped[str] = mapped_column(Text, nullable=False)
     token_count: Mapped[int] = mapped_column(Integer, default=0, server_default=text("0"), nullable=False)

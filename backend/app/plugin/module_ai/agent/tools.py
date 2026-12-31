@@ -79,15 +79,17 @@ def _result(
     source: str,
     summary: str,
     meta_list: list[dict[str, Any]] | None = None,
+    snippet_list: list[str] | None = None,
 ) -> dict:
     evidence, citations = [], []
     for index, (title, content) in enumerate(items, 1):
         citation_id = str(index)
+        snippet_source = snippet_list[index - 1] if snippet_list and index - 1 < len(snippet_list) else content
         evidence.append({"citation": citation_id, "content": _text(content, MAX_EVIDENCE_CHARS)})
         citation: dict[str, Any] = {
             "id": citation_id,
             "title": _text(title, MAX_TITLE_CHARS),
-            "snippet": _text(content, MAX_SNIPPET_CHARS),
+            "snippet": _text(snippet_source, MAX_SNIPPET_CHARS),
             "source": source,
         }
         if meta_list and index - 1 < len(meta_list):
@@ -177,12 +179,14 @@ async def search_knowledge(
     await _authorize_knowledge_access(auth, selected_ids)
     allowed_hits = [hit for hit in results[: data.top_k] if hit.metadata.get("knowledge_base_id") in ids]
     items = [(hit.metadata.get("file_name") or "知识库文档", hit.content) for hit in allowed_hits]
+    snippet_list = [getattr(hit, "matched_child_snippet", None) or hit.content for hit in allowed_hits]
     meta_list = [_extract_citation_meta(hit) for hit in allowed_hits]
     return _result(
         items,
         source="knowledge-base",
         summary=f"返回 {len(items)} 条所选知识库证据；正文与引用有长度上限，空结果不代表知识库中没有相关内容。",
         meta_list=meta_list,
+        snippet_list=snippet_list,
     )
 
 

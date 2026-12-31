@@ -29,6 +29,11 @@ def derive_chunker_version(
     structure_aware: bool | None = None,
     contextual_prefix: bool | None = None,
     max_prefix_chars: int | None = None,
+    parent_child_enabled: bool | None = None,
+    parent_chunk_size: int | None = None,
+    parent_chunk_overlap: int | None = None,
+    child_chunk_size: int | None = None,
+    child_chunk_overlap: int | None = None,
 ) -> str:
     """根据当前切块策略与参数派生稳定的短版本标识（不超过 64 字符）。"""
     if (
@@ -37,6 +42,7 @@ def derive_chunker_version(
         or structure_aware is None
         or contextual_prefix is None
         or max_prefix_chars is None
+        or parent_child_enabled is None
     ):
         from app.plugin.module_ai.config import settings
 
@@ -47,7 +53,42 @@ def derive_chunker_version(
         max_prefix_chars = (
             settings.CHUNK_CONTEXTUAL_PREFIX_MAX_CHARS if max_prefix_chars is None else max_prefix_chars
         )
+        parent_child_enabled = (
+            settings.PARENT_CHILD_ENABLED if parent_child_enabled is None else parent_child_enabled
+        )
+        if parent_child_enabled:
+            parent_chunk_size = settings.PARENT_CHUNK_SIZE if parent_chunk_size is None else parent_chunk_size
+            parent_chunk_overlap = (
+                settings.PARENT_CHUNK_OVERLAP if parent_chunk_overlap is None else parent_chunk_overlap
+            )
+            child_chunk_size = settings.CHILD_CHUNK_SIZE if child_chunk_size is None else child_chunk_size
+            child_chunk_overlap = (
+                settings.CHILD_CHUNK_OVERLAP if child_chunk_overlap is None else child_chunk_overlap
+            )
+    elif parent_child_enabled and (
+        parent_chunk_size is None
+        or parent_chunk_overlap is None
+        or child_chunk_size is None
+        or child_chunk_overlap is None
+    ):
+        from app.plugin.module_ai.config import settings
+
+        parent_chunk_size = settings.PARENT_CHUNK_SIZE if parent_chunk_size is None else parent_chunk_size
+        parent_chunk_overlap = (
+            settings.PARENT_CHUNK_OVERLAP if parent_chunk_overlap is None else parent_chunk_overlap
+        )
+        child_chunk_size = settings.CHILD_CHUNK_SIZE if child_chunk_size is None else child_chunk_size
+        child_chunk_overlap = settings.CHILD_CHUNK_OVERLAP if child_chunk_overlap is None else child_chunk_overlap
+
     mode = "struct" if structure_aware else "legacy"
+    if parent_child_enabled:
+        ctx_part = f"ctx1-p{max_prefix_chars}" if contextual_prefix else "ctx0"
+        return (
+            f"pc1-{mode}-{CHUNKER_SCHEMA_VERSION}"
+            f"-ps{parent_chunk_size}-po{parent_chunk_overlap}"
+            f"-cc{child_chunk_size}-co{child_chunk_overlap}"
+            f"-{ctx_part}"
+        )[:64]
     if contextual_prefix:
         return f"{mode}-{CHUNKER_SCHEMA_VERSION}-cs{chunk_size}-ov{overlap}-ctx1-p{max_prefix_chars}"[:64]
     return f"{mode}-{CHUNKER_SCHEMA_VERSION}-cs{chunk_size}-ov{overlap}-ctx0"[:64]
@@ -57,6 +98,25 @@ def derive_chunker_version(
 class StructuredChunk:
     """结构感知切块输出，保留当前所属标题路径。"""
 
+    content: str
+    section_path: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ParentChunkPiece:
+    """Parent-Child 父分块输出，携带顺序索引与标题路径。"""
+
+    parent_index: int
+    content: str
+    section_path: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True, slots=True)
+class ChildChunkPiece:
+    """Parent-Child 子分块输出，关联所属父分块索引与标题路径。"""
+
+    parent_index: int
+    chunk_index: int
     content: str
     section_path: tuple[str, ...] = ()
 
@@ -535,6 +595,93 @@ def split_text(
         chunk.content
         for chunk in split_text_structured(text, chunk_size=chunk_size, overlap=overlap, structure_aware=True)
     ]
+
+
+def _merge_section_paths(parent_path: tuple[str, ...], child_path: tuple[str, ...]) -> tuple[str, ...]:
+    """合并父子标题路径并避免连续或前缀重复。"""
+    if not child_path:
+        return parent_path
+    if not parent_path:
+        return child_path
+    if len(child_path) >= len(parent_path) and child_path[: len(parent_path)] == parent_path:
+        return child_path
+    merged: list[str] = list(parent_path)
+    for item in child_path:
+        if merged and merged[-1].lower() == item.lower():
+            continue
+        if item in merged:
+            continue
+        merged.append(item)
+    return tuple(merged)
+
+
+def split_text_parent_child(
+    text: str,
+    *,
+    parent_chunk_size: int = 2000,
+    parent_overlap: int = 200,
+    child_chunk_size: int = 400,
+    child_overlap: int = 80,
+    structure_aware: bool = True,
+) -> tuple[list[ParentChunkPiece], list[ChildChunkPiece]]:
+    """按 Parent-Child 两级策略切分文档，保留父子结构与标题层级路径。"""
+    _validate_split_args(parent_chunk_size, parent_overlap)
+    _validate_split_args(child_chunk_size, child_overlap)
+    if child_chunk_size >= parent_chunk_size:
+        raise ValueError("child_chunk_size must be less than parent_chunk_size")
+
+    stripped = text.strip()
+    if not stripped:
+        return [], []
+
+    parent_structured = split_text_structured(
+        stripped,
+        chunk_size=parent_chunk_size,
+        overlap=parent_overlap,
+        structure_aware=structure_aware,
+    )
+    parents: list[ParentChunkPiece] = []
+    children: list[ChildChunkPiece] = []
+    global_child_index = 0
+
+    for parent_index, parent_chunk in enumerate(parent_structured):
+        parents.append(
+            ParentChunkPiece(
+                parent_index=parent_index,
+                content=parent_chunk.content,
+                section_path=parent_chunk.section_path,
+            )
+        )
+        child_structured = split_text_structured(
+            parent_chunk.content,
+            chunk_size=child_chunk_size,
+            overlap=child_overlap,
+            structure_aware=structure_aware,
+        )
+        if not child_structured:
+            children.append(
+                ChildChunkPiece(
+                    parent_index=parent_index,
+                    chunk_index=global_child_index,
+                    content=parent_chunk.content,
+                    section_path=parent_chunk.section_path,
+                )
+            )
+            global_child_index += 1
+            continue
+        for child_chunk in child_structured:
+            merged_path = _merge_section_paths(parent_chunk.section_path, child_chunk.section_path)
+            children.append(
+                ChildChunkPiece(
+                    parent_index=parent_index,
+                    chunk_index=global_child_index,
+                    content=child_chunk.content,
+                    section_path=merged_path,
+                )
+            )
+            global_child_index += 1
+
+    return parents, children
 
 
 def _clean_context_label(value: str | None) -> str:

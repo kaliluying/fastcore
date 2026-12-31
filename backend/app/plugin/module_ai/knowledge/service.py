@@ -276,6 +276,10 @@ class KnowledgeService:
                 entry["bm25_rank"] = item.bm25_rank
             if item.rerank_score is not None:
                 entry["rerank_score"] = item.rerank_score
+            if item.matched_child_snippet is not None:
+                entry["matched_child_snippet"] = item.matched_child_snippet
+            if item.parent_chunk_index is not None:
+                entry["parent_chunk_index"] = item.parent_chunk_index
             payload_results.append(entry)
 
         payload: dict[str, Any] = {

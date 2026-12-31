@@ -233,10 +233,11 @@ def test_alembic_single_head_and_revision_chain() -> None:
     script = ScriptDirectory.from_config(config)
     heads = script.get_heads()
     assert len(heads) == 1
-    assert heads[0] == "20261231_knowledge_version_hash"
-    rev = script.get_revision(heads[0])
+    rev = script.get_revision("20261231_knowledge_version_hash")
     assert rev is not None
     assert rev.down_revision == "20261225_agent_chat_unification"
+    ancestors = {entry.revision for entry in script.iterate_revisions(heads[0], "base")}
+    assert "20261231_knowledge_version_hash" in ancestors
 
 
 def test_chroma_store_new_collection_uses_cosine_and_existing_is_untouched(monkeypatch, tmp_path: Path) -> None:

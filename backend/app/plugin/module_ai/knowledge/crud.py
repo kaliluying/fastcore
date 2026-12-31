@@ -7,8 +7,9 @@ from sqlalchemy import delete, func, select
 from app.core.base_crud import CRUDBase
 from app.core.base_schema import AuthSchema
 
-from .model import KnowledgeBaseModel, KnowledgeChunkModel, KnowledgeDocumentModel
+from .model import KnowledgeBaseModel, KnowledgeChunkModel, KnowledgeDocumentModel, KnowledgeParentChunkModel
 from .schema import KnowledgeBaseCreateSchema, KnowledgeBaseUpdateSchema
+from .text_splitter import ParentChunkPiece
 
 
 class KnowledgeBaseCRUD(CRUDBase[KnowledgeBaseModel, KnowledgeBaseCreateSchema, KnowledgeBaseUpdateSchema]):
@@ -101,6 +102,43 @@ class KnowledgeDocumentCRUD(CRUDBase[KnowledgeDocumentModel, Any, Any]):
         return obj
 
 
+class KnowledgeParentChunkCRUD(CRUDBase[KnowledgeParentChunkModel, Any, Any]):
+    def __init__(self, auth: AuthSchema) -> None:
+        super().__init__(model=KnowledgeParentChunkModel, auth=auth)
+
+    async def list_by_document(self, document_id: int) -> Sequence[KnowledgeParentChunkModel]:
+        return await self.get_list(search={"document_id": document_id}, order_by=[{"parent_index": "asc"}])
+
+    async def delete_by_document(self, document_id: int) -> None:
+        await self.db.execute(
+            delete(KnowledgeParentChunkModel).where(KnowledgeParentChunkModel.document_id == document_id)
+        )
+
+    async def replace_parent_chunks(
+        self,
+        *,
+        knowledge_base_id: int,
+        document_id: int,
+        parent_chunks: Sequence[ParentChunkPiece],
+    ) -> list[KnowledgeParentChunkModel]:
+        await self.delete_by_document(document_id)
+        objs = [
+            KnowledgeParentChunkModel(
+                knowledge_base_id=knowledge_base_id,
+                document_id=document_id,
+                parent_index=piece.parent_index,
+                section_path=(" > ".join(piece.section_path)[:500] if piece.section_path else None),
+                content=piece.content,
+                token_count=len(piece.content),
+                **({"created_id": self.auth.user.id} if self.auth and self.auth.user else {}),
+            )
+            for piece in parent_chunks
+        ]
+        self.db.add_all(objs)
+        await self.db.flush()
+        return objs
+
+
 class KnowledgeChunkCRUD(CRUDBase[KnowledgeChunkModel, Any, Any]):
     def __init__(self, auth: AuthSchema) -> None:
         super().__init__(model=KnowledgeChunkModel, auth=auth)
@@ -129,13 +167,17 @@ class KnowledgeChunkCRUD(CRUDBase[KnowledgeChunkModel, Any, Any]):
         document_id: int,
         chunks: list[str],
         chroma_ids: list[str],
+        parent_chunk_ids: Sequence[int | None] | None = None,
     ) -> list[KnowledgeChunkModel]:
+        if parent_chunk_ids is not None and len(parent_chunk_ids) != len(chunks):
+            raise ValueError("parent_chunk_ids length must match chunks length")
         await self.db.execute(delete(KnowledgeChunkModel).where(KnowledgeChunkModel.document_id == document_id))
 
         objs = [
             KnowledgeChunkModel(
                 knowledge_base_id=knowledge_base_id,
                 document_id=document_id,
+                parent_chunk_id=(parent_chunk_ids[index] if parent_chunk_ids is not None else None),
                 chunk_index=index,
                 content=content,
                 token_count=len(content),

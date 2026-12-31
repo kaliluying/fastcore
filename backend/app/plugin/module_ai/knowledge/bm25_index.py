@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import math
 import re
 from functools import lru_cache
 from pathlib import Path
@@ -33,30 +34,49 @@ class BM25KnowledgeIndex:
     - BM25检索：关键词精确匹配
     """
 
-    def __init__(self, index_dir: str | None = None, tokenizer: str | None = None) -> None:
+    def __init__(
+        self,
+        index_dir: str | None = None,
+        tokenizer: str | None = None,
+        filename_boost: float | None = None,
+    ) -> None:
         """初始化BM25索引。
 
         Args:
             index_dir: 索引存储目录，默认从配置读取
             tokenizer: 分词器类型，"char"(单字) 或 "jieba"(词组)，默认从配置读取
+            filename_boost: 文件名联合检索权重，默认从配置读取
         """
         self.index_dir = Path(index_dir or settings.BM25_INDEX_DIR or str(BASE_DIR / "data" / "bm25_index"))
         self.index_dir.mkdir(parents=True, exist_ok=True)
 
         self.tokenizer_type = tokenizer or getattr(settings, "BM25_TOKENIZER", "jieba")
+        self.filename_boost = filename_boost
 
+        self._analyzer = self._create_analyzer()
         self.schema = Schema(
             chunk_id=ID(stored=True, unique=True),
-            content=TEXT(stored=True, analyzer=self._create_analyzer()),
+            content=TEXT(stored=True, analyzer=self._analyzer),
             display_content=STORED(),
             knowledge_base_id=ID(stored=True),
             document_id=ID(stored=True),
             chunk_index=STORED(),
             file_name=STORED(),
+            file_name_index=TEXT(stored=False, analyzer=self._analyzer),
         )
 
         self._index = None
         self._index_lock = Lock()
+
+    def _effective_filename_boost(self) -> float:
+        raw = self.filename_boost if self.filename_boost is not None else getattr(settings, "BM25_FILENAME_BOOST", 1.5)
+        try:
+            value = float(raw)
+        except (TypeError, ValueError):
+            return 1.5
+        if not math.isfinite(value):
+            return 1.5
+        return max(0.0, value)
 
     def _create_analyzer(self):
         """创建中文分词器。
@@ -129,21 +149,27 @@ class BM25KnowledgeIndex:
             try:
                 if "display_content" not in writer.schema:
                     writer.add_field("display_content", STORED())
+                if "file_name_index" not in writer.schema:
+                    writer.add_field("file_name_index", TEXT(stored=False, analyzer=self._analyzer))
                 for idx, chunk in enumerate(chunks):
                     display_text = (
                         display_contents[idx]
                         if display_contents is not None
                         else chunk.get("display_content", chunk["content"])
                     )
-                    writer.add_document(
-                        chunk_id=str(chunk["id"]),
-                        content=chunk["content"],
-                        display_content=display_text,
-                        knowledge_base_id=str(chunk["knowledge_base_id"]),
-                        document_id=str(chunk["document_id"]),
-                        chunk_index=chunk.get("chunk_index", 0),
-                        file_name=chunk.get("file_name", ""),
-                    )
+                    file_name_value = chunk.get("file_name", "") or ""
+                    doc_kwargs: dict[str, Any] = {
+                        "chunk_id": str(chunk["id"]),
+                        "content": chunk["content"],
+                        "display_content": display_text,
+                        "knowledge_base_id": str(chunk["knowledge_base_id"]),
+                        "document_id": str(chunk["document_id"]),
+                        "chunk_index": chunk.get("chunk_index", 0),
+                        "file_name": file_name_value,
+                    }
+                    if "file_name_index" in writer.schema and writer.schema["file_name_index"].indexed:
+                        doc_kwargs["file_name_index"] = file_name_value
+                    writer.add_document(**doc_kwargs)
                 writer.commit()
                 logger.info("BM25索引写入成功: %d 个文档块", len(chunks))
             except Exception as e:
@@ -153,7 +179,15 @@ class BM25KnowledgeIndex:
 
         await anyio.to_thread.run_sync(_write)
 
-    def _build_fallback_query(self, query: str) -> Any:
+    @staticmethod
+    def _searchable_filename_field(schema: Any) -> str | None:
+        """返回当前索引 schema 中已建立倒排的文件名字段（兼容旧索引）。"""
+        for candidate in ("file_name_index", "file_name"):
+            if candidate in schema and getattr(schema[candidate], "indexed", False):
+                return candidate
+        return None
+
+    def _build_fallback_query(self, query: str, *, fields: list[str] | None = None) -> Any:
         """QueryParser 解析失败时，按与索引一致的分词逻辑构造安全 OR 查询。"""
         from whoosh.query import NullQuery
 
@@ -177,7 +211,10 @@ class BM25KnowledgeIndex:
         )
         if not cleaned:
             return NullQuery
-        return Or([Term("content", tok) for tok in cleaned])
+        target_fields = [field for field in (fields or ["content"]) if field]
+        if not target_fields:
+            return NullQuery
+        return Or([Term(field, tok) for field in target_fields for tok in cleaned])
 
     async def search(
         self,
@@ -208,17 +245,33 @@ class BM25KnowledgeIndex:
             results = []
 
             with ix.searcher() as searcher:
-                # 使用QueryParser，传入分词器保持一致
-                from whoosh.qparser import AndGroup, OrGroup, QueryParser
+                # 使用QueryParser/MultifieldParser，兼容存量无 file_name 倒排字段的索引。
+                from whoosh.qparser import AndGroup, MultifieldParser, OrGroup, QueryParser
 
-                # whoosh 里 OrGroup 同为 Group 的子类，桩文件把参数写死成 type[AndGroup]
-                parser = QueryParser("content", ix.schema, group=cast("type[AndGroup]", OrGroup))
+                filename_field = self._searchable_filename_field(ix.schema)
+                filename_boost = self._effective_filename_boost()
+                searchable_fields = ["content"]
+                fieldboosts = {"content": 1.0}
+                if filename_field is not None and filename_boost > 0.0:
+                    searchable_fields.append(filename_field)
+                    fieldboosts[filename_field] = filename_boost
+
+                if len(searchable_fields) > 1:
+                    # whoosh 里 OrGroup 同为 Group 的子类，桩文件把参数写死成 type[AndGroup]
+                    parser = MultifieldParser(
+                        searchable_fields,
+                        ix.schema,
+                        fieldboosts=fieldboosts,
+                        group=cast("type[AndGroup]", OrGroup),
+                    )
+                else:
+                    parser = QueryParser("content", ix.schema, group=cast("type[AndGroup]", OrGroup))
 
                 # 尝试解析查询；失败时回退为分词 OR 查询（避免整句 Term 匹配几乎必空）
                 try:
                     q = parser.parse(query)
                 except Exception as exc:
-                    q = self._build_fallback_query(query)
+                    q = self._build_fallback_query(query, fields=searchable_fields)
                     logger.warning(
                         "BM25 查询解析失败，已回退为分词 OR 查询: error_type={}",
                         type(exc).__name__,

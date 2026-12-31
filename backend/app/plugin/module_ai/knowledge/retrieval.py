@@ -21,13 +21,14 @@ from .embedding import (
     get_cached_embedding_client,
     sync_runtime_embedding_config,
 )
-from .model import KnowledgeBaseModel, KnowledgeChunkModel, KnowledgeDocumentModel
+from .model import KnowledgeBaseModel, KnowledgeChunkModel, KnowledgeDocumentModel, KnowledgeParentChunkModel
 from .query_analyzer import QueryAnalyzer
 from .reranker import RerankerProtocol, build_default_reranker
 
 RetrievalMode = Literal["vector", "bm25", "hybrid"]
 MAX_EXPANDED_VECTOR_CANDIDATES = 256
 MAX_RERANK_CANDIDATES = 50
+MAX_PARENT_CONTENT_CHARS = 8000
 
 
 def _distance_to_similarity(distance: float | None) -> float | None:
@@ -55,6 +56,8 @@ class KnowledgeSearchResult:
     vector_rank: int | None = None
     bm25_rank: int | None = None
     rerank_score: float | None = None
+    matched_child_snippet: str | None = None
+    parent_chunk_index: int | None = None
 
 
 @dataclass(slots=True)
@@ -165,6 +168,7 @@ class KnowledgeRetriever:
             pool_limit = max(pool_limit, rerank_pool)
         candidate_top_k = pool_limit * self.candidate_multiplier
 
+        parent_chunk_ids: dict[str, int] = {}
         if self.mode == "vector":
             degraded: list[str] = []
             messages: list[str] = []
@@ -186,34 +190,34 @@ class KnowledgeRetriever:
                 active = []
             diagnostics.degraded_backends = degraded
             diagnostics.diagnostic_messages.extend(messages)
-            raw_results = active
+            raw_results, parent_chunk_ids = await self._resolve_persisted_results(active, ids)
         elif self.mode == "bm25":
             results = await self._bm25_results(query, ids, candidate_top_k)
-            raw_results = await self._filter_persisted_results(results, ids)
+            raw_results, parent_chunk_ids = await self._resolve_persisted_results(results, ids)
         else:
             results = await self._hybrid_results(query, ids, pool_limit, diagnostics)
-            raw_results = await self._filter_persisted_results(results, ids)
+            raw_results, parent_chunk_ids = await self._resolve_persisted_results(results, ids)
 
         diagnostics.total_candidates = len(raw_results)
         if should_rerank and raw_results:
             candidates_for_rerank = raw_results[:rerank_pool]
             reranked = await self._apply_rerank(query, candidates_for_rerank, diagnostics)
             if diagnostics.rerank_applied:
-                final_results, filtered_count, deduplicated_count = self._apply_score_and_doc_limits(
+                scored_results, filtered_count, deduplicated_count = self._apply_score_and_doc_limits(
                     reranked,
                     mode=self.mode,
                     min_score=self.rerank_min_score,
-                    max_chunks_per_doc=self.max_chunks_per_doc,
-                    limit=limit,
+                    max_chunks_per_doc=(0 if parent_chunk_ids else self.max_chunks_per_doc),
+                    limit=len(reranked),
                     use_rerank_score=True,
                 )
             else:
-                final_results, filtered_count, deduplicated_count = self._apply_score_and_doc_limits(
+                scored_results, filtered_count, deduplicated_count = self._apply_score_and_doc_limits(
                     raw_results,
                     mode=self.mode,
                     min_score=self.min_score,
-                    max_chunks_per_doc=self.max_chunks_per_doc,
-                    limit=limit,
+                    max_chunks_per_doc=(0 if parent_chunk_ids else self.max_chunks_per_doc),
+                    limit=len(raw_results),
                 )
         else:
             if should_rerank and not raw_results:
@@ -227,13 +231,35 @@ class KnowledgeRetriever:
                     else:
                         if configured is None:
                             self._mark_degraded(diagnostics, "rerank")
-            final_results, filtered_count, deduplicated_count = self._apply_score_and_doc_limits(
+            scored_results, filtered_count, deduplicated_count = self._apply_score_and_doc_limits(
                 raw_results,
                 mode=self.mode,
                 min_score=self.min_score,
+                max_chunks_per_doc=(0 if parent_chunk_ids else self.max_chunks_per_doc),
+                limit=len(raw_results),
+            )
+
+        if parent_chunk_ids:
+            # 先按 parent_chunk_id 同父去重，再执行单文档配额折叠，最后仅对保留的 [:limit] 回填父块正文。
+            parent_deduped, parent_dedup_count = self._dedup_by_parent_id(
+                scored_results,
+                parent_chunk_ids=parent_chunk_ids,
+            )
+            deduplicated_count += parent_dedup_count
+            limited_results, _, doc_dedup_count = self._apply_score_and_doc_limits(
+                parent_deduped,
+                mode=self.mode,
+                min_score=None,
                 max_chunks_per_doc=self.max_chunks_per_doc,
                 limit=limit,
             )
+            deduplicated_count += doc_dedup_count
+            final_results = await self._hydrate_parent_chunks(
+                limited_results,
+                parent_chunk_ids=parent_chunk_ids,
+            )
+        else:
+            final_results = scored_results[:limit]
         diagnostics.filtered_count = filtered_count
         diagnostics.deduplicated_count = deduplicated_count
         diagnostics.elapsed_ms = round((perf_counter() - started) * 1000, 2)
@@ -356,34 +382,130 @@ class KnowledgeRetriever:
 
         return results[:limit], filtered_count, deduplicated_count
 
+    async def _resolve_persisted_results(
+        self, results: list[KnowledgeSearchResult], knowledge_base_ids: list[int]
+    ) -> tuple[list[KnowledgeSearchResult], dict[str, int]]:
+        current_attr = self.__dict__.get("_filter_persisted_results") or type(self).__dict__.get(
+            "_filter_persisted_results"
+        )
+        if current_attr is not _DEFAULT_FILTER_PERSISTED_DESCRIPTOR:
+            return await self._filter_persisted_results(results, knowledge_base_ids), {}
+        return await self._filter_persisted_results_with_parents(results, knowledge_base_ids)
+
     @staticmethod
-    async def _filter_persisted_results(
+    async def _filter_persisted_results_with_parents(
         results: list[KnowledgeSearchResult], knowledge_base_ids: list[int]
-    ) -> list[KnowledgeSearchResult]:
+    ) -> tuple[list[KnowledgeSearchResult], dict[str, int]]:
         if not results:
-            return []
+            return [], {}
         async with async_db_session() as db:
-            active_ids = (
-                (
-                    await db.execute(
-                        select(KnowledgeChunkModel.chroma_id)
-                        .join(KnowledgeDocumentModel, KnowledgeDocumentModel.id == KnowledgeChunkModel.document_id)
-                        .join(KnowledgeBaseModel, KnowledgeBaseModel.id == KnowledgeChunkModel.knowledge_base_id)
-                        .where(
-                            KnowledgeChunkModel.chroma_id.in_([result.chunk_id for result in results]),
-                            KnowledgeChunkModel.knowledge_base_id.in_(knowledge_base_ids),
-                            KnowledgeChunkModel.is_deleted.is_(False),
-                            KnowledgeDocumentModel.is_deleted.is_(False),
-                            KnowledgeBaseModel.is_deleted.is_(False),
-                            KnowledgeBaseModel.is_enabled.is_(True),
-                        )
+            rows = (
+                await db.execute(
+                    select(KnowledgeChunkModel.chroma_id, KnowledgeChunkModel.parent_chunk_id)
+                    .join(KnowledgeDocumentModel, KnowledgeDocumentModel.id == KnowledgeChunkModel.document_id)
+                    .join(KnowledgeBaseModel, KnowledgeBaseModel.id == KnowledgeChunkModel.knowledge_base_id)
+                    .where(
+                        KnowledgeChunkModel.chroma_id.in_([result.chunk_id for result in results]),
+                        KnowledgeChunkModel.knowledge_base_id.in_(knowledge_base_ids),
+                        KnowledgeChunkModel.is_deleted.is_(False),
+                        KnowledgeDocumentModel.is_deleted.is_(False),
+                        KnowledgeBaseModel.is_deleted.is_(False),
+                        KnowledgeBaseModel.is_enabled.is_(True),
                     )
                 )
-                .scalars()
-                .all()
+            ).all()
+        allowed = {str(row[0]) for row in rows}
+        parent_map = {str(row[0]): int(row[1]) for row in rows if row[1] is not None}
+        return [result for result in results if result.chunk_id in allowed], parent_map
+
+    @classmethod
+    async def _filter_persisted_results(
+        cls, results: list[KnowledgeSearchResult], knowledge_base_ids: list[int]
+    ) -> list[KnowledgeSearchResult]:
+        filtered, _ = await cls._filter_persisted_results_with_parents(results, knowledge_base_ids)
+        return filtered
+
+    @staticmethod
+    def _dedup_by_parent_id(
+        results: list[KnowledgeSearchResult],
+        *,
+        parent_chunk_ids: dict[str, int],
+    ) -> tuple[list[KnowledgeSearchResult], int]:
+        """按排名顺序执行同父去重，保留最高分/最靠前的子块。"""
+        if not results or not parent_chunk_ids:
+            return results, 0
+
+        deduped: list[KnowledgeSearchResult] = []
+        seen_parents: set[int] = set()
+        deduplicated_count = 0
+
+        for item in results:
+            parent_id = parent_chunk_ids.get(item.chunk_id)
+            if parent_id is None:
+                deduped.append(item)
+                continue
+            if parent_id in seen_parents:
+                deduplicated_count += 1
+                continue
+            seen_parents.add(parent_id)
+            deduped.append(item)
+
+        return deduped, deduplicated_count
+
+    @staticmethod
+    async def _hydrate_parent_chunks(
+        results: list[KnowledgeSearchResult],
+        *,
+        parent_chunk_ids: dict[str, int],
+    ) -> list[KnowledgeSearchResult]:
+        """批量回填父段落正文，保留最优匹配子块引用元数据。"""
+        if not results or not parent_chunk_ids:
+            return results
+
+        needed_parent_ids = list(
+            dict.fromkeys(
+                parent_chunk_ids[item.chunk_id]
+                for item in results
+                if item.chunk_id in parent_chunk_ids
             )
-        allowed = set(active_ids)
-        return [result for result in results if result.chunk_id in allowed]
+        )
+        if not needed_parent_ids:
+            return results
+
+        async with async_db_session() as db:
+            rows = (
+                await db.execute(
+                    select(
+                        KnowledgeParentChunkModel.id,
+                        KnowledgeParentChunkModel.parent_index,
+                        KnowledgeParentChunkModel.content,
+                    ).where(
+                        KnowledgeParentChunkModel.id.in_(needed_parent_ids),
+                        KnowledgeParentChunkModel.is_deleted.is_(False),
+                    )
+                )
+            ).all()
+        parent_records = {int(row[0]): (int(row[1]), str(row[2])) for row in rows}
+
+        for item in results:
+            parent_id = parent_chunk_ids.get(item.chunk_id)
+            if parent_id is None:
+                continue
+            parent_entry = parent_records.get(parent_id)
+            if parent_entry is None:
+                # 父块意外缺失时优雅回退至子块正文，不抛出异常。
+                logger.warning("Parent-Child 回填未找到父块，回退至子块正文: parent_chunk_id={}", parent_id)
+                continue
+            parent_index, parent_content = parent_entry
+            item.matched_child_snippet = item.content
+            item.parent_chunk_index = parent_index
+            item.content = (
+                parent_content[:MAX_PARENT_CONTENT_CHARS]
+                if len(parent_content) > MAX_PARENT_CONTENT_CHARS
+                else parent_content
+            )
+
+        return results
 
     async def _vector_candidates(
         self,
@@ -744,3 +866,6 @@ class KnowledgeRetriever:
         if self.embedding_client is None:
             self.embedding_client = get_cached_embedding_client()
         return self.embedding_client
+
+
+_DEFAULT_FILTER_PERSISTED_DESCRIPTOR = KnowledgeRetriever.__dict__["_filter_persisted_results"]

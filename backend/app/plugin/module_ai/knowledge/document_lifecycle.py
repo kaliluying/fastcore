@@ -28,7 +28,7 @@ from app.utils.common_util import resolve_within_root
 from ._upload_recovery import recover_orphan_uploads as _recover_orphan_uploads
 from .bm25_index import BM25KnowledgeIndex, get_cached_bm25_index
 from .chroma_store import ChromaKnowledgeStore, EmbeddingDimensionMismatchError, get_cached_chroma_store
-from .crud import KnowledgeBaseCRUD, KnowledgeChunkCRUD, KnowledgeDocumentCRUD
+from .crud import KnowledgeBaseCRUD, KnowledgeChunkCRUD, KnowledgeDocumentCRUD, KnowledgeParentChunkCRUD
 from .embedding import (
     EmbeddingClient,
     get_cached_embedding_client,
@@ -40,7 +40,13 @@ from .extractors import DOCUMENT_FORMAT_LABEL, DocumentExtractionError, extract_
 from .model import KnowledgeBaseModel, KnowledgeDocumentModel
 from .schema import KnowledgeDocumentOutSchema, compute_needs_reindex
 from .storage import StoredUpload, get_s3_storage, normalize_object_key, storage_backend
-from .text_splitter import derive_chunker_version, format_chunk_with_context, split_text_structured
+from .text_splitter import (
+    ParentChunkPiece,
+    derive_chunker_version,
+    format_chunk_with_context,
+    split_text_parent_child,
+    split_text_structured,
+)
 
 UPLOAD_DIR = BASE_DIR / "storage" / "knowledge"
 INDEX_MAX_ATTEMPTS = 3
@@ -573,13 +579,30 @@ class KnowledgeDocumentLifecycle:
             finally:
                 if is_temp:
                     await anyio.to_thread.run_sync(partial(local_path.unlink, missing_ok=True))
-            structured_chunks = split_text_structured(
-                text,
-                chunk_size=settings.CHUNK_SIZE,
-                overlap=settings.CHUNK_OVERLAP,
-                structure_aware=settings.CHUNK_STRUCTURE_AWARE,
-            )
-            chunks = [chunk.content for chunk in structured_chunks]
+            parent_child_enabled = bool(getattr(settings, "PARENT_CHILD_ENABLED", False))
+            parent_pieces: list[ParentChunkPiece] = []
+            child_parent_indices: list[int] = []
+            if parent_child_enabled:
+                parent_pieces, child_pieces = split_text_parent_child(
+                    text,
+                    parent_chunk_size=settings.PARENT_CHUNK_SIZE,
+                    parent_overlap=settings.PARENT_CHUNK_OVERLAP,
+                    child_chunk_size=settings.CHILD_CHUNK_SIZE,
+                    child_overlap=settings.CHILD_CHUNK_OVERLAP,
+                    structure_aware=settings.CHUNK_STRUCTURE_AWARE,
+                )
+                chunks = [child.content for child in child_pieces]
+                chunk_section_paths = [child.section_path for child in child_pieces]
+                child_parent_indices = [child.parent_index for child in child_pieces]
+            else:
+                structured_chunks = split_text_structured(
+                    text,
+                    chunk_size=settings.CHUNK_SIZE,
+                    overlap=settings.CHUNK_OVERLAP,
+                    structure_aware=settings.CHUNK_STRUCTURE_AWARE,
+                )
+                chunks = [chunk.content for chunk in structured_chunks]
+                chunk_section_paths = [chunk.section_path for chunk in structured_chunks]
             if not chunks:
                 failure_message = "未提取到文字，请确认文档包含可复制的文本；扫描件请先识别文字后重新上传。"
                 raise CustomException(msg="document text is empty")
@@ -587,12 +610,12 @@ class KnowledgeDocumentLifecycle:
             indexed_texts = (
                 [
                     format_chunk_with_context(
-                        chunk.content,
+                        chunk_text,
                         document_name=file_name,
-                        section_path=chunk.section_path,
+                        section_path=chunk_section_paths[idx],
                         max_prefix_chars=settings.CHUNK_CONTEXTUAL_PREFIX_MAX_CHARS,
                     )
-                    for chunk in structured_chunks
+                    for idx, chunk_text in enumerate(chunks)
                 ]
                 if settings.CHUNK_CONTEXTUAL_PREFIX
                 else chunks
@@ -704,12 +727,27 @@ class KnowledgeDocumentLifecycle:
                 chunker_version=chunker_version,
                 **file_changes,
             )
-            await KnowledgeChunkCRUD(self.auth).replace_chunks(
-                knowledge_base_id=knowledge_base_id,
-                document_id=document_id,
-                chunks=chunks,
-                chroma_ids=chroma_ids,
-            )
+            chunk_parent_ids: list[int | None] | None = None
+            if parent_child_enabled and parent_pieces:
+                parent_objs = await KnowledgeParentChunkCRUD(self.auth).replace_parent_chunks(
+                    knowledge_base_id=knowledge_base_id,
+                    document_id=document_id,
+                    parent_chunks=parent_pieces,
+                )
+                parent_id_by_index = {obj.parent_index: obj.id for obj in parent_objs}
+                chunk_parent_ids = [parent_id_by_index.get(p_idx) for p_idx in child_parent_indices]
+            else:
+                # 兜底清理旧父块，防止脏数据或手动清空版本号时残留孤儿父块。
+                await KnowledgeParentChunkCRUD(self.auth).delete_by_document(document_id)
+            replace_kwargs: dict[str, Any] = {
+                "knowledge_base_id": knowledge_base_id,
+                "document_id": document_id,
+                "chunks": chunks,
+                "chroma_ids": chroma_ids,
+            }
+            if chunk_parent_ids is not None:
+                replace_kwargs["parent_chunk_ids"] = chunk_parent_ids
+            await KnowledgeChunkCRUD(self.auth).replace_chunks(**replace_kwargs)
 
             obj = await doc_crud.update_status(
                 document_id, index_status="success", error_message=None, indexed_at=datetime.now()
@@ -976,8 +1014,16 @@ class KnowledgeDocumentLifecycle:
 
         chunk_crud = KnowledgeChunkCRUD(auth)
         chunks = await chunk_crud.get_list(search={"document_id": ("in", normalized_ids)}, for_update=True)
+        has_parent_chunks = any(getattr(chunk, "parent_chunk_id", None) is not None for chunk in chunks) or any(
+            str(getattr(document, "chunker_version", "") or "").startswith("pc1-") for document in documents
+        )
         if chunks:
             await chunk_crud.delete(ids=[chunk.id for chunk in chunks])
+        if has_parent_chunks:
+            parent_crud = KnowledgeParentChunkCRUD(auth)
+            parents = await parent_crud.get_list(search={"document_id": ("in", normalized_ids)}, for_update=True)
+            if parents:
+                await parent_crud.delete(ids=[parent.id for parent in parents])
         await KnowledgeDocumentCRUD(auth).delete(ids=normalized_ids)
 
     async def _commit_document_deletion(self, documents: Sequence[KnowledgeDocumentModel]) -> None:

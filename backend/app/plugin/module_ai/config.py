@@ -35,12 +35,18 @@ class AiPluginSettings(BaseSettings):
     CHUNK_STRUCTURE_AWARE: bool = True
     CHUNK_CONTEXTUAL_PREFIX: bool = True
     CHUNK_CONTEXTUAL_PREFIX_MAX_CHARS: int = Field(default=160, ge=16, le=512)
+    PARENT_CHILD_ENABLED: bool = False
+    PARENT_CHUNK_SIZE: int = Field(default=2000, ge=200)
+    PARENT_CHUNK_OVERLAP: int = Field(default=200, ge=0)
+    CHILD_CHUNK_SIZE: int = Field(default=400, ge=100)
+    CHILD_CHUNK_OVERLAP: int = Field(default=80, ge=0)
     CHROMA_PERSIST_DIR: str = str(BASE_DIR / "data" / "chroma")
     CHROMA_COLLECTION_NAME: str = "knowledge_base"
     RETRIEVAL_MODE: Literal["vector", "bm25", "hybrid"] = "hybrid"
     HYBRID_ALPHA: float = 0.5
     BM25_INDEX_DIR: str = str(BASE_DIR / "data" / "bm25_index")
     BM25_TOKENIZER: Literal["char", "jieba"] = "jieba"
+    BM25_FILENAME_BOOST: float = Field(default=1.5, ge=0.0)
     RETRIEVAL_TOP_K: int = 5
     RETRIEVAL_CANDIDATE_MULTIPLIER: int = 4
     RETRIEVAL_AUTO_ADJUST_ALPHA: bool = True
@@ -69,6 +75,13 @@ class AiPluginSettings(BaseSettings):
     AI_MAX_CONCURRENT_GLOBAL: int = Field(default=8, ge=0)
     AI_MAX_CONCURRENT_PER_USER: int = Field(default=2, ge=0)
 
+    @field_validator("BM25_FILENAME_BOOST")
+    @classmethod
+    def validate_bm25_filename_boost(cls, value: float) -> float:
+        if not math.isfinite(value) or value < 0.0:
+            raise ValueError("BM25_FILENAME_BOOST 必须是非负有限数值")
+        return value
+
     @field_validator("RERANK_MIN_SCORE")
     @classmethod
     def validate_rerank_min_score(cls, value: float | None) -> float | None:
@@ -80,6 +93,12 @@ class AiPluginSettings(BaseSettings):
     def validate_chunk_settings(self) -> "AiPluginSettings":
         if self.CHUNK_OVERLAP >= self.CHUNK_SIZE:
             raise ValueError("CHUNK_OVERLAP 必须小于 CHUNK_SIZE")
+        if self.PARENT_CHUNK_OVERLAP >= self.PARENT_CHUNK_SIZE:
+            raise ValueError("PARENT_CHUNK_OVERLAP 必须小于 PARENT_CHUNK_SIZE")
+        if self.CHILD_CHUNK_SIZE >= self.PARENT_CHUNK_SIZE:
+            raise ValueError("CHILD_CHUNK_SIZE 必须小于 PARENT_CHUNK_SIZE")
+        if self.CHILD_CHUNK_OVERLAP >= self.CHILD_CHUNK_SIZE:
+            raise ValueError("CHILD_CHUNK_OVERLAP 必须小于 CHILD_CHUNK_SIZE")
         return self
 
     @model_validator(mode="after")
