@@ -1,5 +1,15 @@
 import { mount } from "@vue/test-utils";
-import { describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const routerPush = vi.fn();
+vi.mock("vue-router", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("vue-router")>();
+  return {
+    ...actual,
+    useRouter: () => ({ push: routerPush }),
+  };
+});
+
 import FaAiProcessStatus from "./FaAiProcessStatus.vue";
 import FaCitationList from "./FaCitationList.vue";
 import FaAiPageHeader from "./FaAiPageHeader.vue";
@@ -7,6 +17,10 @@ import FaWelcomeScreen from "../chat/components/FaWelcomeScreen.vue";
 import FaChatNavbar from "../chat/components/FaChatNavbar.vue";
 
 describe("AI workspace primitives", () => {
+  beforeEach(() => {
+    routerPush.mockReset();
+  });
+
   it("does not reserve an empty header actions area", () => {
     const wrapper = mount(FaAiPageHeader, { props: { title: "知识库" } });
     expect(wrapper.get("h1").text()).toBe("知识库");
@@ -64,19 +78,23 @@ describe("AI workspace primitives", () => {
     expect(wrapper.text()).toContain("正在检索");
   });
 
-  it("renders numbered expandable citations", () => {
+  it("renders numbered expandable citations without dead navigation when document_id is missing", async () => {
     const wrapper = mount(FaCitationList, {
       props: { citations: [{ id: "1", title: "权限管理指南", snippet: "角色可关联查询权限" }] },
     });
     expect(wrapper.text()).toContain("权限管理指南");
     expect(wrapper.get("button[aria-expanded]").attributes("aria-expanded")).toBe("false");
-    wrapper.get(".fa-citation-item__title").trigger("click");
+    expect(wrapper.find(".fa-citation-item__jump").exists()).toBe(false);
+    expect(wrapper.find(".fa-citation-item__title--link").exists()).toBe(false);
+    await wrapper.get(".fa-citation-item__title").trigger("click");
     expect(wrapper.emitted("select")?.[0]?.[0]).toMatchObject({ title: "权限管理指南" });
+    expect(routerPush).not.toHaveBeenCalled();
   });
   it("shows real provenance including chunk zero, without inventing missing metadata", async () => {
     const citation = {
       id: "doc-7-0",
       title: "操作手册",
+      knowledge_base_id: 3,
       document_id: 7,
       chunk_index: 0,
       snippet: "真实片段",
@@ -88,6 +106,10 @@ describe("AI workspace primitives", () => {
     expect(wrapper.get(".fa-citation-item__snippet").text()).toBe("真实片段");
     await wrapper.get(".fa-citation-item__title").trigger("click");
     expect(wrapper.emitted("select")?.[0]).toEqual([citation]);
+    expect(routerPush).toHaveBeenCalledWith({
+      path: "/ai/document",
+      query: { knowledgeBaseId: "3", documentId: "7", chunkIndex: "0" },
+    });
     await wrapper.setProps({ citations: [{ id: "attachment", title: "附件" }] });
     expect(wrapper.find(".fa-citation-item__meta").exists()).toBe(false);
     expect(wrapper.text()).not.toMatch(/得分|页码/);

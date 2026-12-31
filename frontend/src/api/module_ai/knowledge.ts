@@ -218,6 +218,7 @@ export interface RetrievalTestResult {
 }
 
 export interface KnowledgeChunk extends BaseType {
+  chroma_id?: string | null;
   chunk_index: number;
   content: string;
   token_count: number;

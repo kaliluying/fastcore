@@ -59,6 +59,7 @@ class KnowledgeDocumentOutSchema(BaseSchema, UserBySchema):
 
 
 class KnowledgeChunkOutSchema(BaseSchema):
+    chroma_id: str | None = None
     chunk_index: int
     content: str
     token_count: int

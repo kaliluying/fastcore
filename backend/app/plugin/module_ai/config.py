@@ -50,6 +50,7 @@ class AiPluginSettings(BaseSettings):
         description="最小相关度阈值（默认 0.0 不过滤）。量纲随 RETRIEVAL_MODE 变化：hybrid 为 RRF 融合分（典型 0.008~0.03），vector 为归一化相似度 (0, 1]，bm25 为 BM25 词法分（典型 1~20+）。",
     )
     RETRIEVAL_MAX_CHUNKS_PER_DOC: int = Field(default=0, ge=0)
+    RETRIEVAL_QUERY_REWRITE_ENABLED: bool = True
     RERANK_ENABLED: bool = False
     RERANK_BASE_URL: str = ""
     RERANK_API_KEY: str = ""

@@ -4,6 +4,7 @@
 """
 
 import math
+from collections.abc import Sequence
 from dataclasses import replace
 from functools import partial
 from typing import Any
@@ -13,8 +14,13 @@ from pydantic import BaseModel, ConfigDict, Field
 from app.core.ai_tools import AIToolSpec, ai_tool, get_ai_tools
 from app.core.base_schema import AuthSchema
 from app.core.exceptions import CustomException
+from app.core.logger import logger
 from app.plugin.module_ai.config import settings
-from app.plugin.module_ai.knowledge.public import KnowledgeRetriever, accessible_knowledge_base_ids
+from app.plugin.module_ai.knowledge.public import (
+    KnowledgeRetriever,
+    accessible_knowledge_base_ids,
+    rewrite_followup_query,
+)
 from app.plugin.module_ai.shared.log_auth import query_runtime_logs
 from app.plugin.module_ai.shared.runtime_logs import (
     RUNTIME_LOG_TOOL,
@@ -133,9 +139,25 @@ async def _authorize_knowledge_access(auth: AuthSchema, ids: list[int]) -> list[
     permission="module_ai:chat:ws",
     args_model=KnowledgeSearchSchema,
 )
-async def search_knowledge(auth: AuthSchema, data: KnowledgeSearchSchema, *, knowledge_base_ids: list[int]) -> dict:
+async def search_knowledge(
+    auth: AuthSchema,
+    data: KnowledgeSearchSchema,
+    *,
+    knowledge_base_ids: list[int],
+    recent_user_queries: Sequence[str] | None = None,
+) -> dict:
     selected_ids = list(knowledge_base_ids)
     query = redact_log_text(data.query)
+    search_query = query
+    if bool(getattr(settings, "RETRIEVAL_QUERY_REWRITE_ENABLED", True)) and recent_user_queries:
+        rewrite_result = rewrite_followup_query(query, recent_user_queries)
+        if rewrite_result.applied:
+            search_query = redact_log_text(rewrite_result.rewritten_query)
+        logger.debug(
+            "search_knowledge query_rewrite applied={} reason={}",
+            rewrite_result.applied,
+            rewrite_result.reason,
+        )
     ids = await _authorize_knowledge_access(auth, selected_ids)
     mode = settings.RETRIEVAL_MODE
     retriever = KnowledgeRetriever(
@@ -151,7 +173,7 @@ async def search_knowledge(auth: AuthSchema, data: KnowledgeSearchSchema, *, kno
         rerank_min_score=getattr(settings, "RERANK_MIN_SCORE", None),
         rerank_model=str(getattr(settings, "RERANK_MODEL", "") or "") or None,
     )
-    results = await retriever.search(query=query, knowledge_base_ids=ids, top_k=data.top_k)
+    results = await retriever.search(query=search_query, knowledge_base_ids=ids, top_k=data.top_k)
     await _authorize_knowledge_access(auth, selected_ids)
     allowed_hits = [hit for hit in results[: data.top_k] if hit.metadata.get("knowledge_base_id") in ids]
     items = [(hit.metadata.get("file_name") or "知识库文档", hit.content) for hit in allowed_hits]
@@ -177,9 +199,16 @@ def permitted_tools(auth: AuthSchema) -> dict[str, AIToolSpec]:
     }
 
 
-def available_tools(run, auth: AuthSchema, *, allow_write_tools: bool = True) -> dict[str, AIToolSpec]:
+def available_tools(
+    run,
+    auth: AuthSchema,
+    *,
+    allow_write_tools: bool = True,
+    recent_user_queries: Sequence[str] | None = None,
+) -> dict[str, AIToolSpec]:
     """在已授权工具中按任务启用的数据源与写操作策略筛选。"""
     tools = {}
+    history = tuple(recent_user_queries) if recent_user_queries else None
     for name, spec in permitted_tools(auth).items():
         if not allow_write_tools and spec.write:
             continue
@@ -188,7 +217,16 @@ def available_tools(run, auth: AuthSchema, *, allow_write_tools: bool = True) ->
         ):
             continue
         if name == "search_knowledge":
-            spec = replace(spec, handler=partial(search_knowledge, knowledge_base_ids=list(run.knowledge_base_ids)))
+            handler = (
+                partial(
+                    search_knowledge,
+                    knowledge_base_ids=list(run.knowledge_base_ids),
+                    recent_user_queries=history,
+                )
+                if history is not None
+                else partial(search_knowledge, knowledge_base_ids=list(run.knowledge_base_ids))
+            )
+            spec = replace(spec, handler=handler)
         tools[name] = spec
     return tools
 
