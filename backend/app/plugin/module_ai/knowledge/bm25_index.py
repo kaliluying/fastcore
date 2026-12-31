@@ -130,13 +130,39 @@ class BM25KnowledgeIndex:
                         file_name=chunk.get("file_name", ""),
                     )
                 writer.commit()
-                logger.info(f"BM25索引写入成功: {len(chunks)} 个文档块")
+                logger.info("BM25索引写入成功: %d 个文档块", len(chunks))
             except Exception as e:
                 writer.cancel()
-                logger.error(f"BM25索引写入失败: {e}")
+                logger.error("BM25索引写入失败: %s", e)
                 raise
 
         await anyio.to_thread.run_sync(_write)
+
+    def _build_fallback_query(self, query: str) -> Any:
+        """QueryParser 解析失败时，按与索引一致的分词逻辑构造安全 OR 查询。"""
+        from whoosh.query import NullQuery
+
+        tokens: list[str] = []
+        if self.tokenizer_type == "jieba":
+            try:
+                from .jieba_analyzer import cut_chinese_tokens
+
+                tokens = [tok.lower() for tok in cut_chinese_tokens(query)]
+            except Exception:
+                tokens = []
+        if not tokens:
+            tokens = [tok.lower() for tok in re.findall(r"[一-龥]|[a-zA-Z]+|\d+", query)]
+        # 过滤纯标点/空白并去重，保持顺序稳定。
+        cleaned = list(
+            dict.fromkeys(
+                tok.strip()
+                for tok in tokens
+                if tok and tok.strip() and re.search(r"[一-龥a-zA-Z0-9]", tok)
+            )
+        )
+        if not cleaned:
+            return NullQuery
+        return Or([Term("content", tok) for tok in cleaned])
 
     async def search(
         self,
@@ -173,12 +199,15 @@ class BM25KnowledgeIndex:
                 # whoosh 里 OrGroup 同为 Group 的子类，桩文件把参数写死成 type[AndGroup]
                 parser = QueryParser("content", ix.schema, group=cast("type[AndGroup]", OrGroup))
 
-                # 尝试解析查询，如果失败则使用原始查询
+                # 尝试解析查询；失败时回退为分词 OR 查询（避免整句 Term 匹配几乎必空）
                 try:
                     q = parser.parse(query)
-                except Exception:
-                    # 查询解析失败，使用通配符查询
-                    q = Term("content", query)
+                except Exception as exc:
+                    q = self._build_fallback_query(query)
+                    logger.warning(
+                        "BM25 查询解析失败，已回退为分词 OR 查询: error_type={}",
+                        type(exc).__name__,
+                    )
 
                 scope = Or([Term("knowledge_base_id", str(kb_id)) for kb_id in knowledge_base_ids])
                 search_results = searcher.search(q, limit=top_k, filter=scope)
@@ -216,10 +245,10 @@ class BM25KnowledgeIndex:
             try:
                 writer.delete_by_term("document_id", str(document_id))
                 writer.commit()
-                logger.info(f"BM25索引删除成功: document_id={document_id}")
+                logger.info("BM25索引删除成功: document_id=%s", document_id)
             except Exception as e:
                 writer.cancel()
-                logger.error(f"BM25索引删除失败: {e}")
+                logger.error("BM25索引删除失败: %s", e)
                 raise
 
         await anyio.to_thread.run_sync(_delete)

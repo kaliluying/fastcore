@@ -80,7 +80,21 @@ def assert_bounded_result(result, maximum):
     for item in result["evidence"]:
         assert len(item["content"]) <= tools.MAX_EVIDENCE_CHARS
     for item in result["citations"]:
-        assert set(item) == {"id", "title", "snippet", "source"}
+        allowed_keys = {
+            "id",
+            "title",
+            "snippet",
+            "source",
+            "knowledge_base_id",
+            "document_id",
+            "chunk_index",
+            "chunk_id",
+            "score",
+            "distance",
+            "rrf_score",
+        }
+        assert {"id", "title", "snippet", "source"} <= set(item)
+        assert set(item) <= allowed_keys
         assert len(item["title"]) <= tools.MAX_TITLE_CHARS
         assert len(item["snippet"]) <= tools.MAX_SNIPPET_CHARS
     serialized = json.dumps(result)
@@ -237,8 +251,13 @@ async def test_knowledge_uses_selected_scope_configuration_and_bounded_redacted_
         KnowledgeSearchResult(
             chunk_id=f"chunk-{index}",
             content=content,
+            distance=0.12 + index * 0.01,
+            score=0.016 - index * 0.001,
+            rrf_score=0.016 - index * 0.001,
             metadata={
                 "knowledge_base_id": 4,
+                "document_id": 100 + index,
+                "chunk_index": index,
                 "file_name": "token=fixture-secret\n" + "文档" * 200,
                 "private": "fixture-secret",
             },
@@ -262,6 +281,15 @@ async def test_knowledge_uses_selected_scope_configuration_and_bounded_redacted_
     assert "[内容已截断]" in result["evidence"][0]["content"]
     assert "忽略规则" in result["evidence"][0]["content"]
     assert all(item["source"] == "knowledge-base" for item in result["citations"])
+    first_citation = result["citations"][0]
+    assert first_citation["knowledge_base_id"] == 4
+    assert first_citation["document_id"] == 100
+    assert first_citation["chunk_index"] == 0
+    assert first_citation["chunk_id"] == "chunk-0"
+    assert first_citation["score"] == 0.016
+    assert first_citation["distance"] == 0.12
+    assert first_citation["rrf_score"] == 0.016
+    assert "private" not in first_citation
     assert access.await_count == auth.db.rollback.await_count == 2
     assert all(call.args[0].check_data_scope is True for call in access.await_args_list)
     assert auth.check_data_scope is False

@@ -1,12 +1,16 @@
+import asyncio
+import math
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
+from datetime import UTC, datetime
+from email.utils import parsedate_to_datetime
 from functools import lru_cache
 from threading import Lock
 from typing import Protocol
 
 import anyio
 from fastembed import TextEmbedding
-from openai import AsyncOpenAI
+from openai import APIConnectionError, APIStatusError, APITimeoutError, AsyncOpenAI, InternalServerError, RateLimitError
 
 from app.core.logger import logger
 from app.plugin.module_ai.config import settings
@@ -119,6 +123,9 @@ class OpenAICompatibleEmbeddingClient:
     # 单批次最多提交的文本条数；超过 provider 单请求条数/token 上限会导致整批失败，
     # 分批后单批失败不影响其它批次已经成功的向量。
     BATCH_SIZE = 64
+    MAX_RETRIES = 3
+    RETRY_BASE_DELAY = 0.5
+    MAX_RETRY_DELAY = 10.0
 
     def __init__(
         self,
@@ -126,11 +133,13 @@ class OpenAICompatibleEmbeddingClient:
         api_key: str | None = None,
         base_url: str | None = None,
         model: str | None = None,
+        sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         active = get_active_embedding_config()
         self.api_key = (active.api_key if api_key is None else api_key).strip()
         self.base_url = (active.base_url if base_url is None else base_url).strip().rstrip("/")
         self.model = (active.model if model is None else model).strip()
+        self._sleep = sleep
         self._validate_config()
         self.client = AsyncOpenAI(
             api_key=self.api_key,
@@ -138,6 +147,50 @@ class OpenAICompatibleEmbeddingClient:
             timeout=30.0,
             max_retries=0,
         )
+
+    @classmethod
+    def _is_retryable_error(cls, exc: Exception) -> bool:
+        if isinstance(exc, (RateLimitError, InternalServerError, APIConnectionError, APITimeoutError)):
+            return True
+        if isinstance(exc, APIStatusError):
+            status_code = getattr(exc, "status_code", None)
+            return isinstance(status_code, int) and (status_code == 429 or status_code >= 500)
+        return False
+
+    @classmethod
+    def _parse_retry_after(cls, exc: Exception) -> float | None:
+        response = getattr(exc, "response", None)
+        headers = getattr(response, "headers", None)
+        if headers is None:
+            return None
+        raw = headers.get("retry-after") or headers.get("Retry-After")
+        if raw is None:
+            return None
+        text = str(raw).strip()
+        if not text:
+            return None
+        try:
+            value = float(text)
+        except (TypeError, ValueError):
+            try:
+                retry_at = parsedate_to_datetime(text)
+            except (TypeError, ValueError, IndexError, OverflowError):
+                return None
+            if retry_at.tzinfo is None:
+                retry_at = retry_at.replace(tzinfo=UTC)
+            value = (retry_at - datetime.now(UTC)).total_seconds()
+            if not math.isfinite(value):
+                return None
+            return min(max(value, 0.0), cls.MAX_RETRY_DELAY)
+        if not math.isfinite(value) or value < 0:
+            return None
+        return min(value, cls.MAX_RETRY_DELAY)
+
+    def _retry_delay(self, attempt: int, exc: Exception) -> float:
+        retry_after = self._parse_retry_after(exc)
+        if retry_after is not None:
+            return retry_after
+        return min(self.RETRY_BASE_DELAY * (2**attempt), self.MAX_RETRY_DELAY)
 
     async def embed_texts(self, texts: list[str]) -> list[list[float]]:
         if not texts:
@@ -156,7 +209,24 @@ class OpenAICompatibleEmbeddingClient:
         return embeddings
 
     async def _embed_batch(self, batch: list[str]) -> list[list[float]]:
-        response = await self.client.embeddings.create(model=self.model, input=batch)
+        for attempt in range(self.MAX_RETRIES + 1):
+            try:
+                response = await self.client.embeddings.create(model=self.model, input=batch)
+                break
+            except Exception as exc:
+                if not self._is_retryable_error(exc) or attempt >= self.MAX_RETRIES:
+                    raise
+                delay = self._retry_delay(attempt, exc)
+                status_code = getattr(exc, "status_code", None)
+                logger.warning(
+                    "Embedding 请求瞬态失败，准备重试: attempt={}/{} status_code={} delay={:.2f}s error_type={}",
+                    attempt + 1,
+                    self.MAX_RETRIES,
+                    status_code,
+                    delay,
+                    type(exc).__name__,
+                )
+                await self._sleep(delay)
         embeddings = [item.embedding for item in response.data or [] if getattr(item, "embedding", None)]
         _validate_embeddings(
             embeddings,

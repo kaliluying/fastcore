@@ -21,6 +21,8 @@ class KnowledgeBaseChatRetriever:
         top_k: int = 5,
         candidate_multiplier: int = 4,
         auto_adjust_alpha: bool = True,
+        min_score: float = 0.0,
+        max_chunks_per_doc: int = 0,
     ) -> None:
         self.mode = mode
         self.knowledge_search = (
@@ -32,6 +34,8 @@ class KnowledgeBaseChatRetriever:
                 top_k=top_k,
                 candidate_multiplier=candidate_multiplier,
                 auto_adjust_alpha=auto_adjust_alpha,
+                min_score=min_score,
+                max_chunks_per_doc=max_chunks_per_doc,
             )
         )
         self.file_retriever = KeywordKnowledgeRetriever(documents=[], top_k=top_k)

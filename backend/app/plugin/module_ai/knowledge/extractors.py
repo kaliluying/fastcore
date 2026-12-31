@@ -71,11 +71,51 @@ def _ocr_pdf_page(path: Path, page_number: int) -> str:
         ) from None
 
 
+def _decode_text_bytes(raw: bytes) -> str:
+    """按 UTF-8（含 BOM）-> GB18030 -> UTF-8 替换解码，避免中文旧编码静默丢字。"""
+    for encoding in ("utf-8-sig", "gb18030"):
+        try:
+            return raw.decode(encoding)
+        except UnicodeDecodeError:
+            continue
+    return raw.decode("utf-8", errors="replace")
+
+
+def _format_docx_cell_text(text: str) -> str:
+    """规范化 Markdown 表格单元格文本，转义竖线并将换行折为 <br>。"""
+    lines = [line.strip() for line in (text or "").splitlines() if line.strip()]
+    joined = "<br>".join(lines)
+    return joined.replace("|", "\\|")
+
+
+def _format_docx_table_markdown(table: Table) -> str:
+    """将 docx 表格转为保留表头/行结构的 Markdown 表格文本。"""
+    rows: list[list[str]] = []
+    for row in table.rows:
+        # 合并单元格可能在行的单元格序列中重复出现。
+        seen = set()
+        cells = []
+        for cell in row.cells:
+            if cell._tc not in seen:
+                seen.add(cell._tc)
+                cells.append(_format_docx_cell_text(cell.text))
+        if any(cells):
+            rows.append(cells)
+    if not rows:
+        return ""
+    col_count = max(len(r) for r in rows)
+    normalized = [r + [""] * (col_count - len(r)) for r in rows]
+    header = "| " + " | ".join(normalized[0]) + " |"
+    separator = "| " + " | ".join(["---"] * col_count) + " |"
+    body = ["| " + " | ".join(r) + " |" for r in normalized[1:]]
+    return "\n".join([header, separator, *body])
+
+
 def _extract_text_sync(path: str | Path) -> str:
     file_path = Path(path)
     suffix = file_path.suffix.lower()
     if suffix in {".txt", ".md"}:
-        return file_path.read_text(encoding="utf-8", errors="ignore")
+        return _decode_text_bytes(file_path.read_bytes())
     if suffix == ".pdf":
         reader = PdfReader(str(file_path))
         if len(reader.pages) > 500:
@@ -99,15 +139,9 @@ def _extract_text_sync(path: str | Path) -> str:
         texts = []
         for block in document.iter_inner_content():
             if isinstance(block, Table):
-                for row in block.rows:
-                    # 合并单元格可能在行的单元格序列中重复出现。
-                    seen = set()
-                    cells = []
-                    for cell in row.cells:
-                        if cell._tc not in seen:
-                            seen.add(cell._tc)
-                            cells.append(cell.text)
-                    texts.append("\t".join(cells))
+                table_md = _format_docx_table_markdown(block)
+                if table_md:
+                    texts.append(table_md)
             else:
                 texts.append(block.text)
         return "\n".join(texts)

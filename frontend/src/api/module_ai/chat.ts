@@ -255,6 +255,10 @@ export interface ChatCitation {
   knowledge_base_id?: number;
   document_id?: number;
   chunk_index?: number;
+  chunk_id?: string;
+  score?: number;
+  distance?: number;
+  rrf_score?: number;
 }
 
 export type ChatAgentRunStatus =

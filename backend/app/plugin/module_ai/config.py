@@ -38,6 +38,12 @@ class AiPluginSettings(BaseSettings):
     RETRIEVAL_TOP_K: int = 5
     RETRIEVAL_CANDIDATE_MULTIPLIER: int = 4
     RETRIEVAL_AUTO_ADJUST_ALPHA: bool = True
+    RETRIEVAL_MIN_SCORE: float = Field(
+        default=0.0,
+        ge=0.0,
+        description="最小相关度阈值（默认 0.0 不过滤）。量纲随 RETRIEVAL_MODE 变化：hybrid 为 RRF 融合分（典型 0.008~0.03），vector 为归一化相似度 (0, 1]，bm25 为 BM25 词法分（典型 1~20+）。",
+    )
+    RETRIEVAL_MAX_CHUNKS_PER_DOC: int = Field(default=0, ge=0)
     MODEL_ALLOWED_HOSTS: list[str] = []
     S3_BASE_URL: str = ""
     S3_ACCESS_KEY_ID: str = ""

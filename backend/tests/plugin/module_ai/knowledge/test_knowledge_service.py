@@ -263,22 +263,28 @@ async def test_bm25_retrieval_test_skips_vector_dependencies(monkeypatch):
         bm25_index=Bm25Index(),
     ).query_retrieval(RetrievalTestSchema(query="考勤制度", knowledge_base_ids=[1]))
 
-    assert result == {
-        "query": "考勤制度",
-        "retrieval_mode": "bm25",
-        "results": [
-            {
-                "content": "考勤制度规定",
-                "metadata": {
-                    "knowledge_base_id": 1,
-                    "document_id": 2,
-                    "chunk_index": 0,
-                    "file_name": "attendance.md",
-                },
-                "score": 8.5,
-            }
-        ],
-    }
+    assert result["query"] == "考勤制度"
+    assert result["retrieval_mode"] == "bm25"
+    assert result["alpha_used"] == 0.0
+    assert result["query_type"] is None
+    assert result["degraded_backends"] == []
+    assert result["filtered_count"] == 0
+    assert result["deduplicated_count"] == 0
+    assert isinstance(result["elapsed_ms"], float)
+    assert result["results"] == [
+        {
+            "content": "考勤制度规定",
+            "metadata": {
+                "knowledge_base_id": 1,
+                "document_id": 2,
+                "chunk_index": 0,
+                "file_name": "attendance.md",
+            },
+            "score": 8.5,
+            "bm25_score": 8.5,
+            "bm25_rank": 1,
+        }
+    ]
 
 
 @pytest.mark.asyncio
@@ -363,6 +369,9 @@ async def test_hybrid_retrieval_response_uses_knowledge_search_results(monkeypat
     ).query_retrieval(RetrievalTestSchema(query="合同解除依据", knowledge_base_ids=[1], top_k=5))
 
     assert result["retrieval_mode"] == "hybrid"
+    assert result["alpha_used"] == 0.5
+    assert result["degraded_backends"] == []
+    assert isinstance(result["elapsed_ms"], float)
     assert result["results"] == [
         {
             "content": "向量召回内容",
@@ -373,6 +382,11 @@ async def test_hybrid_retrieval_response_uses_knowledge_search_results(monkeypat
                 "bm25_score": 6.5,
             },
             "distance": 0.12,
-            "score": 6.5,
+            "score": round(1.0 / 61, 6),
+            "rrf_score": round(1.0 / 61, 6),
+            "bm25_score": 6.5,
+            "vector_score": round(1.0 / 1.12, 6),
+            "vector_rank": 1,
+            "bm25_rank": 1,
         }
     ]

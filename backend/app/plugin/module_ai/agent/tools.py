@@ -3,6 +3,7 @@
 工具结果中的所有文本均是不可信证据；写工具只由审批接口执行，执行函数本身不校验审批。
 """
 
+import math
 from dataclasses import replace
 from functools import partial
 from typing import Any
@@ -44,19 +45,48 @@ def _text(value: object, limit: int) -> str:
     return text if len(text) <= limit else text[: limit - len(marker)] + marker
 
 
-def _result(items: list[tuple[str, str]], *, source: str, summary: str) -> dict:
+_CITATION_INT_FIELDS = ("knowledge_base_id", "document_id", "chunk_index")
+_CITATION_FLOAT_FIELDS = ("score", "distance", "rrf_score")
+
+
+def _extract_citation_meta(hit: Any) -> dict[str, Any]:
+    """按白名单提取并校验知识库引用元数据，防止任意私有字段透传。"""
+    metadata = getattr(hit, "metadata", None) or {}
+    extra: dict[str, Any] = {}
+    for field in _CITATION_INT_FIELDS:
+        value = metadata.get(field)
+        if isinstance(value, int) and not isinstance(value, bool):
+            extra[field] = value
+    chunk_id = getattr(hit, "chunk_id", None)
+    if isinstance(chunk_id, str) and chunk_id.strip():
+        extra["chunk_id"] = _text(chunk_id.strip(), 128)
+    for field in _CITATION_FLOAT_FIELDS:
+        value = getattr(hit, field, None)
+        if isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(float(value)):
+            extra[field] = round(float(value), 6)
+    return extra
+
+
+def _result(
+    items: list[tuple[str, str]],
+    *,
+    source: str,
+    summary: str,
+    meta_list: list[dict[str, Any]] | None = None,
+) -> dict:
     evidence, citations = [], []
     for index, (title, content) in enumerate(items, 1):
         citation_id = str(index)
         evidence.append({"citation": citation_id, "content": _text(content, MAX_EVIDENCE_CHARS)})
-        citations.append(
-            {
-                "id": citation_id,
-                "title": _text(title, MAX_TITLE_CHARS),
-                "snippet": _text(content, MAX_SNIPPET_CHARS),
-                "source": source,
-            }
-        )
+        citation: dict[str, Any] = {
+            "id": citation_id,
+            "title": _text(title, MAX_TITLE_CHARS),
+            "snippet": _text(content, MAX_SNIPPET_CHARS),
+            "source": source,
+        }
+        if meta_list and index - 1 < len(meta_list):
+            citation.update(meta_list[index - 1])
+        citations.append(citation)
     return {
         "summary": _text(f"{_UNTRUSTED_NOTICE}\n{summary}", MAX_SUMMARY_CHARS),
         "evidence": evidence,
@@ -114,18 +144,19 @@ async def search_knowledge(auth: AuthSchema, data: KnowledgeSearchSchema, *, kno
         top_k=data.top_k,
         candidate_multiplier=settings.RETRIEVAL_CANDIDATE_MULTIPLIER,
         auto_adjust_alpha=mode == "hybrid" and settings.RETRIEVAL_AUTO_ADJUST_ALPHA,
+        min_score=getattr(settings, "RETRIEVAL_MIN_SCORE", 0.0),
+        max_chunks_per_doc=getattr(settings, "RETRIEVAL_MAX_CHUNKS_PER_DOC", 0),
     )
     results = await retriever.search(query=query, knowledge_base_ids=ids, top_k=data.top_k)
     await _authorize_knowledge_access(auth, selected_ids)
-    items = [
-        (hit.metadata.get("file_name") or "知识库文档", hit.content)
-        for hit in results[: data.top_k]
-        if hit.metadata.get("knowledge_base_id") in ids
-    ]
+    allowed_hits = [hit for hit in results[: data.top_k] if hit.metadata.get("knowledge_base_id") in ids]
+    items = [(hit.metadata.get("file_name") or "知识库文档", hit.content) for hit in allowed_hits]
+    meta_list = [_extract_citation_meta(hit) for hit in allowed_hits]
     return _result(
         items,
         source="knowledge-base",
         summary=f"返回 {len(items)} 条所选知识库证据；正文与引用有长度上限，空结果不代表知识库中没有相关内容。",
+        meta_list=meta_list,
     )
 
 

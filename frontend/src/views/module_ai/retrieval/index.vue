@@ -49,7 +49,7 @@
             type="textarea"
             :placeholder="t('ai.retrieval.queryPlaceholder')"
             :rows="4"
-            maxlength="1000"
+            maxlength="8000"
             show-word-limit
           />
         </ElFormItem>
@@ -71,6 +71,45 @@
           <ElFormItem :label="t('ai.retrieval.topKLabel')">
             <ElInputNumber v-model="form.top_k" :min="1" :max="20" />
           </ElFormItem>
+          <ElFormItem :label="t('ai.retrieval.modeLabel')">
+            <ElSelect
+              v-model="form.retrieval_mode"
+              clearable
+              class="mode-select"
+              :placeholder="t('ai.retrieval.modeDefault')"
+            >
+              <ElOption :label="t('ai.retrieval.modeHybrid')" value="hybrid" />
+              <ElOption :label="t('ai.retrieval.modeVector')" value="vector" />
+              <ElOption :label="t('ai.retrieval.modeBm25')" value="bm25" />
+            </ElSelect>
+          </ElFormItem>
+          <ElFormItem
+            v-if="!form.retrieval_mode || form.retrieval_mode === 'hybrid'"
+            :label="t('ai.retrieval.alphaLabel')"
+          >
+            <ElInputNumber
+              v-model="form.alpha"
+              :min="0"
+              :max="1"
+              :step="0.1"
+              :precision="2"
+              :value-on-clear="null"
+              :placeholder="t('ai.retrieval.alphaPlaceholder')"
+            />
+          </ElFormItem>
+          <ElFormItem :label="t('ai.retrieval.thresholdLabel')">
+            <div class="threshold-field">
+              <ElInputNumber
+                v-model="form.score_threshold"
+                :min="0"
+                :step="0.01"
+                :precision="4"
+                :value-on-clear="null"
+                :placeholder="t('ai.retrieval.thresholdPlaceholder')"
+              />
+              <span class="threshold-hint">{{ thresholdScaleHint }}</span>
+            </div>
+          </ElFormItem>
         </div>
 
         <ElFormItem>
@@ -89,6 +128,38 @@
       <!-- 检索结果 -->
       <div class="results-section">
         <p class="results-title">{{ t("ai.retrieval.resultsTitle") }}</p>
+
+        <ElAlert
+          v-if="diagnostics && diagnostics.degraded_backends.length > 0"
+          type="warning"
+          show-icon
+          :closable="false"
+          class="degraded-alert"
+          :title="
+            t('ai.retrieval.degradedWarning', {
+              backends: diagnostics.degraded_backends.join(', '),
+            })
+          "
+        />
+
+        <div v-if="diagnostics" class="diag-bar fa-data fa-num">
+          <span>{{ t("ai.retrieval.diagMode", { mode: diagnostics.retrieval_mode }) }}</span>
+          <span v-if="diagnostics.alpha_used != null">{{
+            t("ai.retrieval.diagAlpha", { alpha: diagnostics.alpha_used.toFixed(2) })
+          }}</span>
+          <span v-if="diagnostics.query_type">{{
+            t("ai.retrieval.diagQueryType", { type: diagnostics.query_type })
+          }}</span>
+          <span v-if="diagnostics.elapsed_ms != null">{{
+            t("ai.retrieval.diagElapsed", { ms: diagnostics.elapsed_ms.toFixed(2) })
+          }}</span>
+          <span v-if="(diagnostics.filtered_count ?? 0) > 0">{{
+            t("ai.retrieval.diagFiltered", { count: diagnostics.filtered_count ?? 0 })
+          }}</span>
+          <span v-if="(diagnostics.deduplicated_count ?? 0) > 0">{{
+            t("ai.retrieval.diagDeduplicated", { count: diagnostics.deduplicated_count ?? 0 })
+          }}</span>
+        </div>
 
         <FaAsyncState
           v-if="asyncState === 'idle'"
@@ -135,17 +206,35 @@
               <span v-if="item.metadata.chunk_index != null">{{
                 t("ai.retrieval.metaChunk", { index: String(item.metadata.chunk_index) })
               }}</span>
-              <span v-if="Number.isFinite(item.distance)">{{
-                t("ai.retrieval.metaDistance", { distance: Number(item.distance).toFixed(4) })
-              }}</span>
-              <span v-if="Number.isFinite(item.score)"
+              <span v-if="Number.isFinite(item.rrf_score)"
+                >{{ t("ai.retrieval.scoreRrf") }} {{ Number(item.rrf_score).toFixed(4) }}</span
+              >
+              <span v-else-if="Number.isFinite(item.score)"
                 >{{
                   retrievalMode === "bm25"
                     ? t("ai.retrieval.scoreBm25")
-                    : t("ai.retrieval.scoreHybrid")
+                    : retrievalMode === "vector"
+                      ? t("ai.retrieval.scoreVector")
+                      : t("ai.retrieval.scoreHybrid")
                 }}
                 {{ Number(item.score).toFixed(4) }}</span
               >
+              <span v-if="retrievalMode === 'hybrid' && Number.isFinite(item.bm25_score)"
+                >{{ t("ai.retrieval.scoreBm25") }} {{ Number(item.bm25_score).toFixed(4) }}</span
+              >
+              <span v-if="Number.isFinite(item.vector_score) && retrievalMode === 'hybrid'"
+                >{{ t("ai.retrieval.scoreVector") }}
+                {{ Number(item.vector_score).toFixed(4) }}</span
+              >
+              <span v-if="Number.isFinite(item.distance)">{{
+                t("ai.retrieval.metaDistance", { distance: Number(item.distance).toFixed(4) })
+              }}</span>
+              <span v-if="item.vector_rank != null">{{
+                t("ai.retrieval.metaVectorRank", { rank: item.vector_rank })
+              }}</span>
+              <span v-if="item.bm25_rank != null">{{
+                t("ai.retrieval.metaBm25Rank", { rank: item.bm25_rank })
+              }}</span>
             </div>
             <p class="result-content">{{ item.content }}</p>
           </article>
@@ -161,13 +250,27 @@ import { useMediaQuery } from "@vueuse/core";
 import { ElMessage } from "element-plus";
 import { Search } from "@element-plus/icons-vue";
 import { useRoute } from "vue-router";
-import KnowledgeAPI, { type KnowledgeBase, type RetrievalHit } from "@/api/module_ai/knowledge";
+import KnowledgeAPI, {
+  type KnowledgeBase,
+  type RetrievalHit,
+  type RetrievalTestForm,
+} from "@/api/module_ai/knowledge";
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
 import FaAiPageHeader from "@/views/module_ai/components/FaAiPageHeader.vue";
 import QualityPanel from "./QualityPanel.vue";
 import { t } from "@/locales";
 
 defineOptions({ name: "AiRetrievalTest" });
+
+interface RetrievalDiagSummary {
+  retrieval_mode: "vector" | "bm25" | "hybrid";
+  alpha_used?: number;
+  query_type?: string | null;
+  elapsed_ms?: number;
+  degraded_backends: string[];
+  filtered_count?: number;
+  deduplicated_count?: number;
+}
 
 const route = useRoute();
 const qualityVisible = ref(false);
@@ -176,6 +279,7 @@ const basesError = ref(false);
 const isNarrowViewport = useMediaQuery("(max-width: 640px)");
 const results = ref<RetrievalHit[]>([]);
 const retrievalMode = ref<"vector" | "bm25" | "hybrid">("vector");
+const diagnostics = ref<RetrievalDiagSummary | null>(null);
 const showAdvanced = ref(false);
 const asyncState = ref<"idle" | "loading" | "empty" | "error" | "done">("idle");
 
@@ -187,10 +291,30 @@ const asyncStateForDisplay = computed(() => {
   return null;
 });
 
-const form = reactive({
+const form = reactive<{
+  query: string;
+  knowledge_base_ids: number[];
+  top_k: number;
+  retrieval_mode?: "vector" | "bm25" | "hybrid";
+  alpha?: number;
+  score_threshold?: number;
+}>({
   query: "",
-  knowledge_base_ids: [] as number[],
+  knowledge_base_ids: [],
   top_k: 5,
+  retrieval_mode: undefined,
+  alpha: undefined,
+  score_threshold: undefined,
+});
+
+const thresholdScaleHint = computed(() => {
+  if (form.retrieval_mode === "vector") {
+    return t("ai.retrieval.thresholdHintVector");
+  }
+  if (form.retrieval_mode === "bm25") {
+    return t("ai.retrieval.thresholdHintBm25");
+  }
+  return t("ai.retrieval.thresholdHintHybrid");
 });
 
 const loadBases = async () => {
@@ -214,9 +338,39 @@ const testRetrieval = async () => {
   }
   asyncState.value = "loading";
   try {
-    const res = await KnowledgeAPI.testRetrieval({ ...form });
-    results.value = res.data?.data?.results || [];
-    retrievalMode.value = res.data?.data?.retrieval_mode || "vector";
+    const payload: RetrievalTestForm = {
+      query: form.query,
+      knowledge_base_ids: form.knowledge_base_ids,
+      top_k: form.top_k,
+    };
+    if (form.retrieval_mode) {
+      payload.retrieval_mode = form.retrieval_mode;
+    }
+    if (
+      (!form.retrieval_mode || form.retrieval_mode === "hybrid") &&
+      form.alpha != null &&
+      Number.isFinite(form.alpha)
+    ) {
+      payload.alpha = form.alpha;
+    }
+    if (form.score_threshold != null && Number.isFinite(form.score_threshold)) {
+      payload.score_threshold = form.score_threshold;
+    }
+    const res = await KnowledgeAPI.testRetrieval(payload);
+    const data = res.data?.data;
+    results.value = data?.results || [];
+    retrievalMode.value = data?.retrieval_mode || "vector";
+    diagnostics.value = data
+      ? {
+          retrieval_mode: retrievalMode.value,
+          alpha_used: data.alpha_used,
+          query_type: data.query_type,
+          elapsed_ms: data.elapsed_ms,
+          degraded_backends: data.degraded_backends || [],
+          filtered_count: data.filtered_count,
+          deduplicated_count: data.deduplicated_count,
+        }
+      : null;
     asyncState.value = results.value.length ? "done" : "empty";
   } catch {
     asyncState.value = "error";
@@ -255,6 +409,43 @@ onActivated(applyRouteQuery);
 
 .base-select {
   width: min(360px, 100%);
+}
+
+.mode-select {
+  width: min(240px, 100%);
+}
+
+.threshold-field {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+}
+
+.threshold-hint {
+  font-size: var(--fa-text-caption);
+  line-height: 1.4;
+  color: var(--fa-color-text-muted);
+}
+
+.degraded-alert {
+  margin-bottom: 12px;
+}
+
+.diag-bar {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-bottom: 12px;
+  font-size: var(--fa-text-caption);
+  color: var(--fa-color-text-muted);
+}
+
+.diag-bar span {
+  padding: 2px 8px;
+  background: var(--fa-color-canvas);
+  border: 1px solid var(--fa-color-border);
+  border-radius: 4px;
 }
 
 .advanced-toggle {

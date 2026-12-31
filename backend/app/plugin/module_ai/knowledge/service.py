@@ -198,57 +198,74 @@ class KnowledgeService:
         if not data.knowledge_base_ids:
             raise CustomException(msg="please select at least one knowledge base")
         knowledge_base_ids = await accessible_knowledge_base_ids(self.auth, data.knowledge_base_ids)
-        retrieval_mode = settings.RETRIEVAL_MODE
+        configured_mode = settings.RETRIEVAL_MODE
+        retrieval_mode = data.retrieval_mode or (
+            configured_mode if configured_mode in {"vector", "bm25", "hybrid"} else "vector"
+        )
+        if retrieval_mode == "bm25":
+            alpha = 0.0
+        elif retrieval_mode == "vector":
+            alpha = 1.0
+        else:
+            alpha = data.alpha if data.alpha is not None else settings.HYBRID_ALPHA
+        auto_adjust = (
+            retrieval_mode == "hybrid"
+            and data.alpha is None
+            and getattr(settings, "RETRIEVAL_AUTO_ADJUST_ALPHA", True)
+        )
+        min_score = (
+            data.score_threshold
+            if data.score_threshold is not None
+            else getattr(settings, "RETRIEVAL_MIN_SCORE", 0.0)
+        )
+        max_chunks_per_doc = getattr(settings, "RETRIEVAL_MAX_CHUNKS_PER_DOC", 0)
         searcher = KnowledgeRetriever(
-            mode=retrieval_mode if retrieval_mode in {"vector", "bm25", "hybrid"} else "vector",
+            mode=retrieval_mode,
             chroma_store=self.store,
             bm25_index=self.bm25_index,
             embedding_client=self.embedding_client,
-            alpha=settings.HYBRID_ALPHA,
+            alpha=alpha,
             top_k=data.top_k,
             candidate_multiplier=settings.RETRIEVAL_CANDIDATE_MULTIPLIER,
-            auto_adjust_alpha=getattr(settings, "RETRIEVAL_AUTO_ADJUST_ALPHA", True),
+            auto_adjust_alpha=auto_adjust,
+            min_score=min_score,
+            max_chunks_per_doc=max_chunks_per_doc,
         )
-        results = await searcher.search(query=data.query, knowledge_base_ids=knowledge_base_ids)
+        results, diagnostics = await searcher.search_with_diagnostics(
+            query=data.query,
+            knowledge_base_ids=knowledge_base_ids,
+        )
 
-        if retrieval_mode == "bm25":
-            return {
-                "query": data.query,
-                "retrieval_mode": retrieval_mode,
-                "results": [
-                    {
-                        "content": item.content,
-                        "metadata": item.metadata,
-                        "score": item.score,
-                    }
-                    for item in results
-                ],
+        payload_results: list[dict[str, Any]] = []
+        for item in results:
+            entry: dict[str, Any] = {
+                "content": item.content,
+                "metadata": item.metadata,
             }
-
-        if retrieval_mode == "hybrid":
-            return {
-                "query": data.query,
-                "retrieval_mode": retrieval_mode,
-                "results": [
-                    {
-                        "content": item.content,
-                        "metadata": item.metadata,
-                        "distance": item.distance,
-                        "score": item.score,
-                    }
-                    for item in results
-                ],
-            }
+            if item.distance is not None:
+                entry["distance"] = item.distance
+            if item.score is not None:
+                entry["score"] = item.score
+            if item.rrf_score is not None:
+                entry["rrf_score"] = item.rrf_score
+            if item.bm25_score is not None:
+                entry["bm25_score"] = item.bm25_score
+            if item.vector_score is not None:
+                entry["vector_score"] = item.vector_score
+            if item.vector_rank is not None:
+                entry["vector_rank"] = item.vector_rank
+            if item.bm25_rank is not None:
+                entry["bm25_rank"] = item.bm25_rank
+            payload_results.append(entry)
 
         return {
             "query": data.query,
             "retrieval_mode": retrieval_mode,
-            "results": [
-                {
-                    "content": item.content,
-                    "metadata": item.metadata,
-                    "distance": item.distance,
-                }
-                for item in results
-            ],
+            "alpha_used": diagnostics.alpha_used,
+            "query_type": diagnostics.query_type,
+            "elapsed_ms": diagnostics.elapsed_ms,
+            "degraded_backends": diagnostics.degraded_backends,
+            "filtered_count": diagnostics.filtered_count,
+            "deduplicated_count": diagnostics.deduplicated_count,
+            "results": payload_results,
         }

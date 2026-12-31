@@ -183,6 +183,9 @@ export interface RetrievalTestForm {
   query: string;
   knowledge_base_ids: number[];
   top_k: number;
+  retrieval_mode?: "vector" | "bm25" | "hybrid";
+  alpha?: number;
+  score_threshold?: number;
 }
 
 export interface RetrievalHit {
@@ -190,11 +193,22 @@ export interface RetrievalHit {
   metadata: Record<string, unknown>;
   distance?: number;
   score?: number;
+  rrf_score?: number;
+  bm25_score?: number;
+  vector_score?: number;
+  vector_rank?: number | null;
+  bm25_rank?: number | null;
 }
 
 export interface RetrievalTestResult {
   query: string;
   retrieval_mode: "vector" | "bm25" | "hybrid";
+  alpha_used?: number;
+  query_type?: string | null;
+  elapsed_ms?: number;
+  degraded_backends?: string[];
+  filtered_count?: number;
+  deduplicated_count?: number;
   results: RetrievalHit[];
 }
 

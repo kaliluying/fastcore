@@ -24,7 +24,7 @@ from .embedding import (
 from .extractors import DOCUMENT_FORMAT_LABEL, extract_text, is_supported_document
 from .jieba_analyzer import cut_chinese_tokens
 from .query_analyzer import QueryAnalysis, QueryAnalyzer
-from .retrieval import KnowledgeRetriever, KnowledgeSearchResult, RetrievalMode
+from .retrieval import KnowledgeRetriever, KnowledgeSearchResult, RetrievalDiagnostics, RetrievalMode
 
 
 class KnowledgeSearch(Protocol):
@@ -101,6 +101,7 @@ __all__ = [
     "KnowledgeRetriever",
     "KnowledgeSearch",
     "KnowledgeSearchResult",
+    "RetrievalDiagnostics",
     "QueryAnalysis",
     "QueryAnalyzer",
     "RetrievalMode",

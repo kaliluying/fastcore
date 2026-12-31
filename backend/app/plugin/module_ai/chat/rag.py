@@ -1316,6 +1316,8 @@ def create_rag_chain(db: Any | None = None, auth: Any | None = None) -> RagChatC
         auto_adjust_alpha=(
             getattr(settings, "RETRIEVAL_AUTO_ADJUST_ALPHA", True) if search_mode == "hybrid" else False
         ),
+        min_score=getattr(settings, "RETRIEVAL_MIN_SCORE", 0.0),
+        max_chunks_per_doc=getattr(settings, "RETRIEVAL_MAX_CHUNKS_PER_DOC", 0),
     )
     if search_mode == "hybrid":
         logger.info("使用混合检索模式: alpha={}, auto_adjust={}", settings.HYBRID_ALPHA, retriever.auto_adjust_alpha)
