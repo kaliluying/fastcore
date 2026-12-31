@@ -30,7 +30,7 @@ class QueryParam:
             for hook in hooks:
                 hook(self)
 
-        cls.__post_init__ = chained_post_init
+        setattr(cls, "__post_init__", chained_post_init)
 
     def __post_init__(self) -> None:
         pass
@@ -46,7 +46,7 @@ class QueryParam:
 
 def _unwrap_query_defaults(self: object) -> None:
     """将 @dataclass 字段中残留的 FastAPI Query(...) 默认值替换为 None。"""
-    for f in self.__dataclass_fields__:  # type: ignore[attr-defined]
+    for f in getattr(self, "__dataclass_fields__", ()):
         raw = getattr(self, f)
         if raw is not None and type(raw).__name__ == "Query":
             setattr(self, f, None)

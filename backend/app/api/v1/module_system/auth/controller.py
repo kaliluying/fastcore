@@ -282,7 +282,7 @@ async def oauth_callback_controller(
     if not code or not state:
         url = oauth_service_error_redirect(await resolve_frontend(), "授权被取消或参数不完整")
         return RedirectResponse(url=url, status_code=302)
-    provider_name = cast("OAuthProvider", provider)
+    provider_name = provider
     try:
         token, fe = await complete_oauth_login(
             request=request,

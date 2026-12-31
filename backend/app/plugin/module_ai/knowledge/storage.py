@@ -1,7 +1,6 @@
 """知识库文档存储：本地磁盘与 S3 兼容对象存储。"""
 
 # boto3 属于可选的 oss 依赖组，未安装时由运行时提示
-# pyright: reportMissingImports=false
 
 from __future__ import annotations
 
@@ -97,8 +96,8 @@ class S3KnowledgeStorage:
     def client(self) -> Any:
         if self._client is None:
             try:
-                import boto3
-                from botocore.config import Config
+                import boto3  # ty: ignore[import-not-found]
+                from botocore.config import Config  # ty: ignore[import-not-found]
             except ImportError as exc:
                 raise CustomException(msg="未安装 boto3，无法使用对象存储，请安装 oss 依赖组") from exc
             self._client = boto3.client(

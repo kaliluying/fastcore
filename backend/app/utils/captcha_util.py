@@ -1,11 +1,18 @@
 import base64
 import random
+from collections.abc import Callable
 from functools import lru_cache
 from io import BytesIO
+from typing import TypedDict
 
 from PIL import Image, ImageDraw, ImageFont
 
 from app.config.setting import settings
+
+
+class _DifficultyConfig(TypedDict):
+    num_range: tuple[int, int]
+    operators: list[str]
 
 
 @lru_cache(maxsize=8)
@@ -27,7 +34,7 @@ class CaptchaUtil:
         Returns:
             tuple[str, int]: base64 编码的 PNG 图片字符串与正确答案（整数）。
         """
-        difficulty_config = {
+        difficulty_config: dict[str, _DifficultyConfig] = {
             "easy": {"num_range": (1, 9), "operators": ["+", "-"]},
             "medium": {"num_range": (1, 15), "operators": ["+", "-", "*"]},
             "hard": {"num_range": (1, 20), "operators": ["+", "-", "*"]},
@@ -48,7 +55,7 @@ class CaptchaUtil:
             num1 = random.randint(num_range[0], num_range[1])
             num2 = random.randint(num_range[0], num_range[1])
 
-        result_map = {
+        result_map: dict[str, Callable[[int, int], int]] = {
             "+": lambda x, y: x + y,
             "-": lambda x, y: x - y,
             "*": lambda x, y: x * y,

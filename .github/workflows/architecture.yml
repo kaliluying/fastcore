@@ -27,7 +27,7 @@ jobs:
           uv run --frozen pytest -n 2 -q tests
       - name: Backend type check
         working-directory: backend
-        run: uv run --frozen python scripts/check_types.py
+        run: uv run --frozen ty check
 
       - name: Frontend architecture contracts
         working-directory: frontend

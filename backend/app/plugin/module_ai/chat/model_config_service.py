@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+from typing import cast
 from urllib.parse import urlsplit
 
 import httpx
@@ -33,6 +34,7 @@ from .schema import (
     AiModelConfigOutSchema,
     AiModelConfigUpdateSchema,
     AiModelListRequestSchema,
+    ChatProtocol,
 )
 
 _active_config: ChatModelRuntimeConfig | None = None
@@ -176,7 +178,7 @@ def _to_output(config: ChatModelRuntimeConfig) -> AiModelConfigOutSchema:
     embedding_provider = "openai" if embedding.provider in {"openai", "remote"} else "local"
     embedding_api_key = embedding.api_key.strip()
     return AiModelConfigOutSchema(
-        chat_protocol=config.protocol,  # type: ignore[arg-type]
+        chat_protocol=cast(ChatProtocol, config.protocol),
         openai_base_url=config.base_url,
         openai_model=config.model,
         openai_embedding_model=embedding.model,

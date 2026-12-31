@@ -154,7 +154,7 @@ class UserMixin(MappedBase):
         return relationship(
             "UserModel",
             lazy="raise_on_sql",
-            foreign_keys=lambda: self.created_id,  # pyright: ignore[reportArgumentType]
+            foreign_keys=lambda: self.created_id,  # ty: ignore[invalid-argument-type]
             uselist=False,
         )
 
@@ -168,7 +168,7 @@ class UserMixin(MappedBase):
         return relationship(
             "UserModel",
             lazy="raise_on_sql",
-            foreign_keys=lambda: self.updated_id,  # pyright: ignore[reportArgumentType]
+            foreign_keys=lambda: self.updated_id,  # ty: ignore[invalid-argument-type]
             uselist=False,
         )
 
@@ -182,7 +182,7 @@ class UserMixin(MappedBase):
         return relationship(
             "UserModel",
             lazy="raise_on_sql",
-            foreign_keys=lambda: self.deleted_id,  # pyright: ignore[reportArgumentType]
+            foreign_keys=lambda: self.deleted_id,  # ty: ignore[invalid-argument-type]
             uselist=False,
         )
 

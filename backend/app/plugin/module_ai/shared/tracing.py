@@ -12,11 +12,11 @@ from __future__ import annotations
 import asyncio
 import re
 import uuid
-from collections.abc import AsyncIterator, Iterator, Mapping, Sequence
+from collections.abc import AsyncGenerator, Generator, Mapping, Sequence
 from contextlib import asynccontextmanager, contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass
-from typing import Any, Literal
+from typing import Any, Literal, cast
 
 import langsmith
 from langchain_core.runnables import RunnableConfig
@@ -134,7 +134,7 @@ async def ai_trace(
     inputs: Mapping[str, Any] | None = None,
     tags: Sequence[str] | None = None,
     metadata: Mapping[str, Any] | None = None,
-) -> AsyncIterator[RunTree | None]:
+) -> AsyncGenerator[RunTree | None, None]:
     """创建与 Agent Address 兼容的 LangSmith Span；未开启 tracing 时近似零开销。"""
     if not tracing_is_enabled():
         yield None
@@ -160,7 +160,7 @@ def llm_trace_config(
     run_name: str,
     tags: Sequence[str] | None = None,
     metadata: Mapping[str, Any] | None = None,
-) -> Iterator[None]:
+) -> Generator[None, None, None]:
     """为作用域内的下一次 LangChain 模型调用设置清晰的 run_name 与 tags。"""
     if not tracing_is_enabled():
         yield
@@ -197,7 +197,7 @@ def build_llm_runnable_config(
     if merged_metadata:
         config["metadata"] = merged_metadata
     for forbidden in _FORBIDDEN_TOP_LEVEL_KEYS:
-        config.pop(forbidden, None)  # type: ignore[misc]
+        cast(dict[str, Any], config).pop(forbidden, None)
     return config
 
 

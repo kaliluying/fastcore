@@ -81,7 +81,7 @@ async def check_model_capabilities(auth: Any, data: AiModelConfigUpdateSchema) -
             try:
                 async with asyncio.timeout(20):
                     passed = await check()
-                result = {
+                result: dict[str, Any] = {
                     "capability": name,
                     "status": "passed" if passed else "failed",
                     "message": "验证通过" if passed else "模型未返回预期的有效内容或工具参数",
@@ -97,7 +97,7 @@ async def check_model_capabilities(auth: Any, data: AiModelConfigUpdateSchema) -
                 )
                 if isinstance(exc, CustomException):
                     message = exc.msg
-                result: dict[str, Any] = {"capability": name, "status": "failed", "message": message}
+                result = {"capability": name, "status": "failed", "message": message}
             result["latency_ms"] = round((monotonic() - started) * 1000)
             results.append(result)
     return {"protocol": config.protocol, "model": config.model, "results": results}

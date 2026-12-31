@@ -78,7 +78,7 @@ dev = [
     "pytest-asyncio>=1.5.0",  # 异步测试支持
     "pytest-xdist>=3.9.0",    # 多进程并行执行（pytest -n auto）
     "ruff==0.17.8",          # 代码检查、格式化
-    "pyright==1.1.414",      # 类型检查；CI 走基线，只拦新增错误
+    "ty==1.5.0",            # 类型检查；与 Winc/LSP 统一，CI 运行 ty check
 ]
 
 [tool.uv]
@@ -164,9 +164,11 @@ asyncio_mode = "auto"
 asyncio_default_fixture_loop_scope = "function"
 addopts = "-n auto"
 
-# 存量错误按 scripts/pyright-baseline.json 记账，CI 只拦截新增错误；基线更新用 --update。
-[tool.pyright]
-typeCheckingMode = "basic"
+# 存量错误按 scripts/ty-baseline.json 记账（preview 原生基线），CI 只拦截新增错误；基线更新用 `uv run ty check --update-baseline`。
+[tool.ty]
+baseline = "scripts/ty-baseline.json"
+
+[tool.ty.src]
 include = ["app"]
 exclude = [
     "app/alembic/versions",

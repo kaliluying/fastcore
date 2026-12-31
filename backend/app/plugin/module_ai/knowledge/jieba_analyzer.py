@@ -47,22 +47,22 @@ class JiebaAnalyzer(Analyzer):
         """支持pickle反序列化。"""
         self.use_paddle = state.get("use_paddle", False)
 
-    def __call__(self, text: str, **kwargs):
+    def __call__(self, value: str, **kwargs):
         """分词主入口。
 
         Args:
-            text: 待分词文本
+            value: 待分词文本
 
         Yields:
             Token对象
         """
-        words = cut_chinese_tokens(text, use_paddle=self.use_paddle)
+        words = cut_chinese_tokens(value, use_paddle=self.use_paddle)
 
         # 生成Whoosh Token对象
         pos = 0
         for word in words:
             # 查找词在原文中的位置
-            start_pos = text.find(word, pos)
+            start_pos = value.find(word, pos)
             if start_pos >= 0:
                 end_pos = start_pos + len(word)
                 pos = end_pos
@@ -124,7 +124,8 @@ def cut_chinese_tokens(text: str, *, use_paddle: bool = False) -> list[str]:
     except ImportError as exc:
         raise RuntimeError("jieba is required for JiebaAnalyzer") from exc
 
-    words = jieba.cut(text, use_paddle=True) if use_paddle else jieba.cut(text, cut_all=False)
+    # jieba.cut 在运行时支持 use_paddle，但 ty 推断指向了未声明该参数的内部 _pcut 签名
+    words = jieba.cut(text, use_paddle=True) if use_paddle else jieba.cut(text, cut_all=False)  # ty: ignore[unknown-argument]
     return [cleaned for word in words if (cleaned := word.strip())]
 
 

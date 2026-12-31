@@ -517,19 +517,30 @@ class UserService:
                                 raise CustomException(msg="超级管理员不允许修改")
                             if not update_support:
                                 raise CustomException(msg=f"用户 {user_data['username']} 已存在")
-                            user_update_data = UserUpdateSchema(**user_data)
+                            user_update_data = UserUpdateSchema(
+                                username=username,
+                                name=name,
+                                email=email,
+                                mobile=mobile,
+                                gender=gender_codes[gender],
+                                status=status,
+                            )
                             await UserCRUD(self.auth).update(id=exists_user.id, data=user_update_data)
                             updated_user_ids.append(exists_user.id)
                             if user_data["status"] == 1:
                                 disabled_user_ids.append(exists_user.id)
                         else:
                             temporary_password = secrets.token_urlsafe(9)
-                            new_user_data = {
-                                **user_data,
-                                "password": await asyncio.to_thread(PwdUtil.hash_password, temporary_password),
-                                "must_change_password": True,
-                            }
-                            user_create_schema = UserCreateSchema(**new_user_data)
+                            user_create_schema = UserCreateSchema(
+                                username=username,
+                                name=name,
+                                email=email,
+                                mobile=mobile,
+                                gender=gender_codes[gender],
+                                status=status,
+                                password=await asyncio.to_thread(PwdUtil.hash_password, temporary_password),
+                                must_change_password=True,
+                            )
                             user_create_data = user_create_schema.model_dump(exclude_unset=True, exclude={"role_ids"})
                             new_user = await UserCRUD(self.auth).create(data=user_create_data)
                             created_passwords.append(

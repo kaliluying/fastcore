@@ -22,7 +22,7 @@ def import_module(module: str, desc: str) -> Any:
     """
     try:
         module_path, module_class = module.rsplit(".", 1)
-        module = importlib.import_module(module_path)  # pyright: ignore[reportAssignmentType]
+        module = importlib.import_module(module_path)  # ty: ignore[invalid-assignment]
         return getattr(module, module_class)
     except ModuleNotFoundError:
         logger.error(f"❗️ 导入{desc}失败,未找到模块:{module}")
@@ -83,7 +83,7 @@ def get_parent_id_map(model_list: Sequence[DeclarativeBase]) -> dict[int, int]:
     Returns:
         Dict[int, int]: {id: parent_id} 映射字典。
     """
-    return {item.id: item.parent_id for item in model_list}  # pyright: ignore[reportAttributeAccessIssue]
+    return {item.id: item.parent_id for item in model_list}  # ty: ignore[missing-attribute]
 
 
 def get_parent_recursion(id: int, id_map: dict[int, int], ids: list[int] | None = None) -> list[int]:
@@ -120,9 +120,9 @@ def get_child_id_map(
     """
     data_map = {}
     for model in model_list:
-        data_map.setdefault(model.id, [])  # pyright: ignore[reportAttributeAccessIssue]
-        if model.parent_id:  # pyright: ignore[reportAttributeAccessIssue]
-            data_map.setdefault(model.parent_id, []).append(model.id)  # pyright: ignore[reportAttributeAccessIssue]
+        data_map.setdefault(model.id, [])  # ty: ignore[missing-attribute]
+        if model.parent_id:  # ty: ignore[missing-attribute]
+            data_map.setdefault(model.parent_id, []).append(model.id)  # ty: ignore[missing-attribute]
     return data_map
 
 

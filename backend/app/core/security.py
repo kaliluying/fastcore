@@ -6,6 +6,7 @@ import jwt
 from fastapi import Form, Request, Response
 from fastapi.security import OAuth2PasswordBearer, OAuth2PasswordRequestForm
 from fastapi.security.utils import get_authorization_scheme_param
+from starlette.requests import HTTPConnection
 
 from app.config.setting import settings
 from app.core.base_schema import JWTPayloadSchema
@@ -89,7 +90,7 @@ class CustomOAuth2PasswordBearer(OAuth2PasswordBearer):
             auto_error=auto_error,
         )
 
-    async def __call__(self, request: Request) -> str | None:
+    async def __call__(self, request: HTTPConnection) -> str | None:
         """重写认证方法,校验token。
 
         Args:

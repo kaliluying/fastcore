@@ -175,18 +175,17 @@ class KnowledgeRetriever:
         alpha = self._get_dynamic_alpha(query)
         vector_results: list[KnowledgeSearchResult] = []
         bm25_results: list[dict[str, Any]] = []
-        searches = []
-        if alpha > 0:
-            searches.append(("vector", self._vector_search(query, knowledge_base_ids, candidate_top_k, minimum=top_k)))
-        if alpha < 1:
-            searches.append(("bm25", self._bm25_search(query, knowledge_base_ids, candidate_top_k)))
+        vector_task = (
+            self._vector_search(query, knowledge_base_ids, candidate_top_k, minimum=top_k) if alpha > 0 else None
+        )
+        bm25_task = self._bm25_search(query, knowledge_base_ids, candidate_top_k) if alpha < 1 else None
 
-        gathered = await asyncio.gather(*(task for _, task in searches))
-        for (search_type, _), result in zip(searches, gathered, strict=True):
-            if search_type == "vector":
-                vector_results = result
-            else:
-                bm25_results = result
+        if vector_task is not None and bm25_task is not None:
+            vector_results, bm25_results = await asyncio.gather(vector_task, bm25_task)
+        elif vector_task is not None:
+            vector_results = await vector_task
+        elif bm25_task is not None:
+            bm25_results = await bm25_task
 
         fused_ids = self._rrf_fusion(vector_results, bm25_results, alpha)
         return self._build_results(fused_ids, vector_results, bm25_results)

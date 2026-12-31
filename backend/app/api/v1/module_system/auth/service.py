@@ -157,7 +157,7 @@ return {count, ttl}
 async def _incr_login_ip_counter(redis: Redis, key: str, seconds: int) -> tuple[int, int]:
     """原子执行 INCR 并在首次或 ttl==-1 时补齐 EXPIRE，避免永久锁死 IP。"""
     try:
-        result = await redis.eval(_LOGIN_IP_INCR_SCRIPT, 1, key, str(seconds))  # pyright: ignore[reportGeneralTypeIssues]
+        result = await redis.eval(_LOGIN_IP_INCR_SCRIPT, 1, key, str(seconds))
         if isinstance(result, (list, tuple)) and len(result) == 2:
             count = int(result[0])
             ttl = int(result[1])

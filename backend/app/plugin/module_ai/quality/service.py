@@ -215,7 +215,7 @@ class QualityService:
         await validate_document_scope(
             self.auth, {identifier for case in data.cases for identifier in case.expected_document_ids}, base_ids
         )
-        dataset = [
+        dataset: list[dict[str, Any]] = [
             {"query": case.query, "expected_document_ids": sorted(set(case.expected_document_ids))}
             for case in data.cases
         ]
@@ -226,7 +226,7 @@ class QualityService:
                 ensure_ascii=False,
             ).encode()
         ).hexdigest()
-        cases = []
+        cases: list[dict[str, Any]] = []
         mode = ""
         for case in dataset:
             result = await KnowledgeService(self.auth).query_retrieval(

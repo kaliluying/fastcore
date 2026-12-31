@@ -238,7 +238,7 @@ class RedisCURD:
                 return 0
             end
             """
-            result = await self.redis.eval(script, 1, key, value)  # pyright: ignore[reportGeneralTypeIssues]
+            result = await self.redis.eval(script, 1, key, value)
             if result == 1:
                 return True
             # 测试替身的 eval 可能只是未执行 Lua 的 AsyncMock，
@@ -317,7 +317,7 @@ class RedisCURD:
                 return 0
             end
             """
-            result = await self.redis.eval(script, 1, key, value, str(expire))  # pyright: ignore[reportGeneralTypeIssues]
+            result = await self.redis.eval(script, 1, key, value, str(expire))
             if result == 1:
                 return True
             if not isinstance(result, int):

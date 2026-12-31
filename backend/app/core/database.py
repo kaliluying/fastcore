@@ -161,7 +161,7 @@ async def redis_connect(app: FastAPI, status: bool) -> Redis | None:
                 socket_timeout=settings.POOL_TIMEOUT,
             )
             app.state.redis = rd
-            if await rd.ping():  # pyright: ignore[reportGeneralTypeIssues]
+            if await rd.ping():
                 return rd
         except exceptions.AuthenticationError as e:
             logger.error(f"❌ 数据库 Redis 认证失败: {e}")

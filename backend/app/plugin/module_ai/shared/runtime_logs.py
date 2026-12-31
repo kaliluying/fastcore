@@ -19,7 +19,7 @@ from collections.abc import Generator
 from contextlib import closing
 from datetime import datetime, timedelta
 from threading import Event
-from typing import TYPE_CHECKING, BinaryIO, Literal, cast, get_args
+from typing import TYPE_CHECKING, Any, BinaryIO, Literal, cast, get_args
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -89,7 +89,7 @@ class RuntimeLogQuerySchema(BaseModel):
     correlation_id: str = Field(default="", max_length=64, pattern=r"^[A-Za-z0-9_-]*$")
 
 
-RUNTIME_LOG_TOOL = {
+RUNTIME_LOG_TOOL: dict[str, Any] = {
     "type": "function",
     "function": {
         "name": "query_runtime_logs",

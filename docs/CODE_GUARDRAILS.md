@@ -21,5 +21,5 @@
 | 业务模块必须显式登记，AI 模块依赖方向固定 | `backend/tests/test_module_boundaries.py` |
 | 前端 CI 先构建，再运行 ESLint 和类型检查 | `.github/workflows/architecture.yml` 直接执行 `vite build`。本地 `pnpm build` 先执行 `vue-tsc` |
 | 自动导入类型声明由 `postinstall` 生成，不能手工维护 | `frontend/package.json` 的 `postinstall` 触发生成，手工改动由评审核对 |
-| 后端不得新增 pyright 基础类型错误 | `backend/scripts/check_types.py` 与 `pyright-baseline.json`（CI） |
-| `AuthSchema` 必须带数据库会话（`db` 必填），权限单测传 `AsyncSession()` | pydantic 必填字段 + pyright |
+| 后端不得新增 ty 类型错误 | `uv run --frozen ty check` 与 `backend/scripts/ty-baseline.json`（CI） |
+| `AuthSchema` 必须带数据库会话（`db` 必填），权限单测传 `AsyncSession()` | pydantic 必填字段 + ty |

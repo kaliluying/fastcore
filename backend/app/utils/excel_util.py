@@ -39,7 +39,7 @@ class ExcelUtil:
         # 写入表头
         for col_num, header in enumerate(header_list, 1):
             cell = ws.cell(row=1, column=col_num)
-            cell.value = header  # pyright: ignore[reportAttributeAccessIssue]
+            cell.value = header
             cell.fill = header_fill
             # 设置水平居中对齐
             cell.alignment = Alignment(horizontal="center")

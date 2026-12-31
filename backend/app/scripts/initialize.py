@@ -27,7 +27,7 @@ class InitializeData:
     _TIME_RE = re.compile(r"^\d{2}:\d{2}:\d{2}(\.\d+)?$")
 
     # 基础表先于关联表，业务模块模型由显式清单追加。
-    prepare_init_models: list[type] = [
+    prepare_init_models: list[type[Any]] = [
         # ── 平台管理：基础表 ──
         MenuModel,
         # ── 系统管理：基础表 ──
@@ -42,7 +42,7 @@ class InitializeData:
     ]
 
     @classmethod
-    def get_prepare_init_models(cls) -> list[type]:
+    def get_prepare_init_models(cls) -> list[type[Any]]:
         """返回基础模型与已注册业务模型组成的初始化列表。
 
         Returns:

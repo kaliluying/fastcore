@@ -114,7 +114,7 @@ class OperationLogRoute(APIRoute):
                 record["response_code"] = message["status"]
             await send(message)
 
-        failure_type = None
+        failure_type: str | None = None
         try:
             await super().handle(scope, receive, audit_send)
         except BaseException as error:
@@ -127,7 +127,7 @@ class OperationLogRoute(APIRoute):
                 record["response_json"] = _serialize_log_value(
                     {
                         "omitted": True,
-                        **({"error_type": failure_type} if failure_type else {}),
+                        **({"error_type": failure_type} if failure_type is not None else {}),
                     }
                 )
             ctx = getattr(request.state, "ctx", None)

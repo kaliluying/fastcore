@@ -43,7 +43,8 @@ def _build_key(namespace: str, func: Callable, *args: Any, **kwargs: Any) -> str
         tuple(sorted(getattr(auth, "menu_ids", None) or ())),
         tuple(sorted((getattr(auth, "permission_map", None) or {}).items())),
     )
-    raw = f"{func.__module__}:{func.__qualname__}:{identity}:{permissions}:{args}:{kwargs}"
+    qualname = getattr(func, "__qualname__", getattr(func, "__name__", repr(func)))
+    raw = f"{func.__module__}:{qualname}:{identity}:{permissions}:{args}:{kwargs}"
     return f"{_PREFIX}:{namespace}:{hashlib.md5(raw.encode()).hexdigest()}"
 
 
