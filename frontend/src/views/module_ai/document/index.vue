@@ -164,7 +164,9 @@
 
     <DocumentInspector
       :document="selectedDocument"
-      @close="selectedDocument = null"
+      :highlight-chunk-index="highlightTarget?.chunkIndex ?? null"
+      :highlight-chunk-id="highlightTarget?.chunkId ?? null"
+      @close="closeInspector"
       @changed="loadData()"
     />
 
@@ -215,7 +217,7 @@
 </template>
 
 <script setup lang="ts">
-import { onActivated, onMounted, reactive, ref } from "vue";
+import { onActivated, onMounted, reactive, ref, watch } from "vue";
 import { ElMessage, ElMessageBox, type UploadRequestOptions } from "element-plus";
 import { Refresh, Search, Upload } from "@element-plus/icons-vue";
 import { useRoute } from "vue-router";
@@ -238,6 +240,7 @@ defineOptions({ name: "AiKnowledgeDocument" });
 const route = useRoute();
 const { hasAuth } = useAuth();
 const selectedDocument = ref<KnowledgeDocument | null>(null);
+const highlightTarget = ref<{ chunkIndex: number | null; chunkId: string | null } | null>(null);
 const isNarrowViewport = useMediaQuery("(max-width: 800px)");
 const uploading = ref(false);
 const reindexingIds = ref(new Set<number>());
@@ -263,17 +266,140 @@ const openUploadDialog = () => {
   uploadDialogVisible.value = true;
 };
 
+const closeInspector = () => {
+  selectedDocument.value = null;
+  highlightTarget.value = null;
+  consumedJumpKey = "";
+  appliedRouteQuery = "";
+};
+
+const parsePositiveInt = (raw: unknown): number | undefined => {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof value !== "string" && typeof value !== "number") return undefined;
+  const trimmed = String(value).trim();
+  if (!/^\d+$/.test(trimmed)) return undefined;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed > 0 ? parsed : undefined;
+};
+
+const parseNonNegativeInt = (raw: unknown): number | null => {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof value !== "string" && typeof value !== "number") return null;
+  const trimmed = String(value).trim();
+  if (!/^\d+$/.test(trimmed)) return null;
+  const parsed = Number(trimmed);
+  return Number.isSafeInteger(parsed) && parsed >= 0 ? parsed : null;
+};
+
+const parseQueryString = (raw: unknown): string | null => {
+  const value = Array.isArray(raw) ? raw[0] : raw;
+  if (typeof value !== "string") return null;
+  const trimmed = value.trim();
+  return trimmed || null;
+};
+
+interface DocumentJumpRequest {
+  knowledgeBaseId?: number;
+  documentId?: number;
+  chunkIndex: number | null;
+  chunkId: string | null;
+  key: string;
+}
+
+const parseJumpRequest = (): DocumentJumpRequest => {
+  const knowledgeBaseId =
+    parsePositiveInt(route.query.knowledgeBaseId) ??
+    parsePositiveInt(route.query.knowledge_base_id);
+  const documentId = parsePositiveInt(route.query.documentId);
+  const chunkIndex = parseNonNegativeInt(route.query.chunkIndex);
+  const chunkId = parseQueryString(route.query.chunkId);
+  const key = [knowledgeBaseId ?? "", documentId ?? "", chunkIndex ?? "", chunkId ?? ""].join("|");
+  return { knowledgeBaseId, documentId, chunkIndex, chunkId, key };
+};
+
 let appliedRouteQuery = "";
+let consumedJumpKey = "";
+let jumpSequence = 0;
+let basesLoaded = false;
+
 // 返回 false 表示路由 query 没变（如从其它标签切回），避免重复触发上传框等深链动作。
 const applyRouteQuery = (): boolean => {
   if (route.fullPath === appliedRouteQuery) return false;
   appliedRouteQuery = route.fullPath;
-  const knowledgeBaseId = Number(route.query.knowledge_base_id);
-  if (Number.isFinite(knowledgeBaseId) && knowledgeBaseId > 0) {
-    query.knowledge_base_id = knowledgeBaseId;
-    uploadForm.knowledge_base_id = knowledgeBaseId;
+  const jump = parseJumpRequest();
+  if (jump.knowledgeBaseId !== undefined) {
+    query.knowledge_base_id = jump.knowledgeBaseId;
+    uploadForm.knowledge_base_id = jump.knowledgeBaseId;
   }
   return true;
+};
+
+const findTargetDocument = async (
+  documentId: number,
+  knowledgeBaseId?: number
+): Promise<KnowledgeDocument | null> => {
+  const localMatch = rows.value.find((item) => item.id === documentId);
+  if (localMatch) return localMatch;
+  try {
+    const firstPage = await KnowledgeAPI.listDocument({
+      page_no: 1,
+      page_size: 100,
+      knowledge_base_id: knowledgeBaseId,
+    });
+    const pageData = firstPage.data?.data;
+    const match = pageData?.items?.find((item) => item.id === documentId);
+    if (match) return match;
+    // 最多扫描 5 页（共 500 条文档），避免超大知识库下产生过量翻页请求；如需更大范围可改为后端按 ID 查询接口。
+    const totalCount = pageData?.total ?? 0;
+    const maxPages = Math.min(Math.ceil(totalCount / 100), 5);
+    for (let pageNo = 2; pageNo <= maxPages; pageNo++) {
+      const nextResp = await KnowledgeAPI.listDocument({
+        page_no: pageNo,
+        page_size: 100,
+        knowledge_base_id: knowledgeBaseId,
+      });
+      const nextMatch = nextResp.data?.data?.items?.find((item) => item.id === documentId);
+      if (nextMatch) return nextMatch;
+    }
+    return null;
+  } catch {
+    return null;
+  }
+};
+
+const consumeJumpQuery = async () => {
+  const jump = parseJumpRequest();
+  if (jump.documentId === undefined) return;
+  if (jump.key === consumedJumpKey) return;
+  consumedJumpKey = jump.key;
+  const currentJump = ++jumpSequence;
+
+  // 若携带 knowledgeBaseId 且当前用户可见知识库列表已加载，但无权访问该库，直接拦截提示，不回退到其他库检索。
+  if (
+    jump.knowledgeBaseId !== undefined &&
+    basesLoaded &&
+    !bases.value.some((item) => item.id === jump.knowledgeBaseId)
+  ) {
+    ElMessage.warning(t("ai.document.jumpDocumentNotFound"));
+    return;
+  }
+
+  if (jump.knowledgeBaseId !== undefined) {
+    query.knowledge_base_id = jump.knowledgeBaseId;
+    uploadForm.knowledge_base_id = jump.knowledgeBaseId;
+  }
+
+  const targetDoc = await findTargetDocument(jump.documentId, jump.knowledgeBaseId);
+  if (!isActive() || currentJump !== jumpSequence) return;
+  if (!targetDoc) {
+    ElMessage.warning(t("ai.document.jumpDocumentNotFound"));
+    return;
+  }
+  highlightTarget.value = {
+    chunkIndex: jump.chunkIndex,
+    chunkId: jump.chunkId,
+  };
+  selectedDocument.value = targetDoc;
 };
 
 // 页面被 KeepAlive 缓存后 onMounted 不再触发，需在激活时重新应用路由 query；
@@ -281,7 +407,18 @@ const applyRouteQuery = (): boolean => {
 onActivated(() => {
   if (!applyRouteQuery()) return;
   if (route.query.upload === "1") openUploadDialog();
+  void consumeJumpQuery();
 });
+
+watch(
+  () => route.fullPath,
+  () => {
+    if (!basesLoaded) return;
+    if (!applyRouteQuery()) return;
+    if (route.query.upload === "1") openUploadDialog();
+    void loadData().then(() => consumeJumpQuery());
+  }
+);
 
 const loadBases = async () => {
   const res = await KnowledgeAPI.optionselect();
@@ -411,7 +548,9 @@ onMounted(async () => {
   applyRouteQuery();
   try {
     await loadBases();
+    basesLoaded = true;
   } catch {
+    basesLoaded = false;
     ElMessage.warning(t("ai.document.loadBasesFailed"));
   }
   if (!isActive()) return;
@@ -419,6 +558,7 @@ onMounted(async () => {
     openUploadDialog();
   }
   await loadData();
+  await consumeJumpQuery();
 });
 </script>
 

@@ -41,6 +41,8 @@ export const aiZh = {
   },
   citationList: {
     expandAria: "展开引用: {title}",
+    jumpToChunkAria: "查看原文分块: {title}",
+    viewOriginalChunk: "查看原文分块",
     documentLabel: "文档 {id}",
     chunkLabel: "分块 {index}",
     empty: "当前回答未提供可定位引用",
@@ -331,6 +333,7 @@ export const aiZh = {
     statusWaitIndex: "等待索引",
     statusPending: "等待处理",
     loadBasesFailed: "知识库选项加载失败，请稍后重新打开页面",
+    jumpDocumentNotFound: "引用的文档不存在、已删除或当前无权访问",
   },
   documentInspector: {
     fallbackTitle: "文档内容",
@@ -350,6 +353,8 @@ export const aiZh = {
     emptyChunksTitle: "尚无文档分块",
     emptyChunksDesc: "处理完成后显示完整分块；解析失败时请下载原文件检查。",
     chunkHeading: "分块 {index} · {chars} 字符",
+    highlightedBadge: "引用分块",
+    highlightChunkNotFound: "未找到指定的引用分块，可能已被重新索引或删除",
     unsupportedReplaceFile: "仅支持 50MB 以内的 {formats} 文件",
     replaceConfirmMessage: "新文件索引成功后替换原文件和分块；替换后不保留历史版本。继续替换？",
     replaceConfirmTitle: "替换文档",
@@ -694,6 +699,8 @@ export const aiEn = {
   },
   citationList: {
     expandAria: "Expand citation: {title}",
+    jumpToChunkAria: "View source chunk: {title}",
+    viewOriginalChunk: "View chunk",
     documentLabel: "Document {id}",
     chunkLabel: "Chunk {index}",
     empty: "No locatable citations were provided for this answer.",
@@ -995,6 +1002,8 @@ export const aiEn = {
     statusWaitIndex: "Wait Index",
     statusPending: "Pending",
     loadBasesFailed: "Failed to load knowledge base options; please reopen the page later",
+    jumpDocumentNotFound:
+      "The cited document does not exist, was deleted, or you do not have access to it.",
   },
   documentInspector: {
     fallbackTitle: "Document Content",
@@ -1015,6 +1024,9 @@ export const aiEn = {
     emptyChunksDesc:
       "Full chunks appear after processing completes; download the original file if parsing failed.",
     chunkHeading: "Chunk {index} · {chars} chars",
+    highlightedBadge: "Cited chunk",
+    highlightChunkNotFound:
+      "The cited chunk could not be found. It may have been reindexed or deleted.",
     unsupportedReplaceFile: "Only {formats} files up to 50MB are supported",
     replaceConfirmMessage:
       "The original file and chunks will be replaced after indexing completes without history retention. Continue?",

@@ -27,6 +27,7 @@ from .embedding import (
 from .extractors import DOCUMENT_FORMAT_LABEL, extract_text, is_supported_document
 from .jieba_analyzer import cut_chinese_tokens
 from .query_analyzer import QueryAnalysis, QueryAnalyzer
+from .query_rewriter import QueryRewriteResult, rewrite_followup_query
 from .reranker import RemoteCompatibleReranker, RerankerProtocol, RerankError, RerankResult
 from .retrieval import KnowledgeRetriever, KnowledgeSearchResult, RetrievalDiagnostics, RetrievalMode
 from .text_splitter import derive_chunker_version
@@ -110,6 +111,7 @@ __all__ = [
     "RetrievalDiagnostics",
     "QueryAnalysis",
     "QueryAnalyzer",
+    "QueryRewriteResult",
     "RemoteCompatibleReranker",
     "RerankError",
     "RerankResult",
@@ -126,6 +128,7 @@ __all__ = [
     "infer_embedding_dim",
     "preload_embedding_client",
     "register_embedding_config_loader",
+    "rewrite_followup_query",
     "set_active_embedding_config",
     "sync_runtime_embedding_config",
     "validate_document_scope",

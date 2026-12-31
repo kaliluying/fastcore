@@ -4,7 +4,17 @@
       <div v-for="(citation, index) in citations" :key="citation.id" class="fa-citation-item">
         <div class="fa-citation-item__header">
           <span class="fa-citation-item__number fa-data fa-num">{{ index + 1 }}</span>
-          <button type="button" class="fa-citation-item__title" @click="emit('select', citation)">
+          <button
+            type="button"
+            class="fa-citation-item__title"
+            :class="{ 'fa-citation-item__title--link': isNavigableCitation(citation) }"
+            :aria-label="
+              isNavigableCitation(citation)
+                ? t('ai.citationList.jumpToChunkAria', { title: citation.title })
+                : undefined
+            "
+            @click="handleCitationClick(citation)"
+          >
             {{ citation.title }}
           </button>
           <button
@@ -20,7 +30,11 @@
           </button>
         </div>
         <div
-          v-if="citation.document_id != null || citation.chunk_index != null"
+          v-if="
+            citation.document_id != null ||
+            citation.chunk_index != null ||
+            isNavigableCitation(citation)
+          "
           class="fa-citation-item__meta fa-data fa-num"
         >
           <span v-if="citation.document_id != null">{{
@@ -29,6 +43,15 @@
           <span v-if="citation.chunk_index != null">{{
             t("ai.citationList.chunkLabel", { index: citation.chunk_index })
           }}</span>
+          <button
+            v-if="isNavigableCitation(citation)"
+            type="button"
+            class="fa-citation-item__jump"
+            :aria-label="t('ai.citationList.jumpToChunkAria', { title: citation.title })"
+            @click="navigateToCitation(citation)"
+          >
+            {{ t("ai.citationList.viewOriginalChunk") }}
+          </button>
         </div>
         <div
           v-if="expandedIds.has(citation.id) && citation.snippet"
@@ -45,6 +68,7 @@
 <script setup lang="ts">
 import { ref } from "vue";
 import { Icon } from "@iconify/vue";
+import { useRouter } from "vue-router";
 import { t } from "@/locales";
 
 defineOptions({ name: "FaCitationList" });
@@ -54,7 +78,52 @@ import type { ChatCitation } from "../chat/types";
 defineProps<{ citations: ChatCitation[] }>();
 const emit = defineEmits<{ select: [citation: ChatCitation] }>();
 
+const router = useRouter();
 const expandedIds = ref(new Set<string>());
+
+function isPositiveInt(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value > 0;
+}
+
+function isNonNegativeInt(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0;
+}
+
+function isNavigableCitation(citation: ChatCitation): boolean {
+  return isPositiveInt(citation.document_id);
+}
+
+function buildCitationRouteQuery(citation: ChatCitation): Record<string, string> {
+  const query: Record<string, string> = {};
+  if (isPositiveInt(citation.knowledge_base_id)) {
+    query.knowledgeBaseId = String(citation.knowledge_base_id);
+  }
+  if (isPositiveInt(citation.document_id)) {
+    query.documentId = String(citation.document_id);
+  }
+  if (isNonNegativeInt(citation.chunk_index)) {
+    query.chunkIndex = String(citation.chunk_index);
+  }
+  if (typeof citation.chunk_id === "string" && citation.chunk_id.trim()) {
+    query.chunkId = citation.chunk_id.trim();
+  }
+  return query;
+}
+
+function navigateToCitation(citation: ChatCitation) {
+  if (!isNavigableCitation(citation) || !router) return;
+  void router.push({
+    path: "/ai/document",
+    query: buildCitationRouteQuery(citation),
+  });
+}
+
+function handleCitationClick(citation: ChatCitation) {
+  emit("select", citation);
+  if (isNavigableCitation(citation)) {
+    navigateToCitation(citation);
+  }
+}
 
 function toggleExpand(id: string) {
   const next = new Set(expandedIds.value);
@@ -142,6 +211,18 @@ function toggleExpand(id: string) {
     &:hover {
       color: var(--theme-color);
     }
+
+    &:focus-visible {
+      outline: 2px solid var(--theme-color);
+      outline-offset: 2px;
+      border-radius: 4px;
+    }
+
+    &--link {
+      text-decoration: underline;
+      text-decoration-color: color-mix(in srgb, var(--theme-color) 40%, transparent);
+      text-underline-offset: 3px;
+    }
   }
 
   &__expand {
@@ -175,6 +256,7 @@ function toggleExpand(id: string) {
     display: flex;
     flex-wrap: wrap;
     gap: 8px;
+    align-items: center;
     padding: 0 10px 8px 38px;
     font-size: 11px;
     color: var(--fa-color-text-muted);
@@ -184,6 +266,31 @@ function toggleExpand(id: string) {
       background: var(--fa-color-canvas);
       border: 1px solid var(--fa-color-border);
       border-radius: 4px;
+    }
+  }
+
+  &__jump {
+    padding: 1px 6px;
+    font: inherit;
+    font-size: 11px;
+    font-weight: 500;
+    color: var(--theme-color);
+    cursor: pointer;
+    background: color-mix(in srgb, var(--theme-color) 8%, transparent);
+    border: 1px solid color-mix(in srgb, var(--theme-color) 28%, transparent);
+    border-radius: 4px;
+    transition:
+      background-color 0.15s ease,
+      border-color 0.15s ease;
+
+    &:hover {
+      background: color-mix(in srgb, var(--theme-color) 16%, transparent);
+      border-color: var(--theme-color);
+    }
+
+    &:focus-visible {
+      outline: 2px solid var(--theme-color);
+      outline-offset: 2px;
     }
   }
 

@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from collections.abc import AsyncGenerator, Awaitable, Callable
+from collections.abc import AsyncGenerator, Awaitable, Callable, Sequence
 from contextlib import aclosing, asynccontextmanager, nullcontext, suppress
+from dataclasses import replace
 from datetime import datetime, timedelta
 from functools import partial
 from time import monotonic
@@ -52,6 +53,7 @@ from .tools import (
     available_tools,
     permitted_tools,
     sanitized_arguments,
+    search_knowledge,
     tool_definitions,
     validate_tool_arguments,
 )
@@ -159,8 +161,56 @@ class RunStopped(Exception):
     """Cancellation, lease loss, or another worker has finished this run."""
 
 
-def _resolve_available_tools(run: Run, auth: AuthSchema, *, allow_write_tools: bool = True):
+_INTERNAL_DATASOURCE_REMINDER = "尚未实际查询全部启用的数据源，请先调用剩余工具，不能用推测代替查询。"
+
+
+def _extract_recent_user_queries(
+    messages: Sequence[Any],
+    *,
+    limit: int = 3,
+    max_chars: int = 300,
+) -> tuple[str, ...]:
+    """从任务消息中提取当前问题之前的最近若干条用户提问（限长截断、排除内部提示）。"""
+    if limit <= 0 or not messages:
+        return ()
+    user_texts: list[str] = []
+    for item in messages:
+        if not isinstance(item, HumanMessage):
+            continue
+        text = response_text(item.content).strip()
+        if not text or text == _INTERNAL_DATASOURCE_REMINDER:
+            continue
+        user_texts.append(text[:max_chars])
+    # 排除最后一条（当前轮提问），仅保留更早的历史用户提问供指代消解使用。
+    if len(user_texts) <= 1:
+        return ()
+    return tuple(user_texts[:-1][-limit:])
+
+
+def _resolve_available_tools(
+    run: Run,
+    auth: AuthSchema,
+    *,
+    allow_write_tools: bool = True,
+    recent_user_queries: Sequence[str] | None = None,
+):
     tools = available_tools(run, auth)
+    if recent_user_queries and "search_knowledge" in tools:
+        spec = tools["search_knowledge"]
+        handler = spec.handler
+        if isinstance(handler, partial) and handler.func is search_knowledge:
+            kb_ids = list(handler.keywords.get("knowledge_base_ids", run.knowledge_base_ids))
+            tools = {
+                **tools,
+                "search_knowledge": replace(
+                    spec,
+                    handler=partial(
+                        search_knowledge,
+                        knowledge_base_ids=kb_ids,
+                        recent_user_queries=tuple(recent_user_queries),
+                    ),
+                ),
+            }
     if allow_write_tools:
         return tools
     return {name: spec for name, spec in tools.items() if not spec.write}
@@ -941,8 +991,14 @@ async def execute_run(
         )
         async with async_db_session() as db:
             evidence_tools = await checkpoint_evidence_tools(db, run, messages)
+        recent_user_queries = _extract_recent_user_queries(messages)
         async with live_auth(run, redis) as auth:
-            tools = _resolve_available_tools(run, auth, allow_write_tools=allow_write_tools)
+            tools = _resolve_available_tools(
+                run,
+                auth,
+                allow_write_tools=allow_write_tools,
+                recent_user_queries=recent_user_queries or None,
+            )
             model = await prepare_tool_model(auth)
         definitions = tool_definitions(tools)
         names = set(tools)
@@ -1183,9 +1239,7 @@ async def execute_run(
             used_names = {item.name for item in messages if isinstance(item, ToolMessage)}
             if not required.issubset(used_names):
                 messages.append(assistant_message(answer, [], content))
-                messages.append(
-                    HumanMessage(content="尚未实际查询全部启用的数据源，请先调用剩余工具，不能用推测代替查询。")
-                )
+                messages.append(HumanMessage(content=_INTERNAL_DATASOURCE_REMINDER))
                 run = await record(
                     run,
                     "planning",
