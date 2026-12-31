@@ -19,7 +19,7 @@ from .document_lifecycle import KnowledgeDocumentLifecycle, materialize_knowledg
 from .embedding import EmbeddingClient
 from .extractors import DocumentExtractionError, extract_text
 from .model import KnowledgeBaseModel, KnowledgeDocumentModel
-from .public import KnowledgeRetriever, accessible_knowledge_base_ids
+from .public import KnowledgeRetriever, RerankerProtocol, accessible_knowledge_base_ids
 from .schema import (
     KnowledgeBaseCreateSchema,
     KnowledgeBaseOutSchema,
@@ -41,11 +41,13 @@ class KnowledgeService:
         store: ChromaKnowledgeStore | None = None,
         embedding_client: EmbeddingClient | None = None,
         bm25_index: BM25KnowledgeIndex | None = None,
+        reranker: RerankerProtocol | None = None,
     ) -> None:
         self.auth = auth
         self.store = store
         self.embedding_client = embedding_client
         self.bm25_index = bm25_index
+        self.reranker = reranker
 
     async def page_knowledge_bases(
         self,
@@ -230,10 +232,16 @@ class KnowledgeService:
             auto_adjust_alpha=auto_adjust,
             min_score=min_score,
             max_chunks_per_doc=max_chunks_per_doc,
+            reranker=self.reranker,
+            rerank_enabled=bool(getattr(settings, "RERANK_ENABLED", False)),
+            rerank_candidate_multiplier=int(getattr(settings, "RERANK_CANDIDATE_MULTIPLIER", 3)),
+            rerank_min_score=getattr(settings, "RERANK_MIN_SCORE", None),
+            rerank_model=str(getattr(settings, "RERANK_MODEL", "") or "") or None,
         )
         results, diagnostics = await searcher.search_with_diagnostics(
             query=data.query,
             knowledge_base_ids=knowledge_base_ids,
+            use_rerank=data.use_rerank,
         )
 
         payload_results: list[dict[str, Any]] = []
@@ -256,6 +264,8 @@ class KnowledgeService:
                 entry["vector_rank"] = item.vector_rank
             if item.bm25_rank is not None:
                 entry["bm25_rank"] = item.bm25_rank
+            if item.rerank_score is not None:
+                entry["rerank_score"] = item.rerank_score
             payload_results.append(entry)
 
         return {
@@ -267,5 +277,8 @@ class KnowledgeService:
             "degraded_backends": diagnostics.degraded_backends,
             "filtered_count": diagnostics.filtered_count,
             "deduplicated_count": diagnostics.deduplicated_count,
+            "rerank_applied": diagnostics.rerank_applied,
+            "rerank_elapsed_ms": diagnostics.rerank_elapsed_ms,
+            "rerank_model": diagnostics.rerank_model,
             "results": payload_results,
         }

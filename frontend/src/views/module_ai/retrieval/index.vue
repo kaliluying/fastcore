@@ -108,7 +108,21 @@
                 :placeholder="t('ai.retrieval.thresholdPlaceholder')"
               />
               <span class="threshold-hint">{{ thresholdScaleHint }}</span>
+              <span v-if="showRerankThresholdHint" class="threshold-hint">{{
+                t("ai.retrieval.thresholdHintRerankOverride")
+              }}</span>
             </div>
+          </ElFormItem>
+          <ElFormItem :label="t('ai.retrieval.rerankLabel')">
+            <ElSelect
+              v-model="form.use_rerank"
+              clearable
+              class="mode-select"
+              :placeholder="t('ai.retrieval.rerankDefault')"
+            >
+              <ElOption :label="t('ai.retrieval.rerankOn')" :value="true" />
+              <ElOption :label="t('ai.retrieval.rerankOff')" :value="false" />
+            </ElSelect>
           </ElFormItem>
         </div>
 
@@ -159,6 +173,15 @@
           <span v-if="(diagnostics.deduplicated_count ?? 0) > 0">{{
             t("ai.retrieval.diagDeduplicated", { count: diagnostics.deduplicated_count ?? 0 })
           }}</span>
+          <span v-if="diagnostics.rerank_applied != null">{{
+            diagnostics.rerank_applied
+              ? diagnostics.rerank_elapsed_ms != null
+                ? t("ai.retrieval.diagRerankAppliedMs", {
+                    ms: diagnostics.rerank_elapsed_ms.toFixed(2),
+                  })
+                : t("ai.retrieval.diagRerankApplied")
+              : t("ai.retrieval.diagRerankOff")
+          }}</span>
         </div>
 
         <FaAsyncState
@@ -206,6 +229,10 @@
               <span v-if="item.metadata.chunk_index != null">{{
                 t("ai.retrieval.metaChunk", { index: String(item.metadata.chunk_index) })
               }}</span>
+              <span v-if="Number.isFinite(item.rerank_score)"
+                >{{ t("ai.retrieval.scoreRerank") }}
+                {{ Number(item.rerank_score).toFixed(4) }}</span
+              >
               <span v-if="Number.isFinite(item.rrf_score)"
                 >{{ t("ai.retrieval.scoreRrf") }} {{ Number(item.rrf_score).toFixed(4) }}</span
               >
@@ -270,6 +297,9 @@ interface RetrievalDiagSummary {
   degraded_backends: string[];
   filtered_count?: number;
   deduplicated_count?: number;
+  rerank_applied?: boolean;
+  rerank_elapsed_ms?: number | null;
+  rerank_model?: string | null;
 }
 
 const route = useRoute();
@@ -298,6 +328,7 @@ const form = reactive<{
   retrieval_mode?: "vector" | "bm25" | "hybrid";
   alpha?: number;
   score_threshold?: number;
+  use_rerank?: boolean;
 }>({
   query: "",
   knowledge_base_ids: [],
@@ -305,6 +336,7 @@ const form = reactive<{
   retrieval_mode: undefined,
   alpha: undefined,
   score_threshold: undefined,
+  use_rerank: undefined,
 });
 
 const thresholdScaleHint = computed(() => {
@@ -316,6 +348,13 @@ const thresholdScaleHint = computed(() => {
   }
   return t("ai.retrieval.thresholdHintHybrid");
 });
+
+const showRerankThresholdHint = computed(
+  () =>
+    (form.use_rerank === true || Boolean(diagnostics.value?.rerank_applied)) &&
+    form.score_threshold != null &&
+    Number.isFinite(form.score_threshold)
+);
 
 const loadBases = async () => {
   basesError.value = false;
@@ -356,6 +395,9 @@ const testRetrieval = async () => {
     if (form.score_threshold != null && Number.isFinite(form.score_threshold)) {
       payload.score_threshold = form.score_threshold;
     }
+    if (typeof form.use_rerank === "boolean") {
+      payload.use_rerank = form.use_rerank;
+    }
     const res = await KnowledgeAPI.testRetrieval(payload);
     const data = res.data?.data;
     results.value = data?.results || [];
@@ -369,6 +411,9 @@ const testRetrieval = async () => {
           degraded_backends: data.degraded_backends || [],
           filtered_count: data.filtered_count,
           deduplicated_count: data.deduplicated_count,
+          rerank_applied: data.rerank_applied,
+          rerank_elapsed_ms: data.rerank_elapsed_ms,
+          rerank_model: data.rerank_model,
         }
       : null;
     asyncState.value = results.value.length ? "done" : "empty";

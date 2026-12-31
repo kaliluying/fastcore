@@ -24,6 +24,7 @@ from .embedding import (
 from .extractors import DOCUMENT_FORMAT_LABEL, extract_text, is_supported_document
 from .jieba_analyzer import cut_chinese_tokens
 from .query_analyzer import QueryAnalysis, QueryAnalyzer
+from .reranker import RemoteCompatibleReranker, RerankerProtocol, RerankError, RerankResult
 from .retrieval import KnowledgeRetriever, KnowledgeSearchResult, RetrievalDiagnostics, RetrievalMode
 
 
@@ -104,6 +105,10 @@ __all__ = [
     "RetrievalDiagnostics",
     "QueryAnalysis",
     "QueryAnalyzer",
+    "RemoteCompatibleReranker",
+    "RerankError",
+    "RerankResult",
+    "RerankerProtocol",
     "RetrievalMode",
     "accessible_knowledge_base_ids",
     "create_embedding_client",

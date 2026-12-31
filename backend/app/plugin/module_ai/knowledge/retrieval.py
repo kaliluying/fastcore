@@ -19,9 +19,11 @@ from .chroma_store import ChromaKnowledgeStore, get_cached_chroma_store
 from .embedding import EmbeddingClient, get_cached_embedding_client, sync_runtime_embedding_config
 from .model import KnowledgeBaseModel, KnowledgeChunkModel, KnowledgeDocumentModel
 from .query_analyzer import QueryAnalyzer
+from .reranker import RerankerProtocol, build_default_reranker
 
 RetrievalMode = Literal["vector", "bm25", "hybrid"]
 MAX_EXPANDED_VECTOR_CANDIDATES = 256
+MAX_RERANK_CANDIDATES = 50
 
 
 def _distance_to_similarity(distance: float | None) -> float | None:
@@ -48,6 +50,7 @@ class KnowledgeSearchResult:
     bm25_score: float | None = None
     vector_rank: int | None = None
     bm25_rank: int | None = None
+    rerank_score: float | None = None
 
 
 @dataclass(slots=True)
@@ -60,6 +63,9 @@ class RetrievalDiagnostics:
     total_candidates: int = 0
     filtered_count: int = 0
     deduplicated_count: int = 0
+    rerank_applied: bool = False
+    rerank_elapsed_ms: float | None = None
+    rerank_model: str | None = None
 
 
 class KnowledgeRetriever:
@@ -78,6 +84,11 @@ class KnowledgeRetriever:
         auto_adjust_alpha: bool = True,
         min_score: float = 0.0,
         max_chunks_per_doc: int = 0,
+        reranker: RerankerProtocol | None = None,
+        rerank_enabled: bool = False,
+        rerank_candidate_multiplier: int = 3,
+        rerank_min_score: float | None = None,
+        rerank_model: str | None = None,
     ) -> None:
         if mode not in {"vector", "bm25", "hybrid"}:
             raise ValueError(f"unsupported retrieval mode: {mode}")
@@ -91,6 +102,11 @@ class KnowledgeRetriever:
         self.auto_adjust_alpha = auto_adjust_alpha and mode == "hybrid"
         self.min_score = max(0.0, float(min_score))
         self.max_chunks_per_doc = max(0, int(max_chunks_per_doc))
+        self.reranker = reranker
+        self.rerank_enabled = bool(rerank_enabled)
+        self.rerank_candidate_multiplier = max(1, int(rerank_candidate_multiplier))
+        self.rerank_min_score = rerank_min_score
+        self.rerank_model = rerank_model
         self.query_analyzer = QueryAnalyzer() if self.auto_adjust_alpha else None
         self.last_diagnostics: RetrievalDiagnostics | None = None
 
@@ -100,11 +116,13 @@ class KnowledgeRetriever:
         query: str,
         knowledge_base_ids: list[int],
         top_k: int | None = None,
+        use_rerank: bool | None = None,
     ) -> list[KnowledgeSearchResult]:
         results, _ = await self.search_with_diagnostics(
             query=query,
             knowledge_base_ids=knowledge_base_ids,
             top_k=top_k,
+            use_rerank=use_rerank,
         )
         return results
 
@@ -114,6 +132,7 @@ class KnowledgeRetriever:
         query: str,
         knowledge_base_ids: list[int],
         top_k: int | None = None,
+        use_rerank: bool | None = None,
     ) -> tuple[list[KnowledgeSearchResult], RetrievalDiagnostics]:
         started = perf_counter()
         ids = list(dict.fromkeys(knowledge_base_ids))
@@ -125,8 +144,12 @@ class KnowledgeRetriever:
             return [], diagnostics
 
         limit = self.top_k if top_k is None else top_k
+        should_rerank = self.rerank_enabled if use_rerank is None else bool(use_rerank)
         # 启用阈值过滤或同文档折叠时轻微扩大候选池，避免 top_k 被同一文档或低分块挤空。
         pool_limit = limit * 2 if (self.min_score > 0 or self.max_chunks_per_doc > 0) else limit
+        rerank_pool = min(max(limit * self.rerank_candidate_multiplier, limit), MAX_RERANK_CANDIDATES)
+        if should_rerank:
+            pool_limit = max(pool_limit, rerank_pool)
         candidate_top_k = pool_limit * self.candidate_multiplier
 
         if self.mode == "vector":
@@ -144,18 +167,108 @@ class KnowledgeRetriever:
             raw_results = await self._filter_persisted_results(results, ids)
 
         diagnostics.total_candidates = len(raw_results)
-        final_results, filtered_count, deduplicated_count = self._apply_score_and_doc_limits(
-            raw_results,
-            mode=self.mode,
-            min_score=self.min_score,
-            max_chunks_per_doc=self.max_chunks_per_doc,
-            limit=limit,
-        )
+        if should_rerank and raw_results:
+            candidates_for_rerank = raw_results[:rerank_pool]
+            reranked = await self._apply_rerank(query, candidates_for_rerank, diagnostics)
+            if diagnostics.rerank_applied:
+                final_results, filtered_count, deduplicated_count = self._apply_score_and_doc_limits(
+                    reranked,
+                    mode=self.mode,
+                    min_score=self.rerank_min_score,
+                    max_chunks_per_doc=self.max_chunks_per_doc,
+                    limit=limit,
+                    use_rerank_score=True,
+                )
+            else:
+                final_results, filtered_count, deduplicated_count = self._apply_score_and_doc_limits(
+                    raw_results,
+                    mode=self.mode,
+                    min_score=self.min_score,
+                    max_chunks_per_doc=self.max_chunks_per_doc,
+                    limit=limit,
+                )
+        else:
+            if should_rerank and not raw_results:
+                # 无候选结果时仅在未配置重排器或初始化失败时标示降级，不发起空请求。
+                if self.reranker is None:
+                    try:
+                        configured = build_default_reranker()
+                    except Exception as exc:
+                        self._mark_degraded(diagnostics, "rerank")
+                        logger.warning("Reranker 初始化失败，已降级保持原排序: error_type={}", type(exc).__name__)
+                    else:
+                        if configured is None:
+                            self._mark_degraded(diagnostics, "rerank")
+            final_results, filtered_count, deduplicated_count = self._apply_score_and_doc_limits(
+                raw_results,
+                mode=self.mode,
+                min_score=self.min_score,
+                max_chunks_per_doc=self.max_chunks_per_doc,
+                limit=limit,
+            )
         diagnostics.filtered_count = filtered_count
         diagnostics.deduplicated_count = deduplicated_count
         diagnostics.elapsed_ms = round((perf_counter() - started) * 1000, 2)
         self.last_diagnostics = diagnostics
         return final_results, diagnostics
+
+    @staticmethod
+    def _mark_degraded(diagnostics: RetrievalDiagnostics, backend: str) -> None:
+        if backend not in diagnostics.degraded_backends:
+            diagnostics.degraded_backends.append(backend)
+
+    async def _apply_rerank(
+        self,
+        query: str,
+        candidates: list[KnowledgeSearchResult],
+        diagnostics: RetrievalDiagnostics,
+    ) -> list[KnowledgeSearchResult]:
+        try:
+            reranker = self.reranker if self.reranker is not None else build_default_reranker()
+        except Exception as exc:
+            self._mark_degraded(diagnostics, "rerank")
+            logger.warning("Reranker 初始化失败，已降级保持原排序: error_type={}", type(exc).__name__)
+            return candidates
+
+        if reranker is None:
+            self._mark_degraded(diagnostics, "rerank")
+            logger.warning("未配置远程 Rerank 地址或模型，已降级保持原排序")
+            return candidates
+
+        rerank_started = perf_counter()
+        try:
+            documents = [item.content for item in candidates]
+            ranked = await reranker.rerank(query=query, documents=documents, top_n=len(documents))
+        except Exception as exc:
+            self._mark_degraded(diagnostics, "rerank")
+            diagnostics.rerank_elapsed_ms = round((perf_counter() - rerank_started) * 1000, 2)
+            logger.warning("Rerank 调用失败，已降级保持原排序: error_type={}", type(exc).__name__)
+            return candidates
+
+        diagnostics.rerank_elapsed_ms = round((perf_counter() - rerank_started) * 1000, 2)
+        seen: set[int] = set()
+        reranked: list[KnowledgeSearchResult] = []
+        for entry in ranked:
+            idx = entry.index
+            if not isinstance(idx, int) or isinstance(idx, bool) or idx < 0 or idx >= len(candidates) or idx in seen:
+                continue
+            if not math.isfinite(float(entry.score)):
+                continue
+            seen.add(idx)
+            item = candidates[idx]
+            rounded_score = round(float(entry.score), 6)
+            item.rerank_score = rounded_score
+            item.score = rounded_score
+            reranked.append(item)
+
+        if not reranked:
+            self._mark_degraded(diagnostics, "rerank")
+            logger.warning("Rerank 未返回有效结果，已降级保持原排序")
+            return candidates
+
+        diagnostics.rerank_applied = True
+        diagnostics.rerank_model = self.rerank_model or getattr(reranker, "model", None)
+        return reranked
 
     @staticmethod
     def _primary_score(item: KnowledgeSearchResult, mode: RetrievalMode) -> float | None:
@@ -171,13 +284,23 @@ class KnowledgeRetriever:
         results: list[KnowledgeSearchResult],
         *,
         mode: RetrievalMode,
-        min_score: float,
+        min_score: float | None,
         max_chunks_per_doc: int,
         limit: int,
+        use_rerank_score: bool = False,
     ) -> tuple[list[KnowledgeSearchResult], int, int]:
         filtered_count = 0
-        if min_score > 0:
-            kept: list[KnowledgeSearchResult] = []
+        if use_rerank_score:
+            if min_score is not None:
+                kept: list[KnowledgeSearchResult] = []
+                for item in results:
+                    if item.rerank_score is not None and item.rerank_score >= min_score:
+                        kept.append(item)
+                    else:
+                        filtered_count += 1
+                results = kept
+        elif min_score is not None and min_score > 0:
+            kept = []
             for item in results:
                 score = cls._primary_score(item, mode)
                 if score is not None and score >= min_score:

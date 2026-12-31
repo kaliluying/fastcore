@@ -70,10 +70,14 @@ describe("retrieval test view", () => {
           degraded_backends: ["vector"],
           filtered_count: 1,
           deduplicated_count: 2,
+          rerank_applied: true,
+          rerank_elapsed_ms: 8.2,
+          rerank_model: "bge-reranker-v2-m3",
           results: [
             {
               content: "报销需附发票",
               metadata: { knowledge_base_id: 1, document_id: 9, chunk_index: 3 },
+              rerank_score: 0.9312,
               rrf_score: 0.0164,
               bm25_score: 7.5,
               bm25_rank: 1,
@@ -96,6 +100,7 @@ describe("retrieval test view", () => {
         retrieval_mode?: "vector" | "bm25" | "hybrid";
         alpha?: number;
         score_threshold?: number;
+        use_rerank?: boolean;
       };
       testRetrieval: () => Promise<void>;
     };
@@ -104,6 +109,7 @@ describe("retrieval test view", () => {
     vm.form.retrieval_mode = "hybrid";
     vm.form.alpha = 0.4;
     vm.form.score_threshold = 0.01;
+    vm.form.use_rerank = true;
     await vm.testRetrieval();
     await flushPromises();
 
@@ -114,10 +120,14 @@ describe("retrieval test view", () => {
       retrieval_mode: "hybrid",
       alpha: 0.4,
       score_threshold: 0.01,
+      use_rerank: true,
     });
     expect(wrapper.findComponent(elAlertStub).props("title")).toContain("vector");
+    expect(wrapper.text()).toContain("0.9312");
     expect(wrapper.text()).toContain("0.0164");
+    expect(wrapper.text()).toContain("8.20");
     expect(wrapper.text()).toContain("12.50");
+    expect(wrapper.text()).toContain("RERANK_MIN_SCORE");
     wrapper.unmount();
   });
 });

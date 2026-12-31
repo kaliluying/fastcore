@@ -186,6 +186,7 @@ export interface RetrievalTestForm {
   retrieval_mode?: "vector" | "bm25" | "hybrid";
   alpha?: number;
   score_threshold?: number;
+  use_rerank?: boolean;
 }
 
 export interface RetrievalHit {
@@ -196,6 +197,7 @@ export interface RetrievalHit {
   rrf_score?: number;
   bm25_score?: number;
   vector_score?: number;
+  rerank_score?: number;
   vector_rank?: number | null;
   bm25_rank?: number | null;
 }
@@ -209,6 +211,9 @@ export interface RetrievalTestResult {
   degraded_backends?: string[];
   filtered_count?: number;
   deduplicated_count?: number;
+  rerank_applied?: boolean;
+  rerank_elapsed_ms?: number | null;
+  rerank_model?: string | null;
   results: RetrievalHit[];
 }
 

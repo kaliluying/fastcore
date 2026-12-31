@@ -2,13 +2,14 @@
 
 import asyncio
 import ipaddress
+import math
 import os
 import socket
 from functools import lru_cache
 from typing import Any, Literal, cast
 from urllib.parse import urlparse
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 from app.config.path_conf import BASE_DIR, ENV_DIR
@@ -44,6 +45,16 @@ class AiPluginSettings(BaseSettings):
         description="最小相关度阈值（默认 0.0 不过滤）。量纲随 RETRIEVAL_MODE 变化：hybrid 为 RRF 融合分（典型 0.008~0.03），vector 为归一化相似度 (0, 1]，bm25 为 BM25 词法分（典型 1~20+）。",
     )
     RETRIEVAL_MAX_CHUNKS_PER_DOC: int = Field(default=0, ge=0)
+    RERANK_ENABLED: bool = False
+    RERANK_BASE_URL: str = ""
+    RERANK_API_KEY: str = ""
+    RERANK_MODEL: str = ""
+    RERANK_TIMEOUT_SECONDS: float = Field(default=5.0, gt=0.0, le=60.0)
+    RERANK_CANDIDATE_MULTIPLIER: int = Field(default=3, ge=1)
+    RERANK_MIN_SCORE: float | None = Field(
+        default=None,
+        description="可选 Rerank 最小分数阈值（默认 None 不截断；不同模型分数区间差异较大）。",
+    )
     MODEL_ALLOWED_HOSTS: list[str] = []
     S3_BASE_URL: str = ""
     S3_ACCESS_KEY_ID: str = ""
@@ -51,6 +62,13 @@ class AiPluginSettings(BaseSettings):
     AI_QPS_LIMIT_PER_MIN: int = Field(default=10, ge=0)
     AI_MAX_CONCURRENT_GLOBAL: int = Field(default=8, ge=0)
     AI_MAX_CONCURRENT_PER_USER: int = Field(default=2, ge=0)
+
+    @field_validator("RERANK_MIN_SCORE")
+    @classmethod
+    def validate_rerank_min_score(cls, value: float | None) -> float | None:
+        if value is not None and not math.isfinite(value):
+            raise ValueError("RERANK_MIN_SCORE 必须是有限数值")
+        return value
 
     @model_validator(mode="after")
     def validate_storage_settings(self) -> "AiPluginSettings":

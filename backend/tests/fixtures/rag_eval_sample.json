@@ -1,0 +1,30 @@
+[
+  {
+    "id": "sample-policy-001",
+    "category": "policy",
+    "query": "差旅报销需要提交哪些附件材料？",
+    "expected_document_ids": [101],
+    "expected_chunk_ids": ["doc101_chunk0"],
+    "expected_keywords": ["发票", "审批单"]
+  },
+  {
+    "id": "sample-policy-002",
+    "category": "policy",
+    "query": "员工年假申请流程和审批周期是多久？",
+    "expected_document_ids": [102, 103],
+    "expected_keywords": ["年假", "审批"]
+  },
+  {
+    "id": "sample-tech-001",
+    "category": "technical",
+    "query": "如何排查接口返回 502 错误？",
+    "expected_chunk_ids": ["doc201_chunk2"],
+    "expected_keywords": ["502", "上游"]
+  },
+  {
+    "id": "sample-faq-001",
+    "category": "faq",
+    "query": "新用户首次登录忘记密码如何重置？",
+    "expected_keywords": ["重置密码", "管理员"]
+  }
+]

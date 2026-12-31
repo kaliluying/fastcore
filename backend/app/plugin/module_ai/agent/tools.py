@@ -46,7 +46,7 @@ def _text(value: object, limit: int) -> str:
 
 
 _CITATION_INT_FIELDS = ("knowledge_base_id", "document_id", "chunk_index")
-_CITATION_FLOAT_FIELDS = ("score", "distance", "rrf_score")
+_CITATION_FLOAT_FIELDS = ("score", "distance", "rrf_score", "rerank_score")
 
 
 def _extract_citation_meta(hit: Any) -> dict[str, Any]:
@@ -146,6 +146,10 @@ async def search_knowledge(auth: AuthSchema, data: KnowledgeSearchSchema, *, kno
         auto_adjust_alpha=mode == "hybrid" and settings.RETRIEVAL_AUTO_ADJUST_ALPHA,
         min_score=getattr(settings, "RETRIEVAL_MIN_SCORE", 0.0),
         max_chunks_per_doc=getattr(settings, "RETRIEVAL_MAX_CHUNKS_PER_DOC", 0),
+        rerank_enabled=bool(getattr(settings, "RERANK_ENABLED", False)),
+        rerank_candidate_multiplier=int(getattr(settings, "RERANK_CANDIDATE_MULTIPLIER", 3)),
+        rerank_min_score=getattr(settings, "RERANK_MIN_SCORE", None),
+        rerank_model=str(getattr(settings, "RERANK_MODEL", "") or "") or None,
     )
     results = await retriever.search(query=query, knowledge_base_ids=ids, top_k=data.top_k)
     await _authorize_knowledge_access(auth, selected_ids)
