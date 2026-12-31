@@ -10,12 +10,15 @@ from fastapi import UploadFile
 
 from app.core.exceptions import CustomException
 
+from .chroma_store import EmbeddingDimensionMismatchError
 from .crud import KnowledgeBaseCRUD, KnowledgeDocumentCRUD
 from .embedding import (
     EmbeddingModelRuntimeConfig,
     create_embedding_client,
     get_active_embedding_config,
+    get_embedding_config_identity,
     get_environment_embedding_config,
+    infer_embedding_dim,
     preload_embedding_client,
     register_embedding_config_loader,
     set_active_embedding_config,
@@ -26,6 +29,7 @@ from .jieba_analyzer import cut_chinese_tokens
 from .query_analyzer import QueryAnalysis, QueryAnalyzer
 from .reranker import RemoteCompatibleReranker, RerankerProtocol, RerankError, RerankResult
 from .retrieval import KnowledgeRetriever, KnowledgeSearchResult, RetrievalDiagnostics, RetrievalMode
+from .text_splitter import derive_chunker_version
 
 
 class KnowledgeSearch(Protocol):
@@ -98,6 +102,7 @@ async def extract_chat_attachment(file: UploadFile) -> dict[str, Any]:
 
 
 __all__ = [
+    "EmbeddingDimensionMismatchError",
     "EmbeddingModelRuntimeConfig",
     "KnowledgeRetriever",
     "KnowledgeSearch",
@@ -113,9 +118,12 @@ __all__ = [
     "accessible_knowledge_base_ids",
     "create_embedding_client",
     "cut_chinese_tokens",
+    "derive_chunker_version",
     "extract_chat_attachment",
     "get_active_embedding_config",
+    "get_embedding_config_identity",
     "get_environment_embedding_config",
+    "infer_embedding_dim",
     "preload_embedding_client",
     "register_embedding_config_loader",
     "set_active_embedding_config",

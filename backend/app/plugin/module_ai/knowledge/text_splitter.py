@@ -19,6 +19,38 @@ _WHITESPACE_RE = re.compile(r"\s+")
 _SHORT_TAIL_RATIO = 0.15
 _SHORT_TAIL_MIN_CHARS = 32
 _MERGE_TOLERANCE_RATIO = 1.15
+CHUNKER_SCHEMA_VERSION = "v1"
+
+
+def derive_chunker_version(
+    *,
+    chunk_size: int | None = None,
+    overlap: int | None = None,
+    structure_aware: bool | None = None,
+    contextual_prefix: bool | None = None,
+    max_prefix_chars: int | None = None,
+) -> str:
+    """根据当前切块策略与参数派生稳定的短版本标识（不超过 64 字符）。"""
+    if (
+        chunk_size is None
+        or overlap is None
+        or structure_aware is None
+        or contextual_prefix is None
+        or max_prefix_chars is None
+    ):
+        from app.plugin.module_ai.config import settings
+
+        chunk_size = settings.CHUNK_SIZE if chunk_size is None else chunk_size
+        overlap = settings.CHUNK_OVERLAP if overlap is None else overlap
+        structure_aware = settings.CHUNK_STRUCTURE_AWARE if structure_aware is None else structure_aware
+        contextual_prefix = settings.CHUNK_CONTEXTUAL_PREFIX if contextual_prefix is None else contextual_prefix
+        max_prefix_chars = (
+            settings.CHUNK_CONTEXTUAL_PREFIX_MAX_CHARS if max_prefix_chars is None else max_prefix_chars
+        )
+    mode = "struct" if structure_aware else "legacy"
+    if contextual_prefix:
+        return f"{mode}-{CHUNKER_SCHEMA_VERSION}-cs{chunk_size}-ov{overlap}-ctx1-p{max_prefix_chars}"[:64]
+    return f"{mode}-{CHUNKER_SCHEMA_VERSION}-cs{chunk_size}-ov{overlap}-ctx0"[:64]
 
 
 @dataclass(frozen=True, slots=True)

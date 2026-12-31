@@ -225,7 +225,7 @@ async def reindex_document_controller(
     id: Annotated[int, Path(ge=1)],
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_ai:document:create"]))],
 ) -> JSONResponse:
-    result = await KnowledgeDocumentLifecycle(auth).index_document(document_id=id)
+    result = await KnowledgeDocumentLifecycle(auth).index_document(document_id=id, force=True)
     return SuccessResponse(data=result, msg="索引重建完成，文档已可检索")
 
 

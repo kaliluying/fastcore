@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import uuid
 from collections.abc import Sequence
 from contextlib import suppress
@@ -26,14 +27,20 @@ from app.utils.common_util import resolve_within_root
 
 from ._upload_recovery import recover_orphan_uploads as _recover_orphan_uploads
 from .bm25_index import BM25KnowledgeIndex, get_cached_bm25_index
-from .chroma_store import ChromaKnowledgeStore, get_cached_chroma_store
+from .chroma_store import ChromaKnowledgeStore, EmbeddingDimensionMismatchError, get_cached_chroma_store
 from .crud import KnowledgeBaseCRUD, KnowledgeChunkCRUD, KnowledgeDocumentCRUD
-from .embedding import EmbeddingClient, get_cached_embedding_client, sync_runtime_embedding_config
+from .embedding import (
+    EmbeddingClient,
+    get_cached_embedding_client,
+    get_embedding_config_identity,
+    infer_embedding_dim,
+    sync_runtime_embedding_config,
+)
 from .extractors import DOCUMENT_FORMAT_LABEL, DocumentExtractionError, extract_text, is_supported_document
 from .model import KnowledgeBaseModel, KnowledgeDocumentModel
-from .schema import KnowledgeDocumentOutSchema
+from .schema import KnowledgeDocumentOutSchema, compute_needs_reindex
 from .storage import StoredUpload, get_s3_storage, normalize_object_key, storage_backend
-from .text_splitter import format_chunk_with_context, split_text_structured
+from .text_splitter import derive_chunker_version, format_chunk_with_context, split_text_structured
 
 UPLOAD_DIR = BASE_DIR / "storage" / "knowledge"
 INDEX_MAX_ATTEMPTS = 3
@@ -103,11 +110,51 @@ async def delete_knowledge_file(file_path: str) -> None:
     await anyio.to_thread.run_sync(partial((UPLOAD_DIR / relative_path).unlink, missing_ok=True))
 
 
+def compute_file_sha256(path: Path) -> str:
+    """流式计算文件内容的 SHA-256 十六进制摘要（不修改原文件）。"""
+    digest = hashlib.sha256()
+    with path.open("rb") as handle:
+        for block in iter(lambda: handle.read(65536), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+async def find_duplicate_document_ids(
+    db: Any,
+    *,
+    knowledge_base_id: int,
+    content_hash: str,
+    exclude_document_id: int | None = None,
+) -> list[int]:
+    """查询同一知识库内具有相同 content_hash 的其他未删除文档 ID（只读提示）。"""
+    if not content_hash:
+        return []
+    conditions = [
+        KnowledgeDocumentModel.knowledge_base_id == knowledge_base_id,
+        KnowledgeDocumentModel.content_hash == content_hash,
+        KnowledgeDocumentModel.is_deleted.is_(False),
+    ]
+    if exclude_document_id is not None:
+        conditions.append(KnowledgeDocumentModel.id != exclude_document_id)
+    result = await db.execute(select(KnowledgeDocumentModel.id).where(*conditions).order_by(KnowledgeDocumentModel.id))
+    scalars = getattr(result, "scalars", None)
+    if not callable(scalars):
+        return []
+    return [int(row) for row in scalars().all()]
+
+
 def document_output(document: Any) -> KnowledgeDocumentOutSchema:
     """构建文档响应，不暴露服务器文件系统。"""
     output = KnowledgeDocumentOutSchema.model_validate(document)
     output.file_path = safe_knowledge_path(output.file_path)
     output.replacement_pending = bool(getattr(document, "pending_file", None))
+    current_provider, current_model = get_embedding_config_identity()
+    output.needs_reindex = compute_needs_reindex(
+        document,
+        current_provider=current_provider,
+        current_model=current_model,
+        current_chunker_version=derive_chunker_version(),
+    )
     return output
 
 
@@ -383,8 +430,20 @@ class KnowledgeDocumentLifecycle:
             )
         return document_output(document)
 
-    async def index_document(self, document_id: int, *, automatic: bool = False) -> KnowledgeDocumentOutSchema:
+    async def index_document(
+        self,
+        document_id: int,
+        *,
+        automatic: bool = False,
+        force: bool = True,
+    ) -> KnowledgeDocumentOutSchema:
         document = await KnowledgeDocumentCRUD(self.auth).get_or_404(id=document_id, msg="knowledge document not found")
+        previous_index_status = document.index_status
+        previous_content_hash = getattr(document, "content_hash", None)
+        previous_embedding_provider = getattr(document, "embedding_provider", None)
+        previous_embedding_model = getattr(document, "embedding_model", None)
+        previous_embedding_dim = getattr(document, "embedding_dim", None)
+        previous_chunker_version = getattr(document, "chunker_version", None)
         now = datetime.now()
         token = uuid.uuid4().hex
         available = self._lease_available(now)
@@ -437,6 +496,79 @@ class KnowledgeDocumentLifecycle:
                 raise FileNotFoundError
             local_path, is_temp = await materialize_knowledge_file(file_path)
             try:
+                content_hash = (
+                    await anyio.to_thread.run_sync(compute_file_sha256, local_path) if local_path.is_file() else None
+                )
+                chunker_version = derive_chunker_version()
+                retrieval_mode = settings.RETRIEVAL_MODE
+                if retrieval_mode in ("vector", "hybrid") and self.embedding_client is None:
+                    await sync_runtime_embedding_config()
+                current_provider, current_model = get_embedding_config_identity()
+                duplicate_ids = (
+                    await find_duplicate_document_ids(
+                        self.auth.db,
+                        knowledge_base_id=knowledge_base_id,
+                        content_hash=content_hash,
+                        exclude_document_id=document_id,
+                    )
+                    if content_hash
+                    else []
+                )
+                if duplicate_ids:
+                    logger.info(
+                        "检测到同知识库重复内容文档: knowledge_base_id={} document_id={} duplicate_count={}",
+                        knowledge_base_id,
+                        document_id,
+                        len(duplicate_ids),
+                    )
+                old_chunks_for_skip = (
+                    await KnowledgeChunkCRUD(self.auth).list_by_document(document_id)
+                    if (
+                        not force
+                        and not pending_file
+                        and not pending_cleanup
+                        and content_hash is not None
+                        and previous_index_status == "success"
+                        and previous_content_hash == content_hash
+                        and previous_chunker_version == chunker_version
+                    )
+                    else []
+                )
+                # bm25 模式下若此前曾建立过向量索引（embedding_dim 非空），不可跳过，需清理旧向量分块。
+                can_skip_vector = (
+                    (previous_embedding_dim is None)
+                    if retrieval_mode == "bm25"
+                    else (
+                        previous_embedding_provider == current_provider
+                        and previous_embedding_model == current_model
+                        and bool(previous_embedding_dim)
+                    )
+                )
+                if old_chunks_for_skip and can_skip_vector:
+                    logger.info(
+                        "文档内容与索引版本未变化，跳过重复重建: document_id={} chunker_version={}",
+                        document_id,
+                        chunker_version,
+                    )
+                    await self._stop_index_heartbeat(heartbeat)
+                    await self._update_index_claim(
+                        document_id,
+                        token,
+                        index_token=None,
+                        index_lease_until=None,
+                    )
+                    skipped_obj = await doc_crud.update_status(
+                        document_id,
+                        parse_status="success",
+                        index_status="success",
+                        error_message=None,
+                    )
+                    output = document_output(skipped_obj)
+                    output.chunk_count = len(old_chunks_for_skip)
+                    if duplicate_ids:
+                        output.duplicate_document_ids = duplicate_ids
+                    await self.auth.db.commit()
+                    return output
                 text = await extract_text(local_path)
             finally:
                 if is_temp:
@@ -480,6 +612,9 @@ class KnowledgeDocumentLifecycle:
             retrieval_mode = settings.RETRIEVAL_MODE
             embeddings: list[list[float]] | None = None
             metadatas: list[dict[str, int | str]] | None = None
+            recorded_provider: str | None = None
+            recorded_model: str | None = None
+            recorded_dim: int | None = None
             if retrieval_mode in ("vector", "hybrid"):
                 failure_message = "向量生成失败，请联系管理员检查模型服务配置、连接与额度后重建索引。"
                 if self.embedding_client is None:
@@ -487,6 +622,12 @@ class KnowledgeDocumentLifecycle:
                 embedding_client = await anyio.to_thread.run_sync(self._get_embedding_client)
                 # 仅在 Embedding 与 BM25 索引文本中拼接上下文前缀，DB 与 Chroma 展示正文保持干净。
                 embeddings = await embedding_client.embed_texts(indexed_texts)
+                active_provider, active_model = get_embedding_config_identity()
+                client_provider = getattr(embedding_client, "provider", None)
+                client_model = getattr(embedding_client, "model_name", None) or getattr(embedding_client, "model", None)
+                recorded_provider = str(client_provider) if isinstance(client_provider, str) and client_provider else active_provider
+                recorded_model = str(client_model) if isinstance(client_model, str) and client_model else active_model
+                recorded_dim = infer_embedding_dim(embeddings)
                 metadatas = [
                     build_chroma_metadata(
                         knowledge_base_id=knowledge_base_id,
@@ -502,7 +643,13 @@ class KnowledgeDocumentLifecycle:
                 await self._update_index_claim(document_id, token, updated_time=datetime.now())
                 vector_started = True
                 store = await anyio.to_thread.run_sync(self._get_store)
-                await store.upsert_chunks(ids=chroma_ids, embeddings=embeddings, documents=chunks, metadatas=metadatas)
+                await store.upsert_chunks(
+                    ids=chroma_ids,
+                    embeddings=embeddings,
+                    documents=chunks,
+                    metadatas=metadatas,
+                    model_name=recorded_model,
+                )
                 await self.auth.db.commit()
 
             if retrieval_mode in ("hybrid", "bm25"):
@@ -550,6 +697,11 @@ class KnowledgeDocumentLifecycle:
                 index_cleanup_ids=old_ids or None,
                 index_token=None,
                 index_lease_until=None,
+                content_hash=content_hash,
+                embedding_provider=recorded_provider,
+                embedding_model=recorded_model,
+                embedding_dim=recorded_dim,
+                chunker_version=chunker_version,
                 **file_changes,
             )
             await KnowledgeChunkCRUD(self.auth).replace_chunks(
@@ -564,6 +716,8 @@ class KnowledgeDocumentLifecycle:
             )
             output = document_output(obj)
             output.chunk_count = len(chunks)
+            if duplicate_ids:
+                output.duplicate_document_ids = duplicate_ids
             completion_started = True
             await self.auth.db.commit()
         except (Exception, asyncio.CancelledError) as exc:
@@ -576,6 +730,11 @@ class KnowledgeDocumentLifecycle:
                 failure_message = "原文件不存在，请重新上传文档；若仍失败，请联系管理员检查文件存储。"
             elif stage == "parse" and isinstance(exc, PermissionError):
                 failure_message = "无法读取原文件，请联系管理员检查文件存储权限后重试。"
+            elif stage == "index" and isinstance(exc, EmbeddingDimensionMismatchError):
+                failure_message = (
+                    f"向量维度与当前索引集合不一致（集合={exc.collection_name}，"
+                    f"期望={exc.expected_dim}，当前={exc.actual_dim}），请联系管理员确认向量模型配置后重建集合索引。"
+                )
             elif stage == "index" and isinstance(exc, TimeoutError):
                 failure_message = "索引服务超时，请稍后重建索引；若仍失败，请联系管理员检查模型服务连接。"
             cleanup_succeeded = False

@@ -15,8 +15,12 @@ from app.core.database import async_db_session
 from app.core.logger import logger
 
 from .bm25_index import BM25KnowledgeIndex, get_cached_bm25_index
-from .chroma_store import ChromaKnowledgeStore, get_cached_chroma_store
-from .embedding import EmbeddingClient, get_cached_embedding_client, sync_runtime_embedding_config
+from .chroma_store import ChromaKnowledgeStore, EmbeddingDimensionMismatchError, get_cached_chroma_store
+from .embedding import (
+    EmbeddingClient,
+    get_cached_embedding_client,
+    sync_runtime_embedding_config,
+)
 from .model import KnowledgeBaseModel, KnowledgeChunkModel, KnowledgeDocumentModel
 from .query_analyzer import QueryAnalyzer
 from .reranker import RerankerProtocol, build_default_reranker
@@ -60,12 +64,21 @@ class RetrievalDiagnostics:
     query_type: str | None = None
     elapsed_ms: float = 0.0
     degraded_backends: list[str] = field(default_factory=list)
+    diagnostic_messages: list[str] = field(default_factory=list)
     total_candidates: int = 0
     filtered_count: int = 0
     deduplicated_count: int = 0
     rerank_applied: bool = False
     rerank_elapsed_ms: float | None = None
     rerank_model: str | None = None
+
+
+def _format_dimension_mismatch_message(exc: EmbeddingDimensionMismatchError) -> str:
+    model_part = f"，模型={exc.model_name}" if exc.model_name else ""
+    return (
+        f"向量维度不匹配（集合={exc.collection_name}{model_part}，"
+        f"期望={exc.expected_dim}，当前={exc.actual_dim}），请重建索引"
+    )
 
 
 class KnowledgeRetriever:
@@ -154,10 +167,25 @@ class KnowledgeRetriever:
 
         if self.mode == "vector":
             degraded: list[str] = []
-            _, active = await self._vector_candidates(
-                query, ids, candidate_top_k, minimum=pool_limit, degraded=degraded
-            )
+            messages: list[str] = []
+            try:
+                _, active = await self._vector_candidates(
+                    query, ids, candidate_top_k, minimum=pool_limit, degraded=degraded, messages=messages
+                )
+            except EmbeddingDimensionMismatchError as exc:
+                if "vector" not in degraded:
+                    degraded.append("vector")
+                messages.append(_format_dimension_mismatch_message(exc))
+                logger.warning(
+                    "向量检索因维度不匹配已降级: collection={} expected_dim={} actual_dim={} model={}",
+                    exc.collection_name,
+                    exc.expected_dim,
+                    exc.actual_dim,
+                    exc.model_name,
+                )
+                active = []
             diagnostics.degraded_backends = degraded
+            diagnostics.diagnostic_messages.extend(messages)
             raw_results = active
         elif self.mode == "bm25":
             results = await self._bm25_results(query, ids, candidate_top_k)
@@ -365,6 +393,7 @@ class KnowledgeRetriever:
         *,
         minimum: int,
         degraded: list[str] | None = None,
+        messages: list[str] | None = None,
     ) -> tuple[list[KnowledgeSearchResult], list[KnowledgeSearchResult]]:
         if self.embedding_client is None:
             await sync_runtime_embedding_config()
@@ -374,8 +403,25 @@ class KnowledgeRetriever:
         window = top_k
         # 至多扩大两次，避免重建代际遮挡有效结果时无界扫描。
         ceiling = min(top_k * 4, MAX_EXPANDED_VECTOR_CANDIDATES)
-        query_args = {"query_embedding": embeddings[0], "knowledge_base_ids": knowledge_base_ids}
-        raw = await store.query(**query_args, top_k=window)
+        query_model_name = getattr(embedding_client, "model_name", None)
+        if not isinstance(query_model_name, str) or not query_model_name:
+            query_model_name = None
+
+        async def _run_query(top_k_window: int) -> dict[str, Any]:
+            if query_model_name is not None:
+                return await store.query(
+                    query_embedding=embeddings[0],
+                    knowledge_base_ids=knowledge_base_ids,
+                    top_k=top_k_window,
+                    model_name=query_model_name,
+                )
+            return await store.query(
+                query_embedding=embeddings[0],
+                knowledge_base_ids=knowledge_base_ids,
+                top_k=top_k_window,
+            )
+
+        raw = await _run_query(window)
         while True:
             candidates = self._build_vector_results(raw)
             active = await self._filter_persisted_results(candidates, knowledge_base_ids)
@@ -383,7 +429,20 @@ class KnowledgeRetriever:
                 return candidates, active
             window = min(window * 2, ceiling)
             try:
-                raw = await store.query(**query_args, top_k=window)
+                raw = await _run_query(window)
+            except EmbeddingDimensionMismatchError as exc:
+                if degraded is not None and "vector" not in degraded:
+                    degraded.append("vector")
+                if messages is not None:
+                    messages.append(_format_dimension_mismatch_message(exc))
+                logger.warning(
+                    "向量补召回因维度不匹配已降级: collection={} expected_dim={} actual_dim={} model={}",
+                    exc.collection_name,
+                    exc.expected_dim,
+                    exc.actual_dim,
+                    exc.model_name,
+                )
+                return candidates, await self._filter_persisted_results(candidates, knowledge_base_ids)
             except Exception as exc:
                 if degraded is not None and "vector" not in degraded:
                     degraded.append("vector")
@@ -433,10 +492,13 @@ class KnowledgeRetriever:
             diagnostics.query_type = query_type
 
         degraded: list[str] = []
+        messages: list[str] = []
         vector_results: list[KnowledgeSearchResult] = []
         bm25_results: list[dict[str, Any]] = []
         vector_task = (
-            self._vector_search(query, knowledge_base_ids, candidate_top_k, minimum=top_k, degraded=degraded)
+            self._vector_search(
+                query, knowledge_base_ids, candidate_top_k, minimum=top_k, degraded=degraded, messages=messages
+            )
             if alpha > 0
             else None
         )
@@ -455,6 +517,7 @@ class KnowledgeRetriever:
 
         if diagnostics is not None:
             diagnostics.degraded_backends = list(degraded)
+            diagnostics.diagnostic_messages.extend(messages)
 
         fused_scored = self._rrf_fusion_scored(vector_results, bm25_results, alpha)
         fused_ids = [chunk_id for chunk_id, _ in fused_scored]
@@ -489,14 +552,28 @@ class KnowledgeRetriever:
         *,
         minimum: int,
         degraded: list[str] | None = None,
+        messages: list[str] | None = None,
     ) -> list[KnowledgeSearchResult]:
         try:
             # 活跃状态可能在混合检索最终校验前切换，保留原向量排序和全部候选。
             candidates, _ = await self._vector_candidates(
-                query, knowledge_base_ids, top_k, minimum=minimum, degraded=degraded
+                query, knowledge_base_ids, top_k, minimum=minimum, degraded=degraded, messages=messages
             )
             logger.debug("向量检索召回: {} 个结果", len(candidates))
             return candidates
+        except EmbeddingDimensionMismatchError as exc:
+            if degraded is not None and "vector" not in degraded:
+                degraded.append("vector")
+            if messages is not None:
+                messages.append(_format_dimension_mismatch_message(exc))
+            logger.warning(
+                "向量检索因维度不匹配已降级: collection={} expected_dim={} actual_dim={} model={}",
+                exc.collection_name,
+                exc.expected_dim,
+                exc.actual_dim,
+                exc.model_name,
+            )
+            return []
         except Exception as exc:
             if degraded is not None and "vector" not in degraded:
                 degraded.append("vector")

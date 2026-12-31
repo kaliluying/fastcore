@@ -54,6 +54,11 @@ class KnowledgeDocumentModel(ModelMixin, UserMixin):
     index_token: Mapped[str | None] = mapped_column(String(32), default=None, nullable=True)
     index_lease_until: Mapped[datetime | None] = mapped_column(DateTime, default=None, nullable=True)
     index_cleanup_ids: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True), default=None, nullable=True)
+    content_hash: Mapped[str | None] = mapped_column(String(64), default=None, nullable=True, index=True)
+    embedding_provider: Mapped[str | None] = mapped_column(String(64), default=None, nullable=True)
+    embedding_model: Mapped[str | None] = mapped_column(String(128), default=None, nullable=True)
+    embedding_dim: Mapped[int | None] = mapped_column(Integer, default=None, nullable=True)
+    chunker_version: Mapped[str | None] = mapped_column(String(64), default=None, nullable=True)
 
     pending_file: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), default=None, nullable=True)
     file_cleanup_paths: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True), default=None, nullable=True)

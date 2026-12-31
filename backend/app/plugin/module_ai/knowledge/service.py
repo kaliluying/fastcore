@@ -16,7 +16,7 @@ from .bm25_index import BM25KnowledgeIndex
 from .chroma_store import ChromaKnowledgeStore
 from .crud import KnowledgeBaseCRUD, KnowledgeChunkCRUD, KnowledgeDocumentCRUD
 from .document_lifecycle import KnowledgeDocumentLifecycle, materialize_knowledge_file, safe_knowledge_path
-from .embedding import EmbeddingClient
+from .embedding import EmbeddingClient, get_embedding_config_identity
 from .extractors import DocumentExtractionError, extract_text
 from .model import KnowledgeBaseModel, KnowledgeDocumentModel
 from .public import KnowledgeRetriever, RerankerProtocol, accessible_knowledge_base_ids
@@ -30,7 +30,9 @@ from .schema import (
     KnowledgeDocumentQueryParam,
     KnowledgeStatsSchema,
     RetrievalTestSchema,
+    compute_needs_reindex,
 )
+from .text_splitter import derive_chunker_version
 
 
 class KnowledgeService:
@@ -158,8 +160,16 @@ class KnowledgeService:
             .scalars()
             .all()
         )
+        current_provider, current_model = get_embedding_config_identity()
+        current_chunker_version = derive_chunker_version()
         for item in result.items:
             item["replacement_pending"] = item["id"] in pending_ids
+            item["needs_reindex"] = compute_needs_reindex(
+                item,
+                current_provider=current_provider,
+                current_model=current_model,
+                current_chunker_version=current_chunker_version,
+            )
         return result.model_dump()
 
     async def document_file(self, document_id: int) -> tuple[Path, str, bool]:
@@ -268,7 +278,7 @@ class KnowledgeService:
                 entry["rerank_score"] = item.rerank_score
             payload_results.append(entry)
 
-        return {
+        payload: dict[str, Any] = {
             "query": data.query,
             "retrieval_mode": retrieval_mode,
             "alpha_used": diagnostics.alpha_used,
@@ -282,3 +292,6 @@ class KnowledgeService:
             "rerank_model": diagnostics.rerank_model,
             "results": payload_results,
         }
+        if diagnostics.diagnostic_messages:
+            payload["diagnostic_messages"] = diagnostics.diagnostic_messages
+        return payload

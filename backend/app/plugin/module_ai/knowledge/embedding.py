@@ -47,6 +47,27 @@ def get_active_embedding_config() -> EmbeddingModelRuntimeConfig:
     return _active_embedding_config or get_environment_embedding_config()
 
 
+def get_embedding_config_identity(config: EmbeddingModelRuntimeConfig | None = None) -> tuple[str, str]:
+    """返回规范化后的 (provider, model_name) 身份标识。"""
+    active = config or get_active_embedding_config()
+    raw_provider = (active.provider or "local").strip().lower()
+    provider = "openai" if raw_provider in {"openai", "remote"} else "local"
+    model_name = (active.model if provider == "openai" else active.local_model).strip()
+    return provider, model_name
+
+
+def infer_embedding_dim(embeddings: list[list[float]] | None) -> int | None:
+    """从返回向量列表中推断向量维度。"""
+    if not embeddings:
+        return None
+    first = embeddings[0]
+    try:
+        dim = len(first)
+    except TypeError:
+        return None
+    return dim if dim > 0 else None
+
+
 def set_active_embedding_config(config: EmbeddingModelRuntimeConfig | None) -> EmbeddingModelRuntimeConfig:
     global _active_embedding_config
     with _client_lock:
@@ -97,18 +118,23 @@ class LocalFastEmbedEmbeddingClient:
     """基于 fastembed 的本地嵌入客户端。"""
 
     def __init__(self, model_name: str | None = None, batch_size: int | None = None) -> None:
+        self.provider = "local"
         self.model_name = (model_name if model_name is not None else get_active_embedding_config().local_model).strip()
         if not self.model_name:
             raise ValueError("LOCAL_EMBEDDING_MODEL is not configured")
         self.batch_size = settings.LOCAL_EMBEDDING_BATCH_SIZE if batch_size is None else batch_size
         if self.batch_size <= 0:
             raise ValueError("LOCAL_EMBEDDING_BATCH_SIZE must be a positive integer")
+        self.expected_dim: int | None = None
         self.model = TextEmbedding(model_name=self.model_name, cache_dir=settings.LOCAL_EMBEDDING_CACHE_DIR)
 
     async def embed_texts(self, texts: list[str]) -> list[list[float]]:
         if not texts:
             return []
-        return await anyio.to_thread.run_sync(self._embed_texts_sync, texts)
+        embeddings = await anyio.to_thread.run_sync(self._embed_texts_sync, texts)
+        if self.expected_dim is None:
+            self.expected_dim = infer_embedding_dim(embeddings)
+        return embeddings
 
     def _embed_texts_sync(self, texts: list[str]) -> list[list[float]]:
         vectors = list(self.model.embed(texts, batch_size=self.batch_size))
@@ -136,9 +162,12 @@ class OpenAICompatibleEmbeddingClient:
         sleep: Callable[[float], Awaitable[None]] = asyncio.sleep,
     ) -> None:
         active = get_active_embedding_config()
+        self.provider = "openai"
         self.api_key = (active.api_key if api_key is None else api_key).strip()
         self.base_url = (active.base_url if base_url is None else base_url).strip().rstrip("/")
         self.model = (active.model if model is None else model).strip()
+        self.model_name = self.model
+        self.expected_dim: int | None = None
         self._sleep = sleep
         self._validate_config()
         self.client = AsyncOpenAI(
@@ -206,6 +235,8 @@ class OpenAICompatibleEmbeddingClient:
                 "Embedding service returned no vectors. Check OPENAI_EMBEDDING_MODEL and whether OPENAI_BASE_URL supports the /embeddings endpoint."
             ),
         )
+        if self.expected_dim is None:
+            self.expected_dim = infer_embedding_dim(embeddings)
         return embeddings
 
     async def _embed_batch(self, batch: list[str]) -> list[list[float]]:

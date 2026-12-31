@@ -1,4 +1,4 @@
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -56,6 +56,45 @@ class KnowledgeDocumentOutSchema(BaseSchema, UserBySchema):
     error_message: str | None = None
     chunk_count: int = 0
     replacement_pending: bool = False
+    content_hash: str | None = None
+    embedding_provider: str | None = None
+    embedding_model: str | None = None
+    embedding_dim: int | None = None
+    chunker_version: str | None = None
+    needs_reindex: bool = False
+    duplicate_document_ids: list[int] | None = None
+
+
+def compute_needs_reindex(
+    document: Any,
+    *,
+    current_provider: str,
+    current_model: str,
+    current_chunker_version: str,
+    current_dim: int | None = None,
+) -> bool:
+    """判断文档索引元数据是否与当前全局配置一致；存量空字段视为需要重建索引。"""
+
+    def _get(field: str) -> Any:
+        if isinstance(document, dict):
+            return document.get(field)
+        return getattr(document, field, None)
+
+    content_hash = _get("content_hash")
+    embedding_provider = _get("embedding_provider")
+    embedding_model = _get("embedding_model")
+    embedding_dim = _get("embedding_dim")
+    chunker_version = _get("chunker_version")
+
+    if not content_hash or not embedding_model or not embedding_dim or not chunker_version:
+        return True
+    if embedding_provider and embedding_provider != current_provider:
+        return True
+    if embedding_model != current_model:
+        return True
+    if current_dim is not None and embedding_dim != current_dim:
+        return True
+    return chunker_version != current_chunker_version
 
 
 class KnowledgeChunkOutSchema(BaseSchema):

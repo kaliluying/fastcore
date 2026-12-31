@@ -135,6 +135,8 @@ class AiModelConfigOutSchema(BaseModel):
     embedding_api_key_configured: bool = False
     chroma_persist_dir: str
     chroma_collection_name: str
+    drifted_document_count: int = 0
+    embedding_drift_warning: str | None = None
 
 
 class AiModelConfigUpdateSchema(BaseModel):
