@@ -11,6 +11,7 @@ import re
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from datetime import datetime
+from time import monotonic
 from types import SimpleNamespace
 from typing import Any, Literal
 from uuid import uuid4
@@ -21,8 +22,10 @@ from sqlalchemy import event, func, select, update
 from app.api.v1.module_system.user.model import UserModel
 from app.core.base_schema import AuthSchema
 from app.core.database import async_db_session
+from app.core.dependencies import schedule_after_commit
 from app.core.exceptions import CustomException
 from app.core.logger import logger
+from app.plugin.module_ai.config import settings as ai_settings
 from app.plugin.module_ai.knowledge.model import KnowledgeBaseModel
 from app.plugin.module_ai.knowledge.public import accessible_knowledge_base_ids
 from app.plugin.module_ai.memory.public import MemoryService
@@ -51,6 +54,7 @@ __all__ = [
     "decide_chat_approval",
     "get_chat_agent_run",
     "has_pending_approval_in_session",
+    "has_pending_approval_in_sessions",
     "hydrate_agent_runs_for_session",
     "list_chat_agent_runs",
     "stream_agent_events",
@@ -300,7 +304,7 @@ def _build_chat_agent_messages(
         hint = _clip(extra_user_hint.strip(), 2_000)
         if redact_inputs:
             hint = redact_log_text(hint)
-        messages.append(HumanMessage(content=hint))
+        messages.append(HumanMessage(content=hint, additional_kwargs={"internal_hint": True}))
     return messages
 
 
@@ -317,8 +321,15 @@ def _detach_user_if_attached(auth: AuthSchema) -> None:
         pass
 
 
-def _schedule_after_commit(db: Any, callback) -> None:
-    """在数据库事务成功提交后触发进程内唤醒或订阅广播；测试假会话无 sync_session 时忽略。"""
+async def _schedule_after_commit(db: Any, callback) -> None:
+    """优先复用 core/dependencies.schedule_after_commit；独立事务会话回退 SQLAlchemy after_commit 钩子。"""
+    session_info = getattr(db, "info", None)
+    if isinstance(session_info, dict) and session_info.get("_managed_by_db_getter"):
+        async def _async_callback() -> None:
+            callback()
+
+        await schedule_after_commit(db, _async_callback)
+        return
     sync_session = getattr(db, "sync_session", None)
     if sync_session is None:
         return
@@ -358,6 +369,27 @@ async def has_pending_approval_in_session(auth: AuthSchema, chat_session_id: str
     return pending_id is not None
 
 
+async def has_pending_approval_in_sessions(auth: AuthSchema, chat_session_ids: list[str]) -> set[str]:
+    """批量查询当前用户在指定会话列表中存在待处理写操作审批的会话 ID 集合。"""
+    unique_ids = list(dict.fromkeys(cid for cid in chat_session_ids if cid))
+    if not unique_ids or auth.user is None or auth.db is None:
+        return set()
+    rows = (
+        await auth.db.scalars(
+            select(Run.chat_session_id)
+            .join(Approval, Approval.run_id == Run.run_id)
+            .where(
+                Run.user_id == auth.user.id,
+                Run.chat_session_id.in_(unique_ids),
+                Run.status == "awaiting_approval",
+                Approval.status == "pending",
+            )
+            .distinct()
+        )
+    ).all()
+    return {str(item) for item in rows if item}
+
+
 async def _create_chat_agent_run(
     *,
     user_id: int,
@@ -368,6 +400,7 @@ async def _create_chat_agent_run(
     chat_run_id: str | None,
     knowledge_base_ids: list[int],
     use_runtime_logs: bool,
+    allow_write_tools: bool,
     initial_messages: list[dict[str, Any]],
 ) -> tuple[Run, bool]:
     """在独立短事务中创建（或幂等命中）chat_agent 任务，避免占用请求连接池。"""
@@ -386,6 +419,7 @@ async def _create_chat_agent_run(
                 or existing.goal != goal
                 or existing.knowledge_base_ids != knowledge_base_ids
                 or existing.use_runtime_logs != use_runtime_logs
+                or bool(getattr(existing, "allow_write_tools", True)) != bool(allow_write_tools)
                 or existing.chat_session_id != chat_session_id
             ):
                 raise CustomException(msg="该提交编号已用于其他对话任务", status_code=409)
@@ -411,6 +445,7 @@ async def _create_chat_agent_run(
             goal=goal,
             knowledge_base_ids=knowledge_base_ids,
             use_runtime_logs=use_runtime_logs,
+            allow_write_tools=bool(allow_write_tools),
             messages=initial_messages,
         )
         db.add(run)
@@ -512,6 +547,7 @@ async def create_and_stream_chat_agent(
         chat_run_id=chat_run_id,
         knowledge_base_ids=kb_ids,
         use_runtime_logs=use_runtime_logs,
+        allow_write_tools=bool(allow_write_tools),
         initial_messages=initial_messages,
     )
 
@@ -533,7 +569,7 @@ async def create_and_stream_chat_agent(
     claimed = await claim_specific_run(run.run_id)
     if claimed is not None:
         async with aclosing(
-            run_agent_stream(claimed, auth.redis, allow_write_tools=allow_write_tools)
+            run_agent_stream(claimed, auth.redis, allow_write_tools=bool(getattr(claimed, "allow_write_tools", allow_write_tools)))
         ) as events:
             async for item in events:
                 yield item
@@ -602,6 +638,8 @@ async def stream_agent_events(
     _detach_user_if_attached(auth)
     user_id = auth.user.id
     last_seq = max(0, after_seq)
+    last_chunk_auth_at = 0.0
+    auth_interval = max(0.0, float(ai_settings.AI_AGENT_STREAM_AUTH_INTERVAL_SECONDS))
     async with subscribe_run_events(run_id) as queue:
         while True:
             current, rows = await _load_run_and_events(user_id, run_id, last_seq)
@@ -616,7 +654,13 @@ async def stream_agent_events(
             if current.status == "pending":
                 claimed = await claim_specific_run(run_id)
                 if claimed is not None:
-                    async with aclosing(run_agent_stream(claimed, auth.redis)) as live_events:
+                    async with aclosing(
+                        run_agent_stream(
+                            claimed,
+                            auth.redis,
+                            allow_write_tools=bool(getattr(claimed, "allow_write_tools", True)),
+                        )
+                    ) as live_events:
                         async for item in live_events:
                             seq = item.get("seq")
                             if isinstance(seq, int):
@@ -630,7 +674,10 @@ async def stream_agent_events(
             except TimeoutError:
                 continue
             if live_event.get("type") == "chunk":
-                await authorize_sources(auth, current)
+                now = monotonic()
+                if last_chunk_auth_at == 0.0 or auth_interval == 0.0 or now - last_chunk_auth_at >= auth_interval:
+                    await authorize_sources(auth, current)
+                    last_chunk_auth_at = now
                 yield live_event
                 continue
             # 持久化事件由下一轮数据库读取按 seq 顺序严格去重输出，避免乱序或重复。
@@ -748,14 +795,14 @@ async def hydrate_agent_runs_for_session(
             "run_id": run.run_id,
             "chat_session_id": run.chat_session_id,
             "chat_run_id": run.chat_run_id,
-            "langsmith_run_id": run.langsmith_run_id,
+            "langsmith_run_id": run.langsmith_run_id if allowed else None,
             "mode": run.mode,
-            "goal": run.goal,
+            "goal": run.goal if allowed else "",
             "status": run.status,
             "use_runtime_logs": run.use_runtime_logs,
             "knowledge_base_ids": run.knowledge_base_ids,
             "result": run.result if allowed else None,
-            "error": run.error,
+            "error": run.error if allowed else None,
             "citations": run.citations if allowed else [],
             "model_calls": run.model_calls,
             "tool_calls": run.tool_calls,
@@ -826,7 +873,7 @@ async def decide_chat_approval(
         )
         wake_agent_worker()
 
-    _schedule_after_commit(auth.db, _after_commit)
+    await _schedule_after_commit(auth.db, _after_commit)
     return result
 
 
@@ -845,5 +892,5 @@ async def cancel_chat_agent_run(auth: AuthSchema, run_id: str) -> dict[str, Any]
             },
         )
 
-    _schedule_after_commit(auth.db, _after_commit)
+    await _schedule_after_commit(auth.db, _after_commit)
     return result

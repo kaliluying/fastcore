@@ -158,7 +158,6 @@ export const AiChatAPI = {
     message: string;
     session_id?: string | null;
     knowledge_base_ids?: number[];
-    log_context_id?: string | null;
     use_runtime_logs?: boolean | null;
     allow_write_tools?: boolean;
   }) {
@@ -388,7 +387,6 @@ export interface AiChatResponse {
     arguments: Record<string, unknown>;
   }> | null;
   action: Record<string, unknown> | null;
-  log_context_id?: string | null;
   agent_run_id?: string | null;
   status?: string | null;
 }

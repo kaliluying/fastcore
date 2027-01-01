@@ -52,6 +52,20 @@ _VALIDATION_ERROR_MAP: dict[str, str] = {
 }
 
 
+_PUBLIC_ERROR_DATA_KEYS = frozenset({"error_code", "retry_after", "Retry-After"})
+
+
+def _safe_public_error_data(data: Any) -> dict[str, Any] | None:
+    if not isinstance(data, Mapping):
+        return None
+    safe = {
+        key: data[key]
+        for key in _PUBLIC_ERROR_DATA_KEYS
+        if key in data and isinstance(data[key], (str, int, float, bool))
+    }
+    return safe or None
+
+
 def handle_exception(app: FastAPI) -> None:
     @app.exception_handler(CustomException)
     async def custom_exception_handler(request: Request, exc: CustomException) -> JSONResponse:
@@ -64,7 +78,13 @@ def handle_exception(app: FastAPI) -> None:
             exc.msg,
             exc.data,
         )
-        return ErrorResponse(msg=exc.msg, code=exc.code, status_code=exc.status_code, headers=exc.headers)
+        return ErrorResponse(
+            msg=exc.msg,
+            code=exc.code,
+            status_code=exc.status_code,
+            data=_safe_public_error_data(exc.data),
+            headers=exc.headers,
+        )
 
     @app.exception_handler(HTTPException)
     async def http_exception_handler(request: Request, exc: HTTPException) -> JSONResponse:

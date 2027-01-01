@@ -4,7 +4,7 @@ from typing import Annotated, Any
 from fastapi import APIRouter, Depends, Path, Query, Request, UploadFile
 from fastapi.responses import JSONResponse
 
-from app.common.response import ErrorResponse, ResponseSchema, SuccessResponse
+from app.common.response import ResponseSchema, SuccessResponse
 from app.core.base_params import PaginationQueryParam
 from app.core.base_schema import AuthSchema
 from app.core.database import async_db_session
@@ -226,30 +226,19 @@ async def ai_chat_controller(
     async with async_db_session() as auth_db:
         user = await _load_user_from_db(auth_db, user_id=auth.user.id)
     service = ChatService(auth.model_copy(update={"user": user}))
-    try:
-        result = await service.chat_non_stream(
-            message=data.message,
-            session_id=data.session_id,
-            knowledge_base_ids=data.knowledge_base_ids,
-            log_context_id=data.log_context_id,
-            use_runtime_logs=data.use_runtime_logs,
-            allow_write_tools=data.allow_write_tools,
-        )
-    except CustomException as exc:
-        return ErrorResponse(
-            msg=exc.msg,
-            code=exc.code,
-            status_code=exc.status_code,
-            data=exc.data,
-            headers=exc.headers,
-        )
+    result = await service.chat_non_stream(
+        message=data.message,
+        session_id=data.session_id,
+        knowledge_base_ids=data.knowledge_base_ids,
+        use_runtime_logs=data.use_runtime_logs,
+        allow_write_tools=data.allow_write_tools,
+    )
     return SuccessResponse(
         data=AiChatResponseSchema(
             response=result["response"],
             session_id=result["session_id"],
             function_calls=result.get("function_calls"),
             action=result.get("action"),
-            log_context_id=result.get("log_context_id"),
             agent_run_id=result.get("agent_run_id"),
             status=result.get("status"),
         ),

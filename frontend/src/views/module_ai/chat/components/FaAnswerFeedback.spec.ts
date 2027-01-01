@@ -110,3 +110,11 @@ it("renders feedback action buttons with icons and active helpful state", async 
   expect(buttons[0]!.findComponent({ name: "FaSvgIcon" }).props("icon")).toBe("ri:thumb-up-fill");
   wrapper.unmount();
 });
+
+it("updates comment draft when initialComment prop changes", async () => {
+  const wrapper = mountFeedback();
+  await wrapper.setProps({ initialComment: "初始问题说明" });
+  await wrapper.findAll("button")[1]!.trigger("click");
+  expect(wrapper.findComponent({ name: "ElInput" }).attributes("modelvalue")).toBe("初始问题说明");
+  wrapper.unmount();
+});

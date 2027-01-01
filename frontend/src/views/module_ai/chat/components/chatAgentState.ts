@@ -4,7 +4,12 @@ import type {
   ChatAgentRunStatus,
   ChatCitation,
 } from "@/api/module_ai/chat";
-import type { ChatMessage, RuntimeLogQuery, RuntimeLogResult } from "../types";
+import type {
+  ChatMessage,
+  RuntimeLogEntrySummary,
+  RuntimeLogQuery,
+  RuntimeLogResult,
+} from "../types";
 import {
   agentTimeline,
   type AgentAnalysisCard,
@@ -62,6 +67,71 @@ export function deriveAgentCards(
   return { toolCards, analysisCards, approvals };
 }
 
+const VALID_LOG_LEVELS = new Set<RuntimeLogQuery["levels"][number]>([
+  "DEBUG",
+  "INFO",
+  "SUCCESS",
+  "WARNING",
+  "ERROR",
+  "CRITICAL",
+]);
+
+function toRuntimeLogResult(raw: unknown, queryIndex: number): RuntimeLogResult | null {
+  if (!isRecord(raw)) return null;
+  const rawQuery = isRecord(raw.query) ? raw.query : undefined;
+  const query: RuntimeLogQuery | undefined = rawQuery
+    ? {
+        minutes: typeof rawQuery.minutes === "number" ? rawQuery.minutes : 60,
+        levels: Array.isArray(rawQuery.levels)
+          ? rawQuery.levels.filter(
+              (item): item is RuntimeLogQuery["levels"][number] =>
+                typeof item === "string" &&
+                VALID_LOG_LEVELS.has(item as RuntimeLogQuery["levels"][number])
+            )
+          : [],
+        keyword: typeof rawQuery.keyword === "string" ? rawQuery.keyword : "",
+        correlation_id: typeof rawQuery.correlation_id === "string" ? rawQuery.correlation_id : "",
+      }
+    : undefined;
+  const entries: RuntimeLogEntrySummary[] = Array.isArray(raw.entries)
+    ? raw.entries.flatMap((item) => {
+        if (!isRecord(item) || typeof item.message !== "string") return [];
+        return [
+          {
+            timestamp: typeof item.timestamp === "string" ? item.timestamp : "",
+            level: typeof item.level === "string" ? item.level : "",
+            message: item.message,
+          },
+        ];
+      })
+    : [];
+  return {
+    start_time: typeof raw.start_time === "string" ? raw.start_time : "",
+    end_time: typeof raw.end_time === "string" ? raw.end_time : "",
+    returned_count: typeof raw.returned_count === "number" ? raw.returned_count : 0,
+    matched_count: typeof raw.matched_count === "number" ? raw.matched_count : 0,
+    truncated: Boolean(raw.truncated),
+    notice: typeof raw.notice === "string" ? raw.notice : "",
+    scanned_files: Array.isArray(raw.scanned_files)
+      ? raw.scanned_files.filter((item): item is string => typeof item === "string")
+      : undefined,
+    query,
+    query_index: queryIndex,
+    entries: entries.length ? entries : undefined,
+  };
+}
+
+/** 仅从现役 tool_completed(name=query_runtime_logs) 事件派生脱敏结构化日志摘要卡片。 */
+export function deriveLogResultsFromEvents(events: ChatAgentEvent[]): RuntimeLogResult[] {
+  const results: RuntimeLogResult[] = [];
+  for (const event of events) {
+    if (event.type !== "tool_completed" || event.data?.name !== "query_runtime_logs") continue;
+    const parsed = toRuntimeLogResult(event.data.log_report, results.length + 1);
+    if (parsed) results.push(parsed);
+  }
+  return results;
+}
+
 function refreshDerivedCards(message: ChatMessage): void {
   const status: ChatAgentRunStatus = message.agentStatus || "running";
   const events = message.agentEvents || [];
@@ -69,26 +139,7 @@ function refreshDerivedCards(message: ChatMessage): void {
   message.toolCards = derived.toolCards;
   message.analysisCards = derived.analysisCards;
   message.approvals = derived.approvals;
-}
-
-export function upsertAgentEvent(message: ChatMessage, incoming: ChatAgentEvent): void {
-  const existing = message.agentEvents || [];
-  const bySeq = new Map<number, ChatAgentEvent>();
-  for (const ev of existing) {
-    bySeq.set(ev.seq, ev);
-  }
-  bySeq.set(incoming.seq, incoming);
-  const merged = [...bySeq.values()].sort((a, b) => a.seq - b.seq);
-  message.agentEvents = merged;
-  message.agentLastSeq = Math.max(message.agentLastSeq || 0, incoming.seq);
-  if (incoming.created_at) {
-    message.agentUpdatedAt = incoming.created_at;
-  }
-  refreshDerivedCards(message);
-}
-
-function nextSyntheticSeq(message: ChatMessage): number {
-  return (message.agentLastSeq || 0) + 1;
+  message.logResults = message.agentAccessDenied ? [] : deriveLogResultsFromEvents(events);
 }
 
 function toAgentEvent(
@@ -96,10 +147,8 @@ function toAgentEvent(
   raw: Record<string, unknown>,
   type: string
 ): ChatAgentEvent {
-  const seq =
-    typeof raw.seq === "number" && Number.isInteger(raw.seq) && raw.seq > 0
-      ? raw.seq
-      : nextSyntheticSeq(message);
+  const hasServerSeq = typeof raw.seq === "number" && Number.isInteger(raw.seq) && raw.seq > 0;
+  const seq = hasServerSeq ? (raw.seq as number) : nextSyntheticSeq(message);
   const rawData = isRecord(raw.data) ? { ...raw.data } : {};
   if (type === "approval_resolved" && typeof raw.status === "string" && !rawData.status) {
     rawData.status = raw.status;
@@ -116,6 +165,40 @@ function toAgentEvent(
         ? raw.created_at
         : new Date().toISOString(),
   };
+}
+
+export function upsertAgentEvent(
+  message: ChatMessage,
+  incoming: ChatAgentEvent,
+  options: { advanceCursor?: boolean } = {}
+): void {
+  const existing = message.agentEvents || [];
+  const bySeq = new Map<number, ChatAgentEvent>();
+  for (const ev of existing) {
+    bySeq.set(ev.seq, ev);
+  }
+  bySeq.set(incoming.seq, incoming);
+  const merged = [...bySeq.values()].sort((a, b) => a.seq - b.seq);
+  message.agentEvents = merged;
+  if (options.advanceCursor !== false) {
+    message.agentLastSeq = Math.max(message.agentLastSeq || 0, incoming.seq);
+  }
+  if (incoming.created_at) {
+    message.agentUpdatedAt = incoming.created_at;
+  }
+  refreshDerivedCards(message);
+}
+
+function nextSyntheticSeq(message: ChatMessage): number {
+  const maxExisting = (message.agentEvents || []).reduce(
+    (max, item) => (item.seq > max ? item.seq : max),
+    message.agentLastSeq || 0
+  );
+  return maxExisting + 1;
+}
+
+function hasValidServerSeq(raw: Record<string, unknown>): boolean {
+  return typeof raw.seq === "number" && Number.isInteger(raw.seq) && raw.seq > 0;
 }
 
 export function applyAgentSseEvent(message: ChatMessage, event: Record<string, unknown>): void {
@@ -135,7 +218,9 @@ export function applyAgentSseEvent(message: ChatMessage, event: Record<string, u
 
   if (type === "tool_started" || type === "tool_completed" || type === "analysis") {
     message.agentStatus = "running";
-    upsertAgentEvent(message, toAgentEvent(message, event, type));
+    upsertAgentEvent(message, toAgentEvent(message, event, type), {
+      advanceCursor: hasValidServerSeq(event),
+    });
     return;
   }
 
@@ -143,7 +228,9 @@ export function applyAgentSseEvent(message: ChatMessage, event: Record<string, u
     message.agentStatus = "awaiting_approval";
     message.approvalError = undefined;
     message.approvalConflict = false;
-    upsertAgentEvent(message, toAgentEvent(message, event, "approval_required"));
+    upsertAgentEvent(message, toAgentEvent(message, event, "approval_required"), {
+      advanceCursor: hasValidServerSeq(event),
+    });
     return;
   }
 
@@ -156,7 +243,9 @@ export function applyAgentSseEvent(message: ChatMessage, event: Record<string, u
     message.agentStatus = "running";
     message.approvalError = undefined;
     message.approvalConflict = false;
-    upsertAgentEvent(message, toAgentEvent(message, event, type));
+    upsertAgentEvent(message, toAgentEvent(message, event, type), {
+      advanceCursor: hasValidServerSeq(event),
+    });
     return;
   }
 
@@ -215,7 +304,7 @@ export function applyAgentSseEvent(message: ChatMessage, event: Record<string, u
     return;
   }
 
-  if (type === "error" && message.agentRunId) {
+  if (type === "error" && message.agentRunId && event.status === "failed") {
     message.agentStatus = "failed";
     message.agentUpdatedAt = new Date().toISOString();
     refreshDerivedCards(message);
@@ -237,6 +326,7 @@ export function hydrateMessageFromAgentRun(message: ChatMessage, agentRun: ChatA
     message.toolCards = [];
     message.analysisCards = [];
     message.approvals = [];
+    message.logResults = [];
     return;
   }
 
@@ -255,37 +345,6 @@ export function hydrateMessageFromAgentRun(message: ChatMessage, agentRun: ChatA
     message.error = agentRun.error;
   }
   refreshDerivedCards(message);
-}
-
-export function toRuntimeLogResult(raw: Record<string, unknown>): RuntimeLogResult {
-  const rawQuery = isRecord(raw.query) ? raw.query : undefined;
-  const query: RuntimeLogQuery | undefined = rawQuery
-    ? {
-        minutes: typeof rawQuery.minutes === "number" ? rawQuery.minutes : 60,
-        levels: Array.isArray(rawQuery.levels)
-          ? rawQuery.levels.filter(
-              (item): item is RuntimeLogQuery["levels"][number] =>
-                typeof item === "string" &&
-                ["DEBUG", "INFO", "SUCCESS", "WARNING", "ERROR", "CRITICAL"].includes(item)
-            )
-          : [],
-        keyword: typeof rawQuery.keyword === "string" ? rawQuery.keyword : "",
-        correlation_id: typeof rawQuery.correlation_id === "string" ? rawQuery.correlation_id : "",
-      }
-    : undefined;
-  return {
-    start_time: typeof raw.start_time === "string" ? raw.start_time : "",
-    end_time: typeof raw.end_time === "string" ? raw.end_time : "",
-    returned_count: typeof raw.returned_count === "number" ? raw.returned_count : 0,
-    matched_count: typeof raw.matched_count === "number" ? raw.matched_count : 0,
-    truncated: Boolean(raw.truncated),
-    notice: typeof raw.notice === "string" ? raw.notice : "",
-    scanned_files: Array.isArray(raw.scanned_files)
-      ? raw.scanned_files.filter((item): item is string => typeof item === "string")
-      : undefined,
-    query,
-    query_index: typeof raw.query_index === "number" ? raw.query_index : undefined,
-  };
 }
 
 export function hasMessagePendingApproval(message: ChatMessage): boolean {

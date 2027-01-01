@@ -1180,10 +1180,11 @@ async def test_completed_category_query_is_not_reused_after_revocation(tmp_path,
             reserve = usage.reserve_call
 
             async def reserve_then_revoke(*args):
-                record_id = await reserve(*args)
+                reservation = await reserve(*args)
+                record_id = reservation[0] if isinstance(reservation, tuple) else reservation
                 if record_id == 2:
                     await revoke()
-                return record_id
+                return reservation
 
             monkeypatch.setattr(usage, "reserve_call", reserve_then_revoke)
             sdk_calls = []

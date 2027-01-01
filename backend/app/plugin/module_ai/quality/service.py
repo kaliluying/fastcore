@@ -51,6 +51,7 @@ class QualityService:
                 "question",
                 "answer",
                 "citations",
+                "contains_runtime_logs",
                 "status",
                 "resolution",
                 "reviewed_by",
@@ -62,6 +63,7 @@ class QualityService:
     async def submit_feedback(self, data: AnswerFeedbackSchema) -> dict[str, Any]:
         answer = await get_saved_answer(self.auth, session_id=data.session_id, run_id=data.run_id)
         citations = answer["citations"]
+        contains_runtime_logs = bool(answer.get("contains_runtime_logs"))
         base_ids = [item["knowledge_base_id"] for item in citations if item.get("knowledge_base_id")]
         if base_ids:
             await accessible_knowledge_base_ids(self.auth, base_ids)
@@ -79,6 +81,7 @@ class QualityService:
                 question=answer["question"],
                 answer=answer["answer"],
                 citations=citations,
+                contains_runtime_logs=contains_runtime_logs,
                 rating=data.rating,
                 comment=data.comment,
             )
@@ -95,6 +98,7 @@ class QualityService:
             .values(
                 rating=data.rating,
                 comment=data.comment,
+                contains_runtime_logs=contains_runtime_logs or bool(row.contains_runtime_logs),
                 status="pending",
                 resolution="",
                 reviewed_by=None,
@@ -142,16 +146,24 @@ class QualityService:
             .all()
         )
         items = []
+        is_superuser = getattr(self.auth.user, "is_superuser", False) is True
         for row in rows:
             item = self.feedback_output(row)
-            if not getattr(self.auth.user, "is_superuser", False):
-                base_ids = [
-                    citation["knowledge_base_id"] for citation in item["citations"] if citation.get("knowledge_base_id")
-                ]
-                try:
-                    await accessible_knowledge_base_ids(self.auth, base_ids)
-                except CustomException:
+            if not is_superuser:
+                if item.get("contains_runtime_logs"):
+                    item["answer"] = ""
                     item["citations"] = []
+                    item["access_denied"] = True
+                else:
+                    base_ids = [
+                        citation["knowledge_base_id"]
+                        for citation in item["citations"]
+                        if citation.get("knowledge_base_id")
+                    ]
+                    try:
+                        await accessible_knowledge_base_ids(self.auth, base_ids)
+                    except CustomException:
+                        item["citations"] = []
             items.append(item)
         return {"items": items, "total": total}
 

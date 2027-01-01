@@ -403,6 +403,7 @@ function currentMessages() {
     content: string;
     agentStatus?: string;
     approvalError?: string;
+    approvalConflict?: boolean;
     agentAccessDenied?: boolean;
     agentAccessDeniedReason?: string;
     citations?: unknown[];
@@ -896,5 +897,286 @@ describe("chat turn state across session switches", () => {
     expect(assistant.agentAccessDeniedReason).toBe("仅超级管理员可查看含运行日志的诊断记录");
     expect(assistant.content).toBe("");
     expect(assistant.citations).toEqual([]);
+  });
+
+  it("auto-resumes a running agent run when restoring a session", async () => {
+    api.detail.mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: {
+          has_pending_approval: false,
+          runs: [
+            {
+              run_id: "chat-live",
+              messages: [
+                { role: "user", content: "排查故障" },
+                {
+                  role: "assistant",
+                  content: "",
+                  agent_run: {
+                    run_id: "run-live-1",
+                    goal: "排查故障",
+                    status: "running",
+                    created_at: "2026-12-25T10:00:00+08:00",
+                    updated_at: "2026-12-25T10:00:01+08:00",
+                    result: null,
+                    error: null,
+                    knowledge_base_ids: [],
+                    use_runtime_logs: false,
+                    model_calls: 1,
+                    tool_calls: 1,
+                    last_seq: 4,
+                    citations: [],
+                    events: [],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    api.streamAgentRun.mockImplementationOnce(() => new Promise(() => {}));
+    await selectSession("sess-live");
+    expect(api.streamAgentRun).toHaveBeenCalledWith(
+      "run-live-1",
+      4,
+      expect.any(AbortSignal),
+      expect.any(Function)
+    );
+  });
+
+  it("keeps running status and reports error when stop cancellation fails", async () => {
+    const errorSpy = vi.spyOn(ElMessage, "error").mockImplementation(() => ({}) as never);
+    api.stream.mockImplementationOnce(
+      async (_body: unknown, _signal: AbortSignal, onData: (data: string) => void) => {
+        onData(
+          JSON.stringify({
+            type: "agent_run",
+            request_id: (_body as { request_id: string }).request_id,
+            agent_run_id: "run-stop-fail",
+            status: "running",
+          })
+        );
+        await new Promise(() => {});
+      }
+    );
+    api.cancelAgentRun.mockRejectedValueOnce(new Error("offline"));
+
+    wrapper.getComponent({ name: "FaChatInput" }).vm.$emit("send", "执行中任务");
+    await flushPromises();
+    wrapper.getComponent({ name: "FaChatInput" }).vm.$emit("stop");
+    await flushPromises();
+
+    expect(api.cancelAgentRun).toHaveBeenCalledWith("run-stop-fail");
+    expect(currentMessages()[1]!.agentStatus).toBe("running");
+    expect(errorSpy).toHaveBeenCalled();
+    errorSpy.mockRestore();
+  });
+
+  it("falls back to HttpError.code for approvalConflict when body lacks status_code", async () => {
+    api.detail.mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: {
+          has_pending_approval: true,
+          runs: [
+            {
+              run_id: "chat-409",
+              messages: [
+                { role: "user", content: "写操作" },
+                {
+                  role: "assistant",
+                  content: "",
+                  agent_run: {
+                    run_id: "run-409",
+                    goal: "写操作",
+                    status: "awaiting_approval",
+                    created_at: "2026-12-25T10:00:00+08:00",
+                    updated_at: "2026-12-25T10:00:01+08:00",
+                    result: null,
+                    error: null,
+                    knowledge_base_ids: [],
+                    use_runtime_logs: false,
+                    model_calls: 1,
+                    tool_calls: 0,
+                    last_seq: 2,
+                    citations: [],
+                    events: [
+                      {
+                        seq: 2,
+                        type: "approval_required",
+                        message: "确认",
+                        data: { approval_id: "ap-409", tool: "demo_write", preview: {} },
+                        created_at: "2026-12-25T10:00:01+08:00",
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    api.decideAgentApproval.mockRejectedValueOnce(new HttpError("冲突", 409, {}));
+    await selectSession("sess-409");
+    wrapper
+      .getComponent({ name: "FaChatMessages" })
+      .vm.$emit("decide-approval", currentMessages()[1]!.id, "ap-409", "approve");
+    await flushPromises();
+    expect(currentMessages()[1]!.approvalConflict).toBe(true);
+  });
+
+  it("renders FaRuntimeLogReport from tool_completed for superuser and hides it when log status is hidden", async () => {
+    api.detail.mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: {
+          has_pending_approval: false,
+          runs: [
+            {
+              run_id: "chat-log-card",
+              contains_runtime_logs: true,
+              messages: [
+                { role: "user", content: "排查报错" },
+                {
+                  role: "assistant",
+                  content: "发现报错",
+                  agent_run: {
+                    run_id: "run-log-card",
+                    goal: "排查报错",
+                    status: "succeeded",
+                    created_at: "2027-01-01T18:00:00+08:00",
+                    updated_at: "2027-01-01T18:00:01+08:00",
+                    result: "发现报错",
+                    error: null,
+                    knowledge_base_ids: [],
+                    use_runtime_logs: true,
+                    model_calls: 2,
+                    tool_calls: 1,
+                    last_seq: 3,
+                    citations: [],
+                    events: [
+                      {
+                        seq: 2,
+                        type: "tool_completed",
+                        message: "匹配 5 条",
+                        created_at: "2027-01-01T18:00:00+08:00",
+                        data: {
+                          name: "query_runtime_logs",
+                          call_id: "c-log",
+                          attempt: 1,
+                          returned_count: 2,
+                          citations: [],
+                          log_report: {
+                            start_time: "2027-01-01T17:00:00",
+                            end_time: "2027-01-01T18:00:00",
+                            matched_count: 5,
+                            returned_count: 2,
+                            truncated: false,
+                            notice: "仅本实例",
+                            scanned_files: ["fastcore.log"],
+                            query: {
+                              minutes: 60,
+                              levels: ["ERROR"],
+                              keyword: "2027-01-01",
+                              correlation_id: "",
+                            },
+                            entries: [
+                              {
+                                timestamp: "2027-01-01T17:58:00",
+                                level: "ERROR",
+                                message: "order_id=1234567890 failed",
+                              },
+                            ],
+                          },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    await selectSession("sess-log-card");
+    wrapper
+      .getComponent({ name: "FaChatMessages" })
+      .vm.$emit("show-citations", currentMessages()[1]!.id);
+    await flushPromises();
+    const report = wrapper.findComponent({ name: "FaRuntimeLogReport" });
+    expect(report.exists()).toBe(true);
+    expect(report.props("results")).toHaveLength(1);
+    expect(report.props("results")[0].matched_count).toBe(5);
+
+    // 非超管（logAvailability=hidden）即使误带 logResults 也不渲染日志卡片
+    wrapper.unmount();
+    sessionStorage.clear();
+    api.status.mockResolvedValueOnce({ data: { data: { can_query: false, enabled: false } } });
+    api.detail.mockResolvedValueOnce({
+      data: {
+        success: true,
+        data: {
+          has_pending_approval: false,
+          runs: [
+            {
+              run_id: "chat-non-admin",
+              messages: [
+                { role: "user", content: "hi" },
+                {
+                  role: "assistant",
+                  content: "ok",
+                  agent_run: {
+                    run_id: "run-non-admin",
+                    goal: "hi",
+                    status: "succeeded",
+                    created_at: "2027-01-01T18:00:00+08:00",
+                    updated_at: "2027-01-01T18:00:01+08:00",
+                    result: "ok",
+                    error: null,
+                    knowledge_base_ids: [],
+                    use_runtime_logs: false,
+                    model_calls: 1,
+                    tool_calls: 1,
+                    last_seq: 2,
+                    citations: [],
+                    events: [
+                      {
+                        seq: 2,
+                        type: "tool_completed",
+                        message: "匹配 1 条",
+                        created_at: "2027-01-01T18:00:00+08:00",
+                        data: {
+                          name: "query_runtime_logs",
+                          log_report: {
+                            start_time: "",
+                            end_time: "",
+                            matched_count: 1,
+                            returned_count: 1,
+                            truncated: false,
+                            notice: "",
+                          },
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          ],
+        },
+      },
+    });
+    wrapper = mountChat();
+    await flushPromises();
+    await selectSession("sess-non-admin");
+    wrapper
+      .getComponent({ name: "FaChatMessages" })
+      .vm.$emit("show-citations", currentMessages()[1]!.id);
+    await flushPromises();
+    expect(wrapper.findComponent({ name: "FaRuntimeLogReport" }).props("results")).toEqual([]);
   });
 });

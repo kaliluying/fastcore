@@ -160,9 +160,9 @@ async def test_disconnect_awaits_nested_model_cleanup_and_usage_ledger(monkeypat
     monkeypatch.setattr(service.ChatService, "_should_persist_session", lambda self: False)
     monkeypatch.setattr(agent_public, "create_and_stream_chat_agent", fake_agent_stream)
     monkeypatch.setattr(stream, "async_db_session", database)
-    monkeypatch.setattr(shared_usage, "reserve_call", AsyncMock(return_value=1))
+    monkeypatch.setattr(shared_usage, "reserve_call", AsyncMock(return_value=(1, 1, shared_usage.usage_day())))
     monkeypatch.setattr(shared_usage, "finish_call", finish)
-    monkeypatch.setattr(usage, "reserve_call", AsyncMock(return_value=1))
+    monkeypatch.setattr(usage, "reserve_call", AsyncMock(return_value=(1, 1, shared_usage.usage_day())))
     monkeypatch.setattr(usage, "finish_call", finish)
     _ = runtime
     incoming = asyncio.Queue()

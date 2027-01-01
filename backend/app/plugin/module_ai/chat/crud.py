@@ -264,25 +264,37 @@ class ChatSessionCRUD:
                 return False
             runs = [dict(item) if isinstance(item, dict) else item for item in (obj.runs or [])]
             matched = False
+            changed = False
             for item in runs:
                 if not isinstance(item, dict) or item.get("agent_run_id") != agent_run_id:
                     continue
                 matched = True
                 is_log_run = bool(item.get("contains_runtime_logs") or contains_runtime_logs)
-                item["agent_status"] = agent_status
-                if is_log_run:
+                if item.get("agent_status") != agent_status:
+                    item["agent_status"] = agent_status
+                    changed = True
+                if is_log_run and not item.get("contains_runtime_logs"):
                     item["contains_runtime_logs"] = True
+                    changed = True
                 if langsmith_run_id and not item.get("langsmith_run_id"):
-                    item["langsmith_run_id"] = normalize_langsmith_run_id(langsmith_run_id)
+                    normalized_id = normalize_langsmith_run_id(langsmith_run_id)
+                    if normalized_id:
+                        item["langsmith_run_id"] = normalized_id
+                        changed = True
                 if not is_log_run and response is not None:
                     clipped = response[:MAX_STORED_RESPONSE_CHARS]
-                    item["content"] = clipped
+                    if item.get("content") != clipped:
+                        item["content"] = clipped
+                        changed = True
                     messages = [dict(msg) if isinstance(msg, dict) else msg for msg in (item.get("messages") or [])]
                     assistant = next((msg for msg in messages if isinstance(msg, dict) and msg.get("role") == "assistant"), None)
                     if assistant is not None:
-                        assistant["content"] = clipped
-                        if citations is not None:
+                        if assistant.get("content") != clipped:
+                            assistant["content"] = clipped
+                            changed = True
+                        if citations is not None and assistant.get("citations") != citations:
                             assistant["citations"] = citations
+                            changed = True
                     else:
                         messages.append(
                             {
@@ -291,9 +303,10 @@ class ChatSessionCRUD:
                                 **({"citations": citations} if citations is not None else {}),
                             }
                         )
+                        changed = True
                     item["messages"] = messages
                 break
-            if not matched:
+            if not matched or not changed:
                 return False
             obj.runs = runs
             await self.db.flush()

@@ -1,6 +1,6 @@
 from typing import Any
 
-from sqlalchemy import JSON, Integer, String, Text, UniqueConstraint
+from sqlalchemy import JSON, Boolean, Integer, String, Text, UniqueConstraint, false
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base_model import ModelMixin
@@ -19,6 +19,7 @@ class AnswerFeedbackModel(ModelMixin):
     question: Mapped[str] = mapped_column(Text, nullable=False)
     answer: Mapped[str] = mapped_column(Text, nullable=False)
     citations: Mapped[list[dict[str, Any]]] = mapped_column(JSON, default=list, nullable=False)
+    contains_runtime_logs: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     status: Mapped[str] = mapped_column(String(16), default="pending", nullable=False, index=True)
     resolution: Mapped[str] = mapped_column(Text, default="", nullable=False)
     reviewed_by: Mapped[int | None] = mapped_column(Integer, nullable=True)

@@ -109,14 +109,24 @@ async def test_chat_paginates_in_sql_before_formatting(isolated_sessions, monkey
         statements.append(statement)
 
     event.listen(engine.sync_engine, "before_cursor_execute", capture)
-    formatted = AsyncMock(side_effect=lambda session, auth: {"id": session.session_id})
-    monkeypatch.setattr(chat_service, "_format_session_data", formatted)
+    formatted_calls: list[str] = []
+
+    def fake_list_item(session, *, has_pending_approval=False):
+        formatted_calls.append(session.session_id)
+        return {"id": session.session_id, "has_pending_approval": has_pending_approval}
+
+    monkeypatch.setattr(chat_service, "_format_session_list_item", fake_list_item)
+    monkeypatch.setattr(
+        chat_service.agent_public,
+        "has_pending_approval_in_sessions",
+        AsyncMock(return_value=set()),
+    )
     async with sessions() as db:
         service = chat_service.ChatService(SimpleNamespace(user=SimpleNamespace(id=1), db=db))
         page = await service.page(2, 2, SimpleNamespace(title="match"))
         assert page.total == 5 and page.has_next
         assert [item["id"] for item in page.items] == ["own-2", "own-1"]
-        assert formatted.await_count == 2
+        assert len(formatted_calls) == 2
         assert any("LIMIT" in statement.upper() for statement in statements)
         last = await service.page(3, 2, SimpleNamespace(title="match"))
         assert len(last.items) == 1 and not last.has_next

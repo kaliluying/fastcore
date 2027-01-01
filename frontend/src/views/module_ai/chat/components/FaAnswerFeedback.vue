@@ -47,6 +47,7 @@
       :close-on-click-modal="false"
     >
       <label :for="commentId">{{ t("ai.feedback.promptLabel") }}</label>
+      <!-- 本地数据库保留最多 2000 字符；同步至 LangSmith 时后端按 MAX_FEEDBACK_COMMENT_CHARS=500 截断脱敏。 -->
       <ElInput
         :id="commentId"
         v-model="comment"
@@ -92,6 +93,12 @@ watch(
   () => props.initialRating,
   (value) => {
     rating.value = value;
+  }
+);
+watch(
+  () => props.initialComment,
+  (value) => {
+    comment.value = value || "";
   }
 );
 

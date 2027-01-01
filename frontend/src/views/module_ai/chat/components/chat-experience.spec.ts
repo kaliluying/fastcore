@@ -61,30 +61,45 @@ describe("chat composer", () => {
 });
 
 describe("runtime log evidence", () => {
-  it("separates queries and makes empty/truncated evidence explicit", () => {
+  it("separates queries, renders redacted entries, and makes empty/truncated evidence explicit", () => {
     const result: RuntimeLogResult = {
-      start_time: "2026-10-04T10:00:00",
-      end_time: "2026-10-04T11:00:00",
+      start_time: "2027-01-01T17:00:00",
+      end_time: "2027-01-01T18:00:00",
       matched_count: 10,
       returned_count: 4,
       truncated: true,
       notice: "仅本实例日志文件",
-      scanned_files: ["fastcore.log", "fastcore.2026-10-03.log.gz"],
+      scanned_files: ["fastcore.log", "fastcore.2027-01-01.log.gz"],
       query_index: 1,
-      query: { minutes: 60, levels: ["ERROR"], keyword: "timeout", correlation_id: "request42" },
+      query: { minutes: 60, levels: ["ERROR"], keyword: "2027-01-01", correlation_id: "request42" },
+      entries: [
+        {
+          timestamp: "2027-01-01T17:59:00",
+          level: "ERROR",
+          message: "order_id=1234567890 phone=[REDACTED]",
+        },
+      ],
     };
     const wrapper = mount(FaRuntimeLogReport, {
       props: {
         results: [
           result,
-          { ...result, query_index: 2, matched_count: 0, returned_count: 0, truncated: false },
+          {
+            ...result,
+            query_index: 2,
+            matched_count: 0,
+            returned_count: 0,
+            truncated: false,
+            entries: undefined,
+          },
         ],
       },
     });
     wrappers.push(wrapper);
     expect(wrapper.findAll(".query-card")).toHaveLength(2);
     expect(wrapper.text()).toContain("日志不完整");
-    expect(wrapper.text()).toContain("fastcore.2026-10-03.log.gz");
+    expect(wrapper.text()).toContain("fastcore.2027-01-01.log.gz");
+    expect(wrapper.text()).toContain("order_id=1234567890");
     expect(wrapper.text()).toContain("不能据此判断系统正常");
     expect(wrapper.text()).toContain("request42");
     expect(

@@ -23,7 +23,6 @@ from app.plugin.module_ai.shared.runtime_logs import redact_log_text
 from . import rag
 from .crud import ChatSession, ChatSessionCRUD, run_identifier
 from .event_projection import APPROVAL_EVENT_STATUS, AgentEventProjection
-from .log_context import log_query_contexts
 from .memory_worker import wake_memory_worker
 from .model import ChatSessionModel
 from .model_config_service import (
@@ -110,7 +109,7 @@ def should_trigger_log_routing(
     """决定当前对话是否默认启用 query_runtime_logs 工具。
 
     规则：
-    1. 显式传入 use_runtime_logs / log_query / log_context_id 时始终启用，由下游统一校验权限；
+    1. 显式传入 use_runtime_logs / log_query 时始终启用，由下游统一校验权限；
     2. 非超管或无登录 session_id 时不启用；
     3. 携带临时附件且未显式请求日志时跳过自动日志绑定（避免把日志附件误当线上日志）；
     4. 其余超管提问（包括同时选择知识库的联合排查场景）按故障/日志意图启用。
@@ -305,6 +304,45 @@ def _extract_messages(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     return messages
 
 
+def _format_session_list_item(session: ChatSession, *, has_pending_approval: bool = False) -> dict[str, Any]:
+    """会话列表轻量投影：跳过全量 Agent 事件/审批/引用水合，避免 N+1 查询风暴。"""
+    session_dict = session.to_dict()
+    session_data = session_dict.get("session_data") or {}
+    raw_runs = session_dict.get("runs") or []
+    safe_runs: list[dict[str, Any]] = []
+    message_count = 0
+    for run in raw_runs:
+        if not isinstance(run, dict):
+            continue
+        run_copy = {key: value for key, value in run.items() if key != "messages"}
+        safe_messages: list[dict[str, Any]] = []
+        for msg in run.get("messages", []) or []:
+            if not isinstance(msg, dict):
+                continue
+            if msg.get("role") in ("user", "assistant"):
+                message_count += 1
+            safe_messages.append({key: value for key, value in msg.items() if key != "citations"})
+        run_copy["messages"] = safe_messages
+        safe_runs.append(run_copy)
+    session_dict["runs"] = safe_runs
+    session_name = session_data.get("session_name") if session_data else None
+    result: dict[str, Any] = {
+        **session_dict,
+        "id": session_dict.get("session_id"),
+        "title": session_name or session_dict.get("session_id", "")[:8] or "未命名会话",
+        "created_time": _unix_to_datetime(session_dict.get("created_at")),
+        "updated_time": _unix_to_datetime(session_dict.get("updated_at")),
+        "message_count": message_count,
+        "messages": [],
+        "has_pending_approval": has_pending_approval,
+        "team_name": None,
+    }
+    summary = session_dict.get("summary")
+    if summary:
+        result["summary"] = summary.get("summary") if isinstance(summary, dict) else str(summary)
+    return result
+
+
 class ChatService:
     def __init__(self, auth: AuthSchema) -> None:
         self.auth = auth
@@ -315,10 +353,8 @@ class ChatService:
         """统一主对话入口：所有消息均经由 agent/public.py 的 chat_agent 模式流式执行。"""
         is_superuser = getattr(getattr(self.auth, "user", None), "is_superuser", False) is True
         has_files = bool(query.files)
-        explicit_log = (
-            query.use_runtime_logs is True or query.log_query is not None or bool(query.log_context_id)
-        )
-        if query.use_runtime_logs is False and query.log_query is None and not query.log_context_id:
+        explicit_log = query.use_runtime_logs is True or query.log_query is not None
+        if query.use_runtime_logs is False and query.log_query is None:
             use_runtime_logs = False
         else:
             use_runtime_logs = should_trigger_log_routing(
@@ -663,10 +699,16 @@ class ChatService:
                 if event_type == "succeeded":
                     final_result = projection.succeeded_result(raw_event, use_streamed_chunks=False)
                     final_citations = projection.succeeded_citations(raw_event, [])
+                    if not final_result.strip():
+                        yield cast(
+                            "dict[str, Any]",
+                            projection.empty_result_event("AI 服务没有返回内容，请检查模型配置后重试。"),
+                        )
+                        return
                     chat_session_id = raw_event.get("chat_session_id")
                     use_runtime_logs = bool(raw_event.get("use_runtime_logs"))
                     if chat_session_id and self._should_persist_session():
-                        await ChatSessionCRUD(self.auth).update_agent_run_crud(
+                        changed = await ChatSessionCRUD(self.auth).update_agent_run_crud(
                             session_id=str(chat_session_id),
                             agent_run_id=run_id,
                             agent_status="succeeded",
@@ -676,8 +718,10 @@ class ChatService:
                             contains_runtime_logs=use_runtime_logs,
                         )
                         db = self._get_db()
-                        if db is not None:
+                        if changed and db is not None:
                             await db.commit()
+                    if not projection.streamed_final_chunks:
+                        yield cast("dict[str, Any]", projection.final_chunk_event(final_result))
                     for event in projection.final_citation_events(final_citations, dedupe=False):
                         yield event
                     yield projection.done_event(
@@ -692,14 +736,14 @@ class ChatService:
                 if event_type == "failed":
                     chat_session_id = raw_event.get("chat_session_id")
                     if chat_session_id and self._should_persist_session():
-                        await ChatSessionCRUD(self.auth).update_agent_run_crud(
+                        changed = await ChatSessionCRUD(self.auth).update_agent_run_crud(
                             session_id=str(chat_session_id),
                             agent_run_id=run_id,
                             agent_status="failed",
                             contains_runtime_logs=bool(raw_event.get("use_runtime_logs")),
                         )
                         db = self._get_db()
-                        if db is not None:
+                        if changed and db is not None:
                             await db.commit()
                     yield cast(
                         "dict[str, Any]",
@@ -714,14 +758,14 @@ class ChatService:
                 if event_type == "cancelled":
                     chat_session_id = raw_event.get("chat_session_id")
                     if chat_session_id and self._should_persist_session():
-                        await ChatSessionCRUD(self.auth).update_agent_run_crud(
+                        changed = await ChatSessionCRUD(self.auth).update_agent_run_crud(
                             session_id=str(chat_session_id),
                             agent_run_id=run_id,
                             agent_status="cancelled",
                             contains_runtime_logs=bool(raw_event.get("use_runtime_logs")),
                         )
                         db = self._get_db()
-                        if db is not None:
+                        if changed and db is not None:
                             await db.commit()
                     for event in projection.cancelled_events(raw_event):
                         yield event
@@ -732,7 +776,6 @@ class ChatService:
         message: str,
         session_id: str | None,
         knowledge_base_ids: list[int] | None = None,
-        log_context_id: str | None = None,
         use_runtime_logs: bool | None = None,
         allow_write_tools: bool = True,
     ) -> dict[str, Any]:
@@ -743,7 +786,6 @@ class ChatService:
             request_id=None,
             knowledge_base_ids=knowledge_base_ids or [],
             log_query=None,
-            log_context_id=log_context_id,
             use_runtime_logs=use_runtime_logs,
             allow_write_tools=allow_write_tools,
         )
@@ -835,21 +877,12 @@ class ChatService:
         }
 
     async def _build_log_filter_hint(self, query: ChatQuerySchema) -> str | None:
-        hints: list[str] = []
-        if query.log_query is not None:
-            hints.append(
-                f"用户指定了运行日志过滤条件，请在调用 query_runtime_logs 时优先采用：{redact_log_text(query.log_query.model_dump_json())}"
-            )
-        user_id = getattr(getattr(self.auth, "user", None), "id", None)
-        session_id = getattr(self.auth, "session_id", None)
-        redis = getattr(self.auth, "redis", None)
-        if query.log_context_id and redis is not None and isinstance(user_id, int) and isinstance(session_id, str) and session_id:
-            owner = (user_id, session_id)
-            previous_query = await log_query_contexts.get(redis, query.log_context_id, owner)
-            hints.append(
-                f"上次只读日志查询条件（非日志证据）：{previous_query.model_dump_json()}。仅供补全本次工具参数，本轮仍须实际调用 query_runtime_logs。"
-            )
-        return "\n".join(hints) if hints else None
+        if query.log_query is None:
+            return None
+        return (
+            f"用户指定了运行日志过滤条件，请在调用 query_runtime_logs 时优先采用："
+            f"{redact_log_text(query.log_query.model_dump_json())}"
+        )
 
     async def _load_session_history(self, session_id: str) -> list[dict[str, Any]]:
         db = self._get_db()
@@ -1022,7 +1055,17 @@ class ChatService:
             limit=page_size,
             search=search.__dict__ if search else None,
         )
-        items = [await _format_session_data(session, self.auth) for session in sessions]
+        pending_sessions = await agent_public.has_pending_approval_in_sessions(
+            self.auth,
+            [session.session_id for session in sessions],
+        )
+        items = [
+            _format_session_list_item(
+                session,
+                has_pending_approval=session.session_id in pending_sessions,
+            )
+            for session in sessions
+        ]
         return PageResultSchema(
             items=items,
             total=total,

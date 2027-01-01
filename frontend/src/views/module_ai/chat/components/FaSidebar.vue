@@ -321,7 +321,7 @@ const loadSessions = async () => {
             t("ai.sidebar.newSessionFallback"),
           created_at: item.created_at,
           updated_at: item.updated_at,
-          message_count: item.runs?.length || 0,
+          message_count: item.message_count ?? item.runs?.length ?? 0,
           session_id: item.session_id,
           session_type: item.session_type,
           agent_id: item.agent_id,

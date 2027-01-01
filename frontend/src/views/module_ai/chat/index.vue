@@ -67,30 +67,7 @@
             <div v-if="sending || processStage === 'error'" class="request-progress">
               <FaAiProcessStatus :stage="processStage" :elapsed-seconds="elapsedSeconds" />
             </div>
-            <p
-              v-if="
-                logAvailability === 'enabled' &&
-                (currentLogContextId || (sending && toolQueryIndex))
-              "
-              class="builtin-tool-notice"
-            >
-              <FaSvgIcon icon="ri:terminal-box-line" />
-              <span v-if="currentLogContextId && !sending">
-                {{ t("ai.chatPage.logFollowupActive") }}
-              </span>
-              <span v-else-if="sending && toolQueryIndex">
-                {{ t("ai.chatPage.queryingRuntimeLogs", { index: toolQueryIndex }) }}
-              </span>
-              <ElButton
-                v-if="currentLogContextId"
-                link
-                :disabled="sending"
-                @click="currentLogContextId = null"
-              >
-                {{ t("ai.chatPage.endLogFollowup") }}
-              </ElButton>
-            </p>
-            <p v-else-if="logAvailability === 'error'" class="builtin-tool-notice">
+            <p v-if="logAvailability === 'error'" class="builtin-tool-notice">
               {{ t("ai.chatPage.logServiceError") }}
               <ElButton link @click="loadRuntimeLogStatus">{{ t("ai.common.retry") }}</ElButton>
             </p>
@@ -211,7 +188,6 @@ import {
   hydrateMessageFromAgentRun,
   isRecord,
   toChatCitations,
-  toRuntimeLogResult,
 } from "./components/chatAgentState";
 import { createChatTurnState, type ChatTurn } from "./components/chatTurnState";
 import FaRuntimeLogReport from "./components/FaRuntimeLogReport.vue";
@@ -244,7 +220,6 @@ const setCurrentSession = (sessionId: string | null) => {
   currentSessionId.value = sessionId;
   savedSession.value = { login: loginSession, sessionId: sessionId || "" };
 };
-const currentLogContextId = ref<string | null>(null);
 const sessionHasPendingApproval = ref(false);
 const hasPendingApproval = computed(
   () =>
@@ -258,7 +233,6 @@ const evidencePanelSize = ref<number | string>(260);
 const knowledgeBases = ref<KnowledgeBase[]>([]);
 const selectedKnowledgeBaseIds = ref<number[]>([]);
 const logAvailability = ref<"hidden" | "enabled" | "error">("hidden");
-const toolQueryIndex = ref(0);
 let runtimeLogStatusRequest = 0;
 
 // 响应式引用
@@ -272,10 +246,13 @@ const evidenceMessageId = ref<string | null>(null);
 const activeCitations = computed(
   () => messages.value.find((message) => message.id === evidenceMessageId.value)?.citations || []
 );
+const activeLogResults = computed(() => {
+  if (logAvailability.value !== "enabled") return [];
+  const target = messages.value.find((message) => message.id === evidenceMessageId.value);
+  if (!target || target.agentAccessDenied) return [];
+  return target.logResults || [];
+});
 const selectedCitation = ref<ChatCitation | null>(null);
-const activeLogResults = computed(
-  () => messages.value.find((message) => message.id === evidenceMessageId.value)?.logResults || []
-);
 const isEvidenceDrawerOpen = ref(false);
 const elapsedSeconds = ref(0);
 let requestStartedAt = 0;
@@ -330,19 +307,6 @@ const applyStreamPayload = (
     processStage.value = event.stage as ChatProcessStage;
   }
 
-  if (type === "log_result") {
-    const parsedResult = toRuntimeLogResult(event);
-    message.logResults = [
-      ...(message.logResults || []).filter(
-        (result) => result.query_index !== parsedResult.query_index
-      ),
-      parsedResult,
-    ];
-  }
-  if (type === "tool_call" && event.name === "query_runtime_logs") {
-    toolQueryIndex.value = typeof event.query_index === "number" ? event.query_index : 0;
-  }
-
   applyAgentSseEvent(message, event);
 
   if (type === "approval_required") {
@@ -360,12 +324,6 @@ const applyStreamPayload = (
     ) {
       message.retryUntil = Date.now() + Math.min(event.retry_after, 60) * 1000;
     }
-    if (
-      event.error_code === "log_context_expired" &&
-      message.request?.logContextId === currentLogContextId.value
-    ) {
-      currentLogContextId.value = null;
-    }
     if (event.error_code === "pending_approval_required") {
       sessionHasPendingApproval.value = true;
     }
@@ -379,10 +337,6 @@ const applyStreamPayload = (
   if (type === "done" || type === "cancelled") {
     const doneStatus = typeof event.status === "string" ? event.status : "succeeded";
     if (type === "done") {
-      currentLogContextId.value =
-        typeof event.log_context_id === "string" && event.log_context_id
-          ? event.log_context_id
-          : null;
       if (typeof event.session_id === "string" && event.session_id) {
         setCurrentSession(event.session_id);
         message.sessionId = event.session_id;
@@ -453,8 +407,23 @@ const haltActiveTurn = (turn: ChatTurn | null) => {
     ["pending", "running"].includes(message.agentStatus) &&
     typeof AiChatAPI.cancelAgentRun === "function"
   ) {
-    void AiChatAPI.cancelAgentRun(message.agentRunId).catch(() => {});
-    message.agentStatus = "cancelled";
+    const runId = message.agentRunId;
+    const sessionEpoch = turnState.getSessionEpoch();
+    void AiChatAPI.cancelAgentRun(runId)
+      .then(() => {
+        if (!isCurrentLogin() || !turnState.isSessionCurrent(sessionEpoch)) return;
+        if (!messages.value.includes(message)) return;
+        applyAgentSseEvent(message, {
+          type: "cancelled",
+          agent_run_id: runId,
+          message: t("ai.chatPage.agentCancelledNote"),
+        });
+      })
+      .catch(() => {
+        if (!isCurrentLogin() || !turnState.isSessionCurrent(sessionEpoch)) return;
+        if (!messages.value.includes(message)) return;
+        ElMessage.error(t("ai.diagnosticAgent.cancelUnconfirmed"));
+      });
   }
 };
 
@@ -530,7 +499,7 @@ const handleDecideApproval = async (
         : t("ai.diagnosticAgent.approvalUnconfirmed");
     // 只有确定性的 4xx 业务拒绝才锁定批准，拒绝按钮保持可点击。
     const status = isHttpError(cause)
-      ? (cause.data as { status_code?: number } | undefined)?.status_code
+      ? ((cause.data as { status_code?: number } | undefined)?.status_code ?? cause.code)
       : undefined;
     message.approvalConflict = typeof status === "number" && status >= 400 && status < 500;
   }
@@ -570,12 +539,7 @@ const showCitations = (messageId: string) => {
 
 const retryMessage = (messageId: string) => {
   const message = messages.value.find((item) => item.id === messageId);
-  if (
-    message?.retriedMessageId ||
-    message?.errorCode === "log_context_expired" ||
-    (message?.retryUntil || 0) > Date.now()
-  )
-    return;
+  if (message?.retriedMessageId || (message?.retryUntil || 0) > Date.now()) return;
   const request = message?.request;
   if (request)
     void handleSendMessage(
@@ -583,7 +547,6 @@ const retryMessage = (messageId: string) => {
       request.files,
       request.knowledgeBaseIds,
       false,
-      request.logContextId || null,
       messageId
     );
 };
@@ -612,7 +575,6 @@ const handleSendMessage = async (
   files?: UploadedFile[],
   baseIds = selectedKnowledgeBaseIds.value,
   clearInput = true,
-  logContextId = currentLogContextId.value,
   retryOf?: string
 ) => {
   if (
@@ -628,11 +590,6 @@ const handleSendMessage = async (
     ElMessage.warning(t("ai.chatPage.pendingApprovalBlocked"));
     return;
   }
-  if (logContextId && (files?.length || baseIds.length)) {
-    ElMessage.warning(t("ai.chatPage.logFollowupConflict"));
-    return;
-  }
-  toolQueryIndex.value = 0;
   error.value = "";
   const knowledgeBaseIds = [...baseIds];
   const question = message.trim() || t("ai.chatPage.attachmentQuestionFallback");
@@ -647,7 +604,7 @@ const handleSendMessage = async (
     loading: true,
     thinkingCollapsed: true,
     citations: [],
-    request: { message: question, files, knowledgeBaseIds, logContextId },
+    request: { message: question, files, knowledgeBaseIds },
     retryOf,
   });
   evidenceMessageId.value = assistantId;
@@ -660,7 +617,6 @@ const handleSendMessage = async (
     request_id: requestId,
     message: question,
     session_id: currentSessionId.value,
-    log_context_id: logContextId,
     knowledge_base_ids: knowledgeBaseIds,
     files: files?.map((file) => ({
       name: file.name,
@@ -734,10 +690,10 @@ const handleSelectSession = async (
     turnState.invalidateSession();
     setCurrentSession(sessionId);
     restoreRequired.value = false;
-    currentLogContextId.value = null;
     sessionHasPendingApproval.value = Boolean(sessionData.has_pending_approval);
     error.value = "";
     messages.value = [];
+    let pendingResumeMessage: ChatMessage | null = null;
     const feedbackByRun = new Map(
       feedback?.data?.data?.items?.map((item) => [item.run_id, item]) ?? []
     );
@@ -773,6 +729,14 @@ const handleSelectSession = async (
                   restored.agentAccessDeniedReason = msg.agent_access_denied_reason || undefined;
                 }
               }
+              if (
+                restored.agentRunId &&
+                !restored.agentAccessDenied &&
+                restored.agentStatus &&
+                ["pending", "running"].includes(restored.agentStatus)
+              ) {
+                pendingResumeMessage = restored;
+              }
               evidenceMessageId.value = restored.id;
             }
           }
@@ -788,6 +752,13 @@ const handleSelectSession = async (
           title: session.title || t("ai.chatPage.unnamedSession"),
         })
       );
+    const activeResumeTarget = pendingResumeMessage as ChatMessage | null;
+    if (
+      activeResumeTarget?.agentRunId &&
+      turnState.activeTurnFor()?.runId !== activeResumeTarget.agentRunId
+    ) {
+      void resumeAgentRunStream(activeResumeTarget, activeResumeTarget.agentLastSeq || 0);
+    }
   } catch {
     if (selection === selectionGeneration && isCurrentLogin()) {
       if (!restoring) ElMessage.error(t("ai.chatPage.fetchSessionDetailFailed"));
@@ -823,7 +794,6 @@ const handleNewSession = () => {
   error.value = "";
   selectedCitation.value = null;
   setCurrentSession(null);
-  currentLogContextId.value = null;
   sessionHasPendingApproval.value = false;
   messages.value = [];
   isEvidenceDrawerOpen.value = false;
@@ -856,7 +826,6 @@ const handleClearChat = async () => {
     pendingSelectionId = null;
     switchingSession.value = false;
     messages.value = [];
-    currentLogContextId.value = null;
     sessionHasPendingApproval.value = false;
     ElMessage.success(t("ai.chatPage.chatCleared"));
   } catch {
@@ -916,7 +885,6 @@ onDeactivated(() => {
   invalidateSession();
   pendingSelectionId = null;
   switchingSession.value = false;
-  currentLogContextId.value = null;
 });
 </script>
 

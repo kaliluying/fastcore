@@ -8,7 +8,6 @@ from types import SimpleNamespace
 from typing import Any
 from unittest.mock import AsyncMock, MagicMock
 
-import langsmith
 import pytest
 from langsmith import Client
 from langsmith.utils import get_env_var
@@ -16,9 +15,6 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.plugin.module_ai.chat.rag import (
     MAX_MEMORY_CHARS,
-    RagChatChain,
-    RagDocument,
-    RagPromptBuilder,
     select_relevant_memories,
 )
 from app.plugin.module_ai.memory.extractor import (
@@ -29,8 +25,6 @@ from app.plugin.module_ai.memory.extractor import (
     _parse_extract_result,
 )
 from app.plugin.module_ai.memory.model import AiMemoryModel
-from app.plugin.module_ai.memory.schema import MemoryCreateSchema
-from app.plugin.module_ai.memory.service import MemoryService
 
 
 def _make_offline_langsmith_client(
@@ -221,119 +215,6 @@ def test_select_relevant_memories_enforces_caps_and_char_budget() -> None:
     }
     selected = select_relevant_memories("如何使用知识库查找文档？", [huge, pref])
     assert [item["id"] for item in selected] == [2]
-
-
-async def test_rag_chain_prompt_and_trace_reflect_filtered_memory_counts(
-    memory_db: Any,
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    async with memory_db() as db:
-        svc = MemoryService.for_user(db, "1")
-        await svc.create(MemoryCreateSchema(key="角色管理", value="路由路径是 /system/role", priority=90))
-        await svc.create(MemoryCreateSchema(key="菜单管理", value="路由路径是 /system/menu", priority=85))
-        await svc.create(MemoryCreateSchema(key="个人中心备注", value="管理员备注信息", priority=80))
-        await db.commit()
-
-        client, captured = _make_offline_langsmith_client(monkeypatch)
-        model = SimpleNamespace(complete=AsyncMock(return_value="ok"))
-        chain = RagChatChain(
-            retriever=SimpleNamespace(
-                retrieve=AsyncMock(
-                    return_value=[
-                        RagDocument(
-                            content="知识库管理页面路由路径是 /ai/knowledge",
-                            metadata={"source": "ai-menu", "name": "知识库管理"},
-                        )
-                    ]
-                )
-            ),
-            prompt_builder=RagPromptBuilder(),
-            chat_model=model,
-            db=db,
-            user_id="1",
-        )
-
-        # 场景 1：仅存在 3 条无关事实记忆 -> memory_count=0、memory_total_count=3，且不渲染【长期记忆】块
-        with langsmith.tracing_context(enabled=True, client=client):
-            assert (
-                await chain.ainvoke(
-                    message="如何使用知识库查找文档？",
-                    user_id="1",
-                    scope_id="1",
-                    session_id=None,
-                )
-                == "ok"
-            )
-
-        prompt_no_mem = model.complete.call_args.args[0]
-        assert "【长期记忆" not in prompt_no_mem
-        for unrelated in ("/system/role", "/system/menu", "管理员备注信息"):
-            assert unrelated not in prompt_no_mem
-
-        prompt_spans = [
-            body
-            for method, _, body in captured
-            if method.upper() == "POST" and body.get("name") == "rag_prompt_build"
-        ]
-        assert len(prompt_spans) == 1
-        span_inputs = prompt_spans[0].get("inputs") or {}
-        span_meta = (prompt_spans[0].get("extra") or {}).get("metadata") or {}
-        assert span_inputs["memory_count"] == 0
-        assert span_inputs["memory_total_count"] == 3
-        assert span_meta["memory_count"] == 0
-        assert span_meta["memory_total_count"] == 3
-
-        # 场景 2：新增知识库相关记忆 + 跨话题通用偏好 -> 命中这 2 条，仍排除原有 3 条无关记忆
-        await svc.create(
-            MemoryCreateSchema(
-                memory_type="fact",
-                key="知识库说明",
-                value="研发文档存放在核心产品知识库",
-                priority=60,
-            )
-        )
-        await svc.create(
-            MemoryCreateSchema(
-                memory_type="user_preference",
-                key="回答风格",
-                value="以后回答尽量简短",
-                priority=70,
-            )
-        )
-        await db.commit()
-        captured.clear()
-
-        with langsmith.tracing_context(enabled=True, client=client):
-            assert (
-                await chain.ainvoke(
-                    message="如何使用知识库查找文档？",
-                    user_id="1",
-                    scope_id="1",
-                    session_id=None,
-                )
-                == "ok"
-            )
-
-        prompt_with_mem = model.complete.call_args.args[0]
-        assert "【长期记忆——仅作背景参考】" in prompt_with_mem
-        assert "本轮明确要求优先" in prompt_with_mem
-        assert "研发文档存放在核心产品知识库" in prompt_with_mem
-        assert "以后回答尽量简短" in prompt_with_mem
-        for unrelated in ("/system/role", "/system/menu", "管理员备注信息"):
-            assert unrelated not in prompt_with_mem
-
-        prompt_spans = [
-            body
-            for method, _, body in captured
-            if method.upper() == "POST" and body.get("name") == "rag_prompt_build"
-        ]
-        assert len(prompt_spans) == 1
-        span_inputs = prompt_spans[0].get("inputs") or {}
-        span_meta = (prompt_spans[0].get("extra") or {}).get("metadata") or {}
-        assert span_inputs["memory_count"] == 2
-        assert span_inputs["memory_total_count"] == 5
-        assert span_meta["memory_count"] == 2
-        assert span_meta["memory_total_count"] == 5
 
 
 def test_build_extract_prompt_omits_assistant_response_and_is_compact() -> None:

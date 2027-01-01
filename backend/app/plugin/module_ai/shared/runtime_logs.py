@@ -77,7 +77,14 @@ _EMAIL = re.compile(r"(?i)(?<![A-Z0-9._%+-])[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,253
 _IP = re.compile(
     r"(?<![\w:])\d{1,3}(?:\.\d{1,3}){3}(?!\w)|(?<![\w:])(?:[0-9a-fA-F]{0,4}:){2,}[0-9a-fA-F:.]*(?:%[\w.-]+)?(?![\w:])"
 )
-_MOBILE = re.compile(r"(?<!\w)(?:\+?\d[\d ()-]{7,}\d)(?!\w)")
+_MOBILE = re.compile(
+    r"(?<!\w)(?:"
+    r"(?:\+?86[\s-]?)?1[3-9]\d(?:[\s-]?\d{4}){2}"
+    r"|\+\d{1,3}[\s-]?(?:\(\d{1,4}\)[\s-]?)?\d{2,4}(?:[\s-]?\d{3,4}){1,3}"
+    r"|\(\d{3,4}\)[\s-]?\d{3,4}[\s-]?\d{4}"
+    r"|0\d{2,3}-\d{7,8}"
+    r")(?!\w)"
+)
 
 
 class RuntimeLogQuerySchema(BaseModel):
@@ -119,8 +126,15 @@ def redact_log_text(text: str) -> str:
             return match[0]
         return _REDACTED + match[0][len(address) :]
 
+    def redact_mobile(match: re.Match) -> str:
+        raw = match[0]
+        digits = sum(ch.isdigit() for ch in raw)
+        if digits < 10 or digits > 15:
+            return raw
+        return _REDACTED
+
     text = _IP.sub(redact_ip, text)
-    return _MOBILE.sub(_REDACTED, text)
+    return _MOBILE.sub(redact_mobile, text)
 
 
 _ARCHIVE_SUFFIX = r"\.\d{4}-\d{2}-\d{2}(?:_\d{2}-\d{2}-\d{2}_\d+)?(?:\.\d+)?"

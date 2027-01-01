@@ -51,6 +51,12 @@
       <p v-else-if="result.truncated" class="query-warning">
         {{ t("ai.runtimeLog.truncatedWarning") }}
       </p>
+      <ul v-if="result.entries?.length" class="query-entries">
+        <li v-for="(entry, entryIndex) in result.entries" :key="`${entry.timestamp}-${entryIndex}`">
+          <span class="entry-meta">{{ formatTime(entry.timestamp) }} · {{ entry.level }}</span>
+          <span class="entry-message">{{ entry.message }}</span>
+        </li>
+      </ul>
       <details class="query-details">
         <summary>{{ t("ai.runtimeLog.detailsSummary") }}</summary>
         <p>
@@ -143,6 +149,33 @@ const formatTime = (value: string) => value.replace("T", " ").split(".")[0];
 
 .query-warning {
   font-weight: 600;
+}
+
+.query-entries {
+  display: grid;
+  gap: 6px;
+  padding: 0;
+  margin: 8px 0 0;
+  list-style: none;
+
+  li {
+    display: grid;
+    gap: 2px;
+    padding: 6px 8px;
+    background: var(--fa-glass-bg-inset);
+    border: 1px solid var(--fa-glass-border);
+    border-radius: 6px;
+  }
+}
+
+.entry-meta {
+  font-size: 11px;
+  color: var(--fa-color-text-muted);
+}
+
+.entry-message {
+  color: var(--fa-color-text);
+  overflow-wrap: anywhere;
 }
 
 .query-details {

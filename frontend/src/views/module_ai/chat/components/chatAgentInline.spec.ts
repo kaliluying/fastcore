@@ -284,4 +284,111 @@ describe("FaMessageItem and FaChatInput inline agent UX", () => {
     await wrapper.get("textarea").trigger("keydown", { key: "Enter" });
     expect(wrapper.emitted("send")).toBeUndefined();
   });
+
+  it("does not advance agentLastSeq for events without server seq and ignores transient errors", () => {
+    const message: ChatMessage = {
+      id: "m-seq",
+      type: "assistant",
+      content: "",
+      timestamp: 1,
+      agentRunId: "run-seq",
+      agentStatus: "running",
+      agentLastSeq: 2,
+    };
+
+    applyAgentSseEvent(message, {
+      type: "analysis",
+      agent_run_id: "run-seq",
+      data: { model_call: 1, text: "临时分析", complete: false },
+    });
+    expect(message.agentLastSeq).toBe(2);
+
+    applyAgentSseEvent(message, {
+      type: "error",
+      agent_run_id: "run-seq",
+      message: "任务流中断，请刷新重试",
+    });
+    expect(message.agentStatus).toBe("running");
+
+    applyAgentSseEvent(message, {
+      type: "error",
+      agent_run_id: "run-seq",
+      status: "failed",
+      message: "执行失败",
+    });
+    expect(message.agentStatus).toBe("failed");
+  });
+
+  it("derives structured logResults strictly from tool_completed events and strips on access_denied", () => {
+    const message: ChatMessage = {
+      id: "m-log",
+      type: "assistant",
+      content: "",
+      timestamp: 1,
+      agentRunId: "run-log",
+      agentStatus: "running",
+      agentLastSeq: 0,
+    };
+
+    // 已废弃的 log_result 事件不会产生 logResults
+    applyAgentSseEvent(message, {
+      type: "log_result",
+      query_index: 1,
+      matched_count: 99,
+      returned_count: 1,
+    });
+    expect(message.logResults).toBeUndefined();
+
+    // 现役 tool_completed(name=query_runtime_logs) 正确投影 log_report
+    applyAgentSseEvent(message, {
+      type: "tool_completed",
+      agent_run_id: "run-log",
+      seq: 2,
+      created_at: "2027-01-01T18:00:00+08:00",
+      message: "匹配 3 条",
+      data: {
+        name: "query_runtime_logs",
+        call_id: "c1",
+        attempt: 1,
+        returned_count: 2,
+        citations: [],
+        log_report: {
+          start_time: "2027-01-01T17:00:00",
+          end_time: "2027-01-01T18:00:00",
+          matched_count: 3,
+          returned_count: 2,
+          truncated: false,
+          notice: "仅本实例",
+          scanned_files: ["fastcore.log"],
+          query: { minutes: 60, levels: ["ERROR"], keyword: "2027-01-01", correlation_id: "" },
+          entries: [{ timestamp: "2027-01-01T17:59:00", level: "ERROR", message: "boom" }],
+        },
+      },
+    });
+    expect(message.logResults).toHaveLength(1);
+    expect(message.logResults![0]!.matched_count).toBe(3);
+    expect(message.logResults![0]!.query?.keyword).toBe("2027-01-01");
+    expect(message.logResults![0]!.entries![0]!.message).toBe("boom");
+
+    // 历史水合时若 access_denied=true，logResults 必须被彻底清空
+    hydrateMessageFromAgentRun(message, {
+      run_id: "run-log",
+      goal: "",
+      status: "succeeded",
+      created_at: "2027-01-01T18:00:00+08:00",
+      updated_at: "2027-01-01T18:00:01+08:00",
+      result: null,
+      error: null,
+      knowledge_base_ids: [],
+      use_runtime_logs: true,
+      model_calls: 1,
+      tool_calls: 1,
+      last_seq: 2,
+      citations: [],
+      events: [],
+      access_denied: true,
+      access_denied_reason: "仅超级管理员可查看",
+    });
+    expect(message.logResults).toEqual([]);
+  });
 });

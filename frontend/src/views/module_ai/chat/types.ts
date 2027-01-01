@@ -54,7 +54,6 @@ export interface ChatMessage {
     message: string;
     files?: UploadedFile[];
     knowledgeBaseIds: number[];
-    logContextId?: string | null;
   };
 }
 
@@ -63,6 +62,12 @@ export interface RuntimeLogQuery {
   levels: ("DEBUG" | "INFO" | "SUCCESS" | "WARNING" | "ERROR" | "CRITICAL")[];
   keyword: string;
   correlation_id: string;
+}
+
+export interface RuntimeLogEntrySummary {
+  timestamp: string;
+  level: string;
+  message: string;
 }
 
 export interface RuntimeLogResult {
@@ -75,6 +80,7 @@ export interface RuntimeLogResult {
   scanned_files?: string[];
   query?: RuntimeLogQuery;
   query_index?: number;
+  entries?: RuntimeLogEntrySummary[];
 }
 
 /** 上传文件类型 */

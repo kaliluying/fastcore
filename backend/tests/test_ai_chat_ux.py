@@ -13,13 +13,14 @@ from pydantic import ValidationError
 from pypdf import PdfWriter
 from pypdf.generic import DecodedStreamObject, DictionaryObject, NameObject
 from sqlalchemy import delete, select
-from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
 
 from app.api.v1.module_platform.menu.model import MenuModel
 from app.api.v1.module_system.log.model import LoginLogModel, OperationLogModel
 from app.api.v1.module_system.role.model import RoleMenusModel, RoleModel
 from app.api.v1.module_system.user.model import UserModel, UserRolesModel
 from app.config.setting import settings
+from app.core.base_schema import AuthSchema
 from app.core.database import async_db_session
 from app.core.exceptions import CustomException
 from app.plugin.module_ai.agent import public as agent_public
@@ -29,12 +30,6 @@ from app.plugin.module_ai.chat import service
 from app.plugin.module_ai.chat.crud import ChatSession, ChatSessionCRUD
 from app.plugin.module_ai.chat.hybrid_retriever import KnowledgeBaseChatRetriever
 from app.plugin.module_ai.chat.model import ChatSessionModel, MemoryExtractionJobModel
-from app.plugin.module_ai.chat.rag import (
-    MAX_CONTEXT_CHARS,
-    MAX_DOCUMENT_CHARS,
-    RagChatChain,
-    RagPromptBuilder,
-)
 from app.plugin.module_ai.chat.schema import ChatQuerySchema, ChatSessionCreateSchema
 from app.plugin.module_ai.knowledge import public
 from app.plugin.module_ai.knowledge.model import KnowledgeBaseModel, KnowledgeChunkModel, KnowledgeDocumentModel
@@ -363,42 +358,6 @@ async def test_legacy_crud_preserves_transcript_shape_without_citations(chat_aut
     ]
 
 
-async def test_five_long_attachments_only_cite_the_context_actually_given_to_model():
-    captured = {}
-    files = [
-        {"name": f"attachment-{index + 1}.txt", "content": f"独特开头-{index + 1}-" + character * 15_980}
-        for index, character in enumerate("壹贰叁肆伍")
-    ]
-
-    class Model:
-        async def stream(self, prompt):
-            captured["prompt"] = prompt
-            yield "bounded answer"
-
-    retriever = KnowledgeBaseChatRetriever(
-        mode="bm25", knowledge_search=SimpleNamespace(search=AsyncMock(return_value=[]))
-    )
-    chain = RagChatChain(retriever=retriever, prompt_builder=RagPromptBuilder(), chat_model=Model())
-    events = [
-        event
-        async for event in chain.astream(
-            message="请总结材料", user_id="1", scope_id="1", session_id=None, files=files, include_events=True
-        )
-    ]
-    citations = events[0]["citations"]
-    context = captured["prompt"].split("检索上下文:\n", 1)[1].split("\n\n用户问题:\n", 1)[0]
-
-    assert len(context) <= MAX_CONTEXT_CHARS
-    assert [citation["title"] for citation in citations] == [file["name"] for file in files[:3]]
-    assert [citation["id"] for citation in citations] == ["1", "2", "3"]
-    assert all(citation["snippet"] in context for citation in citations)
-    assert len(citations[-1]["snippet"]) < MAX_DOCUMENT_CHARS
-    assert files[2]["content"][:MAX_DOCUMENT_CHARS] not in context
-    for file in files[3:]:
-        assert file["name"] not in context
-        assert file["content"][:20] not in context
-
-
 def test_authenticated_attachment_stream_and_history_flow(ai_client, configured_chat, monkeypatch):
     class Model:
         async def request_tools(self, messages, _tools):
@@ -517,14 +476,16 @@ def test_real_chat_auth_enforces_knowledge_creator_scope(
         assert searched_ids == [[base["id"]]]
         assert any(event["type"] == "tool_completed" for event in events)
         citations = next(event for event in events if event["type"] == "citations")["citations"]
-        assert citations == [
-            {
-                "id": "1",
-                "title": f"{base['marker']}.md",
-                "snippet": base["marker"],
-                "source": "knowledge-base",
-            }
-        ]
+        assert len(citations) == 1
+        actual_citation = citations[0]
+        assert actual_citation["id"] == "1"
+        assert actual_citation["title"] == f"{base['marker']}.md"
+        assert actual_citation["snippet"] == base["marker"]
+        assert actual_citation["source"] == "knowledge-base"
+        assert actual_citation["knowledge_base_id"] == base["id"]
+        assert isinstance(actual_citation["document_id"], int) and actual_citation["document_id"] > 0
+        assert isinstance(actual_citation["chunk_id"], str) and actual_citation["chunk_id"]
+        assert actual_citation["score"] == 1.0
         detail = ai_client.get(f"/ai/chat/detail/{events[-1]['session_id']}", headers=headers)
         assert detail.status_code == 200
         assert detail.json()["data"]["messages"][-1]["citations"] == citations
@@ -638,10 +599,13 @@ async def test_history_filters_revoked_citations_without_mutating_stored_runs(mo
         user_id="1",
         runs=[None, {"messages": [None, {"role": "assistant", "content": "answer", "citations": citations}]}],
     )
-    auth = SimpleNamespace(user=SimpleNamespace(id=1), db=object())
+    auth = AuthSchema(user=SimpleNamespace(id=1), db=AsyncMock(spec=AsyncSession))
 
     async def accessible(current_auth, ids):
-        assert current_auth is auth and ids == [7]
+        assert current_auth.user is auth.user
+        assert current_auth.db is auth.db
+        assert current_auth.check_data_scope is True
+        assert ids == [7]
         if not allowed:
             raise CustomException(msg="知识库不存在或无权访问", status_code=403)
         return ids
@@ -665,7 +629,12 @@ async def test_history_keeps_attachment_citations_without_requiring_a_knowledge_
     )
     accessible = AsyncMock(return_value=[])
     monkeypatch.setattr(service, "accessible_knowledge_base_ids", accessible)
-    auth = SimpleNamespace(user=SimpleNamespace(id=1), db=object())
+    auth = AuthSchema(user=SimpleNamespace(id=1), db=AsyncMock(spec=AsyncSession))
     result = await service._format_session_data(session, auth)
     assert result["messages"][0]["citations"] == citations
-    accessible.assert_awaited_once_with(auth, [])
+    accessible.assert_awaited_once()
+    called_auth, called_ids = accessible.await_args.args
+    assert called_auth.user is auth.user
+    assert called_auth.db is auth.db
+    assert called_auth.check_data_scope is True
+    assert called_ids == []

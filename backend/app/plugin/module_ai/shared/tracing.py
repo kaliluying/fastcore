@@ -126,6 +126,38 @@ def _normalize_tags(tags: Sequence[str] | None) -> list[str]:
     return normalized
 
 
+def _redact_trace_value(value: Any, *, depth: int = 0) -> Any:
+    """对 LangSmith inputs 做兜底脱敏与体积约束，避免敏感键值或令牌外泄。"""
+    if depth >= 4:
+        return "[TRUNCATED]"
+    if value is None or isinstance(value, (bool, int, float)):
+        return value
+    if isinstance(value, str):
+        return sanitize_feedback_comment(value, max_length=2000) or ""
+    if isinstance(value, Mapping):
+        safe: dict[str, Any] = {}
+        for key, item in list(value.items())[:32]:
+            name = str(key).strip()
+            if not name:
+                continue
+            lowered = name.lower()
+            if any(fragment in lowered for fragment in _FORBIDDEN_METADATA_FRAGMENTS):
+                safe[name] = _REDACTED
+            else:
+                safe[name] = _redact_trace_value(item, depth=depth + 1)
+        return safe
+    if isinstance(value, (list, tuple)):
+        return [_redact_trace_value(item, depth=depth + 1) for item in list(value)[:32]]
+    return sanitize_feedback_comment(str(value), max_length=500) or ""
+
+
+def sanitize_trace_inputs(inputs: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    if inputs is None:
+        return None
+    sanitized = _redact_trace_value(inputs)
+    return sanitized if isinstance(sanitized, dict) else {}
+
+
 @asynccontextmanager
 async def ai_trace(
     name: str,
@@ -140,7 +172,7 @@ async def ai_trace(
         yield None
         return
 
-    safe_inputs = dict(inputs) if inputs is not None else None
+    safe_inputs = sanitize_trace_inputs(inputs)
     safe_tags = _normalize_tags(tags)
     safe_metadata = sanitize_trace_metadata(metadata)
     # 严禁传 project_name / session_name / 顶层 session_id，交由 SDK 按环境变量解析 address。

@@ -175,7 +175,10 @@ def nonstream_api(monkeypatch):
     monkeypatch.setattr(service.ChatService, "_should_persist_session", lambda self: False)
     monkeypatch.setattr(service.ChatService, "_load_relevant_memories", AsyncMock(return_value=[]))
     monkeypatch.setattr(agent_public, "has_pending_approval_in_session", AsyncMock(return_value=False))
+    from app.core.exceptions import handle_exception
+
     application = FastAPI()
+    handle_exception(application)
     application.include_router(controller.ChatRouter)
     route = next(route for route in controller.ChatRouter.routes if route.name == "ai_chat_controller")
     application.dependency_overrides[route.dependant.dependencies[0].call] = lambda: auth

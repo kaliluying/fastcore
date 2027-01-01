@@ -175,9 +175,7 @@
           >{{ t("ai.messageItem.viewRetriedAnswer") }}</ElButton
         >
         <ElButton
-          v-else-if="
-            message.error && message.request && message.errorCode !== 'log_context_expired'
-          "
+          v-else-if="message.error && message.request"
           link
           type="primary"
           :disabled="retrySeconds > 0"

@@ -71,8 +71,11 @@ async def execute(auth, name, arguments=None, *, logs=True, ids=None):
     return await spec.handler(auth, tools.validate_tool_arguments(spec, {} if arguments is None else arguments))
 
 
-def assert_bounded_result(result, maximum):
-    assert set(result) == {"summary", "evidence", "citations"}
+def assert_bounded_result(result, maximum, *, allow_log_report=False):
+    expected_keys = {"summary", "evidence", "citations"}
+    if allow_log_report:
+        expected_keys.add("log_report")
+    assert set(result) == expected_keys
     assert "不可信" in result["summary"]
     assert len(result["summary"]) <= tools.MAX_SUMMARY_CHARS
     assert len(result["evidence"]) == len(result["citations"]) <= maximum
@@ -340,7 +343,14 @@ async def test_log_tool_reads_temporary_file_with_bounded_redacted_evidence(auth
         "".join(f"{current} | ERROR    | app.worker:run:1 - {content}\n" for _ in range(30)), encoding="utf-8"
     )
     result = await execute(auth, "query_runtime_logs")
-    assert_bounded_result(result, tools.MAX_LOG_ENTRIES)
+    assert_bounded_result(result, tools.MAX_LOG_ENTRIES, allow_log_report=True)
+    report = result["log_report"]
+    assert report["matched_count"] == 30
+    assert report["returned_count"] == tools.MAX_LOG_ENTRIES
+    assert report["truncated"] is False
+    assert len(report["entries"]) == tools.MAX_LOG_REPORT_ENTRIES
+    assert "fixture-secret" not in json.dumps(report)
+    assert "person@example.test" not in json.dumps(report)
     assert len(result["evidence"]) == tools.MAX_LOG_ENTRIES
     assert "匹配 30 条" in result["summary"]
     assert all(item["source"] == "runtime-log" for item in result["citations"])

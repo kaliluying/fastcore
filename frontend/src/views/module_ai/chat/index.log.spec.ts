@@ -357,64 +357,6 @@ describe("built-in runtime log tool", () => {
     expect(wrapper.findComponent({ name: "FaDiagnosticAgent" }).exists()).toBe(false);
   });
 
-  it("rejects mixed sources without sending and retries with the original context token", async () => {
-    const input = wrapper.getComponent({ name: "FaChatInput" });
-    const send = async (question: string, files?: unknown[]) => {
-      input.vm.$emit("send", question, files);
-      await flushPromises();
-      return Sse.current.send.mock.calls.at(-1)![0];
-    };
-    const receive = async (requestId: string, event: Record<string, unknown>) => {
-      Sse.current.onmessage?.({ data: JSON.stringify({ ...event, request_id: requestId }) });
-      await flushPromises();
-    };
-    const first = await send("查询错误");
-    const original = "a".repeat(32);
-    await receive(first.request_id, { type: "done", log_context_id: original });
-    await send("混用附件", [{ name: "draft.txt", status: "ready", content: "draft" }]);
-    expect(Sse.current.send).toHaveBeenCalledTimes(1);
-    const failed = await send("缩小到15分钟");
-    await receive(failed.request_id, { type: "error", message: "临时模型故障" });
-    const failedMessage = wrapper.getComponent({ name: "FaChatMessages" }).props("messages").at(-1);
-    const next = await send("改成5分钟");
-    await receive(next.request_id, { type: "done", log_context_id: "b".repeat(32) });
-    wrapper.getComponent({ name: "FaChatMessages" }).vm.$emit("retry", failedMessage.id);
-    await flushPromises();
-    expect(Sse.current.send.mock.calls.at(-1)![0].log_context_id).toBe(original);
-  });
-
-  it("keeps filters-only followup tokens and clears expired context without ambiguous retry", async () => {
-    const send = async (question: string) => {
-      wrapper.getComponent({ name: "FaChatInput" }).vm.$emit("send", question);
-      await flushPromises();
-      return Sse.current.send.mock.calls.at(-1)![0];
-    };
-    const first = await send("分析错误");
-    const token = "a".repeat(32);
-    Sse.current.onmessage?.({
-      data: JSON.stringify({ type: "done", request_id: first.request_id, log_context_id: token }),
-    });
-    await flushPromises();
-    expect(wrapper.text()).toContain("日志追问中");
-    const followup = await send("再缩小到15分钟");
-    expect(followup.log_context_id).toBe(token);
-    Sse.current.onmessage?.({
-      data: JSON.stringify({
-        type: "error",
-        request_id: followup.request_id,
-        error_code: "log_context_expired",
-        message: "查询条件已失效",
-      }),
-    });
-    await flushPromises();
-    const failed = wrapper.getComponent({ name: "FaChatMessages" }).props("messages").at(-1);
-    wrapper.getComponent({ name: "FaChatMessages" }).vm.$emit("retry", failed.id);
-    await flushPromises();
-    expect(Sse.current.send).toHaveBeenCalledTimes(2);
-    expect(wrapper.text()).not.toContain("日志追问中");
-    expect((await send("重新描述完整条件")).log_context_id).toBeNull();
-  });
-
   it("shows degraded warnings and blocks retry during the server cooldown", async () => {
     wrapper.getComponent({ name: "FaChatInput" }).vm.$emit("send", "分析错误");
     await flushPromises();
@@ -436,7 +378,7 @@ describe("built-in runtime log tool", () => {
     expect(Sse.current.send).toHaveBeenCalledTimes(1);
   });
 
-  it("reports real stages, keeps both tool queries and opens evidence only on demand", async () => {
+  it("reports real stages and opens evidence only on demand", async () => {
     wrapper.getComponent({ name: "FaChatInput" }).vm.$emit("send", "分析错误");
     await flushPromises();
     const payload = Sse.current.send.mock.calls[0]![0];
@@ -449,14 +391,9 @@ describe("built-in runtime log tool", () => {
     receive({ type: "stage", stage: "routing" });
     await flushPromises();
     expect(wrapper.getComponent({ name: "FaAiProcessStatus" }).props("stage")).toBe("routing");
-    receive({ type: "log_result", query_index: 1, matched_count: 8, returned_count: 4 });
-    receive({ type: "log_result", query_index: 2, matched_count: 2, returned_count: 2 });
     receive({ type: "stage", stage: "analyzing" });
     await flushPromises();
     const messages = wrapper.getComponent({ name: "FaChatMessages" }).props("messages");
-    expect(
-      messages[1].logResults.map((result: { query_index: number }) => result.query_index)
-    ).toEqual([1, 2]);
     expect(wrapper.getComponent({ name: "FaAiProcessStatus" }).props("stage")).toBe("analyzing");
     receive({ type: "done" });
     await flushPromises();
@@ -464,7 +401,6 @@ describe("built-in runtime log tool", () => {
     wrapper.getComponent({ name: "FaChatMessages" }).vm.$emit("show-citations", messages[1].id);
     await flushPromises();
     expect(wrapper.find('[aria-label="回答依据"]').exists()).toBe(true);
-    expect(wrapper.getComponent({ name: "FaRuntimeLogReport" }).props("results")).toHaveLength(2);
   });
 
   it("sends a normal question without precreating a session or client-side log filters", async () => {

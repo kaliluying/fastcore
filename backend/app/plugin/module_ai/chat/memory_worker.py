@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from contextlib import suppress
 from datetime import datetime, timedelta
+from time import monotonic
 from uuid import uuid4
 
 from sqlalchemy import delete, or_, select, update
@@ -12,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import aliased
 
 from app.api.v1.module_system.user.model import UserModel
+from app.core.base_schema import AuthSchema
 from app.core.database import async_db_session, execute_dml
 from app.core.logger import logger
 from app.plugin.module_ai.config import async_validate_model_base_url
@@ -19,7 +21,7 @@ from app.plugin.module_ai.memory.public import MemoryExtractor, MemoryService, h
 
 from .model import ChatSessionModel
 from .model import MemoryExtractionJobModel as Job
-from .model_config_service import get_active_chat_model_config
+from .model_config_service import get_active_chat_model_config, load_runtime_chat_model_config
 from .rag import get_cached_chat_model
 from .tracing import ai_trace, llm_trace_config
 from .usage import usage_context
@@ -29,9 +31,26 @@ MEMORY_TIMEOUT_SECONDS = 90
 MEMORY_LEASE_SECONDS = 120
 MEMORY_POLL_SECONDS = 1
 MEMORY_MAX_ATTEMPTS = 3
+CONFIG_REFRESH_TTL_SECONDS = 5.0
 _workers: set[asyncio.Task] = set()
 _wake: asyncio.Event | None = None
 _stopping = False
+_last_config_refresh_at = 0.0
+
+
+async def _refresh_chat_model_config(*, force: bool = False) -> None:
+    """多 Worker 部署下低频刷新持久化聊天模型配置，避免长期沿用旧地址或旧 API Key。"""
+    global _last_config_refresh_at
+    now = monotonic()
+    if not force and _last_config_refresh_at > 0 and now - _last_config_refresh_at < CONFIG_REFRESH_TTL_SECONDS:
+        return
+    try:
+        async with async_db_session() as db:
+            await load_runtime_chat_model_config(AuthSchema(db=db, check_data_scope=False))
+            await db.rollback()
+        _last_config_refresh_at = now
+    except Exception as exc:
+        logger.warning("记忆提取刷新模型配置失败，暂用当前缓存配置: error_type={}", type(exc).__name__)
 
 
 def wake_memory_worker() -> None:
@@ -188,6 +207,7 @@ async def process_memory_job(job: Job) -> None:
                         outputs={"skipped": True, "reason": "no_extractable_user_statement", "action_count": 0}
                     )
                 return
+            await _refresh_chat_model_config()
             await async_validate_model_base_url(get_active_chat_model_config().base_url)
             with (
                 usage_context(int(job.user_id), "memory"),

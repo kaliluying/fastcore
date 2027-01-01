@@ -74,6 +74,14 @@ class AiPluginSettings(BaseSettings):
     AI_QPS_LIMIT_PER_MIN: int = Field(default=10, ge=0)
     AI_MAX_CONCURRENT_GLOBAL: int = Field(default=8, ge=0)
     AI_MAX_CONCURRENT_PER_USER: int = Field(default=2, ge=0)
+    AI_AGENT_MAX_MODEL_CALLS: int = Field(default=6, ge=1, le=50)
+    AI_AGENT_MAX_TOOL_CALLS: int = Field(default=10, ge=1, le=100)
+    AI_AGENT_MAX_ATTEMPTS: int = Field(default=3, ge=1, le=10)
+    AI_AGENT_RUN_TIMEOUT_SECONDS: int = Field(default=180, ge=10, le=1800)
+    AI_AGENT_LEASE_SECONDS: int = Field(default=210, ge=30, le=3600)
+    AI_AGENT_WORKER_CONCURRENCY: int = Field(default=2, ge=1, le=32)
+    AI_AGENT_STREAM_AUTH_INTERVAL_SECONDS: float = Field(default=0.75, ge=0.0, le=10.0)
+    AI_AGENT_PARALLEL_READ_TOOLS: bool = True
 
     @field_validator("BM25_FILENAME_BOOST")
     @classmethod
@@ -99,6 +107,8 @@ class AiPluginSettings(BaseSettings):
             raise ValueError("CHILD_CHUNK_SIZE 必须小于 PARENT_CHUNK_SIZE")
         if self.CHILD_CHUNK_OVERLAP >= self.CHILD_CHUNK_SIZE:
             raise ValueError("CHILD_CHUNK_OVERLAP 必须小于 CHILD_CHUNK_SIZE")
+        if self.AI_AGENT_LEASE_SECONDS < self.AI_AGENT_RUN_TIMEOUT_SECONDS:
+            raise ValueError("AI_AGENT_LEASE_SECONDS 不能小于 AI_AGENT_RUN_TIMEOUT_SECONDS")
         return self
 
     @model_validator(mode="after")

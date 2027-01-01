@@ -82,7 +82,8 @@ async def get_saved_answer(auth: AuthSchema, *, session_id: str, run_id: str) ->
     citations = answer.get("citations", [])
     langsmith_run_id = run.get("langsmith_run_id")
     agent_run_id = run.get("agent_run_id")
-    if agent_run_id and (run.get("contains_runtime_logs") or not answer_text):
+    contains_runtime_logs = bool(run.get("contains_runtime_logs"))
+    if agent_run_id and (contains_runtime_logs or not answer_text):
         hydrated = await hydrate_agent_runs_for_session(auth, session_id, run_ids=[agent_run_id])
         agent_data = hydrated.get(agent_run_id)
         if agent_data is None:
@@ -92,6 +93,7 @@ async def get_saved_answer(auth: AuthSchema, *, session_id: str, run_id: str) ->
                 msg=agent_data.get("access_denied_reason") or "无权访问该诊断记录",
                 status_code=403,
             )
+        contains_runtime_logs = contains_runtime_logs or bool(agent_data.get("use_runtime_logs"))
         answer_text = agent_data.get("result") or ""
         citations = agent_data.get("citations") or []
         langsmith_run_id = langsmith_run_id or agent_data.get("langsmith_run_id")
@@ -100,4 +102,5 @@ async def get_saved_answer(auth: AuthSchema, *, session_id: str, run_id: str) ->
         "answer": answer_text,
         "citations": citations,
         "langsmith_run_id": langsmith_run_id,
+        "contains_runtime_logs": contains_runtime_logs,
     }

@@ -177,7 +177,7 @@ def usage_day() -> date:
     return datetime.now(ZoneInfo("Asia/Shanghai")).date()
 
 
-async def reserve_call(config: Any, purpose: str) -> int:
+async def reserve_call(config: Any, purpose: str) -> tuple[int, int, date]:
     owner = _usage_owner.get()
     if owner is None:
         raise CustomException(msg="模型调用缺少用户身份", status_code=403)
@@ -220,7 +220,25 @@ async def reserve_call(config: Any, purpose: str) -> int:
         )
         db.add(record)
         await db.flush()
-        return record.id
+        return record.id, user_id, day
+
+
+async def refund_call(user_id: int, day: date) -> None:
+    """仅在确认尚未向供应商发出请求（如 before_send 拦截）时退回预扣的当日次数。"""
+    try:
+        async with asyncio.timeout(3), async_db_session() as db, db.begin():
+            await execute_dml(
+                db,
+                update(AiUsageDailyModel)
+                .where(
+                    AiUsageDailyModel.user_id == user_id,
+                    AiUsageDailyModel.day == day,
+                    AiUsageDailyModel.calls > 0,
+                )
+                .values(calls=AiUsageDailyModel.calls - 1),
+            )
+    except Exception:
+        logger.warning("AI 用量预扣回滚失败；不记录用户信息或认证信息")
 
 
 def provider_tokens(message: Any) -> dict[str, int | None]:
@@ -261,20 +279,32 @@ async def finish_call(record_id: int, started: float, status: str, response: Any
 
 @asynccontextmanager
 async def provider_call(config: Any, purpose: str) -> AsyncGenerator[dict[str, Any], None]:
-    record_id = await reserve_call(config, purpose)
+    record_id, user_id, day = await reserve_call(config, purpose)
     started = monotonic()
     outcome: dict[str, Any] = {"response": None}
     status = "failed"
+    should_refund = False
     try:
         # Quota reservation may block; recheck admission before the SDK sees the prompt.
         if (before_send := _before_send.get()) is not None:
-            await before_send()
+            try:
+                await before_send()
+            except BaseException:
+                should_refund = True
+                raise
         yield outcome
         status = "succeeded"
     except (asyncio.CancelledError, GeneratorExit):
         status = "cancelled"
         raise
     finally:
+        if should_refund:
+            refund_task = asyncio.create_task(refund_call(user_id, day))
+            try:
+                await asyncio.shield(refund_task)
+            except asyncio.CancelledError:
+                await refund_task
+                raise
         task = asyncio.create_task(finish_call(record_id, started, status, outcome["response"]))
         try:
             await asyncio.shield(task)

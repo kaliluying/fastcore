@@ -29,7 +29,6 @@ class ChatQuerySchema(BaseModel):
     use_runtime_logs: bool | None = Field(None, description="Explicit runtime log tool toggle")
     allow_write_tools: bool = Field(True, description="Allow permitted write tools with approval")
     log_query: RuntimeLogQuerySchema | None = None
-    log_context_id: str | None = Field(None, max_length=32, pattern=r"^[a-f0-9]{32}$")
 
     _validate_message = field_validator("message")(_strip_message)
 
@@ -80,7 +79,6 @@ class AiChatRequestSchema(BaseModel):
     knowledge_base_ids: list[int] = Field(default_factory=list, max_length=20, description="Knowledge base IDs")
     use_runtime_logs: bool | None = Field(None, description="Explicit runtime log tool toggle")
     allow_write_tools: bool = Field(True, description="Allow permitted write tools with approval")
-    log_context_id: str | None = Field(None, max_length=32, pattern=r"^[a-f0-9]{32}$")
 
     _validate_message = field_validator("message")(_strip_message)
 
@@ -92,7 +90,6 @@ class AiChatResponseSchema(BaseModel):
     session_id: str = Field(..., description="Session ID")
     function_calls: list[dict[str, Any]] | None = Field(None, description="Function call metadata")
     action: dict[str, Any] | None = Field(None, description="Suggested action")
-    log_context_id: str | None = None
     agent_run_id: str | None = None
     status: str | None = None
 

@@ -7,7 +7,6 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.plugin.module_ai.chat import service as chat_service
-from app.plugin.module_ai.chat.rag import RagChatChain, RagPromptBuilder
 from app.plugin.module_ai.memory import service as memory_service
 from app.plugin.module_ai.memory.crud import MemoryCRUD
 from app.plugin.module_ai.memory.model import AiMemoryModel
@@ -28,7 +27,7 @@ async def memory_sessions(tmp_path, monkeypatch):
         await engine.dispose()
 
 
-async def test_rag_reads_only_current_users_active_memories(memory_sessions):
+async def test_memory_service_reads_only_current_users_active_memories(memory_sessions):
     async with memory_sessions() as db:
         own = MemoryService.for_user(db, "1")
         await own.create(MemoryCreateSchema(key="职责", value="OWN_ACTIVE_MEMORY"))
@@ -38,20 +37,8 @@ async def test_rag_reads_only_current_users_active_memories(memory_sessions):
         await own.delete([deleted["id"]])
         await MemoryService.for_user(db, 2).create(MemoryCreateSchema(key="职责", value="OTHER_USERS_MEMORY"))
         await db.commit()
-        model = SimpleNamespace(complete=AsyncMock(return_value="answer"))
-        chain = RagChatChain(
-            retriever=SimpleNamespace(retrieve=AsyncMock(return_value=[])),
-            prompt_builder=RagPromptBuilder(),
-            chat_model=model,
-            db=db,
-            user_id="1",
-        )
-        assert await chain.ainvoke(message="我负责什么", user_id="1", scope_id="1", session_id=None) == "answer"
-        prompt = model.complete.call_args.args[0]
-        assert "OWN_ACTIVE_MEMORY" in prompt
-        assert all(
-            marker not in prompt for marker in ["OWN_INACTIVE_MEMORY", "OWN_DELETED_MEMORY", "OTHER_USERS_MEMORY"]
-        )
+        values = [item["value"] for item in await own.get_active_memories()]
+        assert values == ["OWN_ACTIVE_MEMORY"]
 
 
 async def test_extraction_respects_confidence_and_user_ownership(memory_sessions):
