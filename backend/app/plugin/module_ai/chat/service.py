@@ -227,7 +227,10 @@ async def _format_session_data(session: ChatSession, auth: AuthSchema | None = N
                 access_key = tuple(sorted(base_ids))
                 if access_key not in citation_access:
                     try:
-                        await accessible_knowledge_base_ids(auth, base_ids)
+                        await accessible_knowledge_base_ids(
+                            auth.model_copy(update={"check_data_scope": True}),
+                            base_ids,
+                        )
                         citation_access[access_key] = True
                     except CustomException:
                         citation_access[access_key] = False
@@ -757,16 +760,25 @@ class ChatService:
             if event_type == "error":
                 status_code = int(event.get("status_code") or 500)
                 code = int(event.get("code") or 10000)
-                err_data = (
-                    {"error_code": event["error_code"]}
-                    if isinstance(event.get("error_code"), str)
-                    else None
-                )
+                err_data: dict[str, Any] = {}
+                if isinstance(event.get("error_code"), str):
+                    err_data["error_code"] = event["error_code"]
+                retry_after_header: str | None = None
+                raw_retry_after = event.get("Retry-After")
+                if raw_retry_after is None:
+                    raw_retry_after = event.get("retry_after")
+                if raw_retry_after is not None:
+                    retry_after_header = str(raw_retry_after)
+                    err_data["Retry-After"] = retry_after_header
+                if "retry_after" in event and event["retry_after"] is not None:
+                    err_data["retry_after"] = event["retry_after"]
+                headers = {"Retry-After": retry_after_header} if retry_after_header is not None else None
                 raise CustomException(
                     msg=str(event.get("message") or "抱歉，处理您的请求时出现错误，请稍后重试。"),
                     code=code,
                     status_code=status_code,
-                    data=err_data,
+                    data=err_data or None,
+                    headers=headers,
                 )
             if event_type == "tool_started":
                 tool_data = event.get("data") or {}

@@ -87,7 +87,7 @@ class RequestLogMiddleware:
                 )
         except Exception as exc:
             # 未登录或 token 无效时不影响请求主流程，但保留排查线索
-            logger.debug(f"解析请求上下文 session_id 失败: {exc}")
+            logger.debug("解析请求上下文 session_id 失败: {}", exc)
 
     @staticmethod
     def _hydrate_session_id(request: Request) -> None:
@@ -114,8 +114,8 @@ class RequestLogMiddleware:
             logger.info("响应: {} | {:.1f}ms", response.status_code, process_time * 1000)
             return response
         except CustomException as e:
-            logger.exception(f"中间件异常: {e!s}")
-            return ErrorResponse(msg=e.msg, code=e.code, status_code=e.status_code)
+            logger.exception("中间件异常: {}", e)
+            return ErrorResponse(msg=e.msg, code=e.code, status_code=e.status_code, headers=e.headers)
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http":
@@ -149,10 +149,10 @@ class RequestLogMiddleware:
             process_time = round(time.perf_counter() - start_time, 5)
             logger.info("响应: {} | {:.1f}ms", status_code, process_time * 1000)
         except CustomException as e:
-            logger.exception(f"中间件异常: {e!s}")
+            logger.exception("中间件异常: {}", e)
             if response_started:
                 raise
-            response = ErrorResponse(msg=e.msg, code=e.code, status_code=e.status_code)
+            response = ErrorResponse(msg=e.msg, code=e.code, status_code=e.status_code, headers=e.headers)
             await response(scope, receive, send)
 
 

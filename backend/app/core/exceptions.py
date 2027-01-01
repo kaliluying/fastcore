@@ -86,12 +86,16 @@ def handle_exception(app: FastAPI) -> None:
             msg = "邮箱地址格式不正确"
         if isinstance(msg, str) and msg.startswith("Value error"):
             msg = msg[11:].lstrip(" ,")
+        safe_errors = [
+            {k: v for k, v in err.items() if k != "input"}
+            for err in exc.errors()
+        ]
         logger.error(
             "[参数验证异常] {} {} | msg={} | errors={}",
             request.method,
             request.url.path,
             msg,
-            exc.errors(),
+            safe_errors,
         )
         return ErrorResponse(msg=str(msg), status_code=status.HTTP_422_UNPROCESSABLE_CONTENT)
 

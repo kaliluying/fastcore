@@ -236,7 +236,13 @@ async def ai_chat_controller(
             allow_write_tools=data.allow_write_tools,
         )
     except CustomException as exc:
-        return ErrorResponse(msg=exc.msg, code=exc.code, status_code=exc.status_code, data=exc.data)
+        return ErrorResponse(
+            msg=exc.msg,
+            code=exc.code,
+            status_code=exc.status_code,
+            data=exc.data,
+            headers=exc.headers,
+        )
     return SuccessResponse(
         data=AiChatResponseSchema(
             response=result["response"],

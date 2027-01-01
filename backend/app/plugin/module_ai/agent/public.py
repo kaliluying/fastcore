@@ -71,8 +71,27 @@ MAX_KB_NAME_CHARS = 80
 MAX_KB_DESC_CHARS = 120
 MAX_KB_PROMPT_CHARS = 2_000
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
+_MULTILINE_CONTROL_CHARS_RE = re.compile(r"[\x00-\x08\x0b\x0c\x0e-\x1f\x7f]+")
 _WHITESPACE_RE = re.compile(r"\s+")
 _STREAM_STOP_STATUSES = TERMINAL | {"awaiting_approval"}
+
+
+def _neutralize_delimiters(text: str) -> str:
+    """中和可伪造 SystemMessage 分节边界的括号符号。"""
+    return text.replace("【", "(").replace("】", ")").replace("《", "(").replace("》", ")")
+
+
+def _sanitize_untrusted_text(value: Any, limit: int, *, preserve_newlines: bool = False) -> str:
+    """清洗不可信文本中的控制字符与分节分隔符，防止 SystemMessage 边界逃逸。"""
+    raw = str(value or "")
+    if preserve_newlines:
+        text = _MULTILINE_CONTROL_CHARS_RE.sub(" ", raw)
+        text = _neutralize_delimiters(text).strip()
+    else:
+        text = _CONTROL_CHARS_RE.sub(" ", raw)
+        text = _neutralize_delimiters(text)
+        text = _WHITESPACE_RE.sub(" ", text).strip()
+    return text if len(text) <= limit else f"{text[:limit]}\n[内容已截断]"
 
 
 def _clip(value: Any, limit: int) -> str:
@@ -87,7 +106,7 @@ def _format_user_profile(profile: dict[str, Any] | None) -> str:
     for key, label in (("name", "姓名"), ("description", "备注")):
         value = profile.get(key)
         if value not in (None, ""):
-            lines.append(f"- {label}: {_clip(value, 1_000)}")
+            lines.append(f"- {label}: {_sanitize_untrusted_text(value, 1_000)}")
     return _clip("\n".join(lines), 2_000)
 
 
@@ -99,8 +118,8 @@ def _format_memories(memories: list[dict[str, Any]] | None) -> str:
     for item in memories[:MAX_INJECTED_MEMORIES]:
         if not isinstance(item, dict):
             continue
-        key = _clip(item.get("key"), 256).strip()
-        value = _clip(item.get("value"), MAX_MEMORY_ITEM_CHARS).strip()
+        key = _sanitize_untrusted_text(item.get("key"), 256)
+        value = _sanitize_untrusted_text(item.get("value"), MAX_MEMORY_ITEM_CHARS)
         if not key and not value:
             continue
         line = f"- {key}: {value}\n"
@@ -137,8 +156,11 @@ def _format_files(files: list[dict[str, Any]] | None, *, redact: bool) -> str:
         raw = file.get("content") or file.get("text") or file.get("summary")
         if not isinstance(raw, str) or not raw.strip():
             continue
-        name = str(file.get("name") or file.get("filename") or f"file-{index}")
-        content = _clip(raw.strip(), MAX_FILE_CHARS)
+        name = _sanitize_untrusted_text(
+            file.get("name") or file.get("filename") or f"file-{index}",
+            160,
+        )
+        content = _sanitize_untrusted_text(raw.strip(), MAX_FILE_CHARS, preserve_newlines=True)
         if redact:
             content = redact_log_text(content)
             name = redact_log_text(name)
