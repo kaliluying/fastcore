@@ -938,3 +938,45 @@ async def test_query_logs_projects_bounded_redacted_log_report_only_in_agent_eve
         demoted_hydrated = await agent_public.hydrate_agent_runs_for_session(demoted_auth, "chat-log-rep", run_ids=["log-report-run"])
         assert demoted_hydrated["log-report-run"]["access_denied"] is True
         assert demoted_hydrated["log-report-run"]["events"] == []
+
+
+async def test_worker_cancel_during_claim_releases_run_and_refunds_attempt(hardening_env, monkeypatch):
+    """停机取消恰好落在 claim_run() 返回窗口时，必须释放为 pending 并退回 attempts。"""
+    sessions, redis, _ = hardening_env
+    async with sessions.begin() as db:
+        db.add(
+            Run(
+                run_id="claim-cancel-run",
+                user_id=1,
+                session_id="sess-admin",
+                mode="chat_agent",
+                request_id="req-cc-1",
+                goal="test",
+                knowledge_base_ids=[],
+                use_runtime_logs=False,
+                status="pending",
+            )
+        )
+    claim_entered, release_claim = asyncio.Event(), asyncio.Event()
+    real_claim = runtime.claim_run
+
+    async def slow_claim(*, run_id: str | None = None):
+        claimed = await real_claim(run_id=run_id)
+        claim_entered.set()
+        await release_claim.wait()
+        return claimed
+
+    monkeypatch.setattr(runtime, "claim_run", slow_claim)
+    task = asyncio.create_task(runtime._worker(redis))
+    await asyncio.wait_for(claim_entered.wait(), 2)
+    task.cancel()
+    release_claim.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    async with sessions() as db:
+        reloaded = await db.get(Run, "claim-cancel-run")
+        assert reloaded is not None
+        assert reloaded.status == "pending"
+        assert reloaded.attempts == 0
+        assert reloaded.token is None
+        assert reloaded.lease_until is None

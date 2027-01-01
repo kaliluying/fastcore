@@ -432,7 +432,7 @@ async def _run_worker() -> None:
                 with suppress(Exception):
                     job = await claim
                     if job is not None:
-                        await _finish_sql(_retry_job(job, immediate=True))
+                        await _finish_sql(_retry_job(job, immediate=True, refund_attempt=True))
                 raise
             if job is not None:
                 await process_memory_job(job)

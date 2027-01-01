@@ -260,15 +260,17 @@ def serve(port: int, mode: str):
     import uvicorn
 
     from app.config.setting import settings
-    from app.plugin.module_ai.agent import runtime
+    from app.plugin.module_ai.agent import runtime, runtime_execution
     from main import create_app
 
     # Production settings force CAPTCHA on; match the existing isolated HTTP suite.
     settings.CAPTCHA_ENABLE = False
     if mode == "crash":
         runtime.LEASE_SECONDS = 3
+        runtime._lease_seconds = lambda: 3
     if mode == "timeout":
         runtime.RUN_TIMEOUT = 1
+        runtime_execution._run_timeout = lambda: 1
     application = create_app()
     actual_lifespan = application.router.lifespan_context
 
@@ -585,8 +587,11 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
             assert cancel_completed["result"] is None and cancel_completed["citations"] == []
             assert detail(first["run_id"])["result"] == completed["result"]
             passed("cancel of completed task returns only safe summary and preserves stored report", {"run_id": first["run_id"]})
-            truncated = terminal(create(f"TRUNCATED_ARGS {MARKER}")["run_id"], status="failed")
-            assert truncated["tool_calls"] == 0 and truncated["model_calls"] == 1
+            with open_run(f"TRUNCATED_ARGS {MARKER}") as submitted:
+                truncated = terminal(submitted["run_id"], status="failed")
+            assert truncated["tool_calls"] == 0 and truncated["model_calls"] == 1, (
+                f"TRUNCATED_ARGS mismatch: tool_calls={truncated['tool_calls']} model_calls={truncated['model_calls']} attempts={truncated['attempts']} error={truncated['error']}"
+            )
             assert "完整" in truncated["error"]
             assert not any(item["type"] == "tool_started" for item in truncated["events"])
             passed("truncated provider SSE arguments fail before any real tool executes", truncated)

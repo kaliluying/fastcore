@@ -29,8 +29,8 @@ async def _run_index_recovery() -> None:
     while True:
         try:
             await recover_document_indexes()
-        except Exception:
-            logger.error("知识索引恢复检查失败")
+        except Exception as exc:
+            logger.error("知识索引恢复检查失败: error_type={}", type(exc).__name__)
         await asyncio.sleep(15)
 
 
@@ -38,8 +38,8 @@ async def _run_upload_recovery() -> None:
     while True:
         try:
             await document_lifecycle.reconcile_orphan_uploads()
-        except Exception:
-            logger.error("知识库上传文件恢复检查失败")
+        except Exception as exc:
+            logger.error("知识库上传文件恢复检查失败: error_type={}", type(exc).__name__)
         await asyncio.sleep(15)
 
 

@@ -346,6 +346,28 @@ async def test_old_index_cleanup_failure_keeps_new_index_and_exposes_safe_warnin
     assert "private" not in document.error_message
 
 
+async def test_file_only_cleanup_failure_persists_safe_warning(processing, monkeypatch):
+    """无旧索引分块但残留 file_cleanup_paths 清理失败时，告警仍须持久化落库。"""
+    async with processing.sessions() as db:
+        await db.execute(delete(KnowledgeChunkModel).where(KnowledgeChunkModel.document_id == processing.document_id))
+        await db.execute(
+            update(KnowledgeDocumentModel)
+            .where(KnowledgeDocumentModel.id == processing.document_id)
+            .values(index_cleanup_ids=None, file_cleanup_paths=["stale-old.txt"])
+        )
+        await db.commit()
+
+    monkeypatch.setattr(service_module, "delete_knowledge_file", AsyncMock(side_effect=OSError("disk locked")))
+    result = await processing.lifecycle.index_document(processing.document_id)
+    assert result.index_status == "success"
+    assert "旧索引清理失败" in result.error_message
+    document, _chunks = await document_snapshot(processing)
+    assert document.index_cleanup_ids is None
+    assert document.file_cleanup_paths == ["stale-old.txt"]
+    assert document.error_message == result.error_message
+    assert "disk locked" not in document.error_message
+
+
 @pytest.mark.parametrize(
     ("modes", "deletion"),
     [(("bm25", "vector", "hybrid"), "document"), (("vector", "bm25", "hybrid"), "knowledge_base")],

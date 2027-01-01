@@ -642,7 +642,7 @@ async def run_agent_stream(
 
 
 async def _release_unstarted_claim(run: Run) -> None:
-    """并发槽位暂满时释放本次认领并退回 attempts 计数，避免误耗恢复预算。"""
+    """未开始执行即释放本次认领（并发槽位暂满或优雅停机）并退回 attempts 计数，避免误耗恢复预算。"""
     with anyio.CancelScope(shield=True), suppress(Exception):
         async with async_db_session() as db, db.begin():
             await db.execute(
@@ -671,12 +671,7 @@ async def _worker(redis: Any) -> None:
                 with suppress(Exception):
                     run = await claim
                     if run is not None:
-                        async with async_db_session() as db, db.begin():
-                            await db.execute(
-                                update(Run)
-                                .where(Run.run_id == run.run_id, Run.token == run.token)
-                                .values(lease_until=datetime.now())
-                            )
+                        await _release_unstarted_claim(run)
                 raise
             if run is not None:
                 user_id = int(run.user_id)

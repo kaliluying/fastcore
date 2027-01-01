@@ -824,7 +824,7 @@ class KnowledgeDocumentLifecycle:
                 .where(
                     KnowledgeDocumentModel.id == document_id,
                     KnowledgeDocumentModel.index_status == "success",
-                    KnowledgeDocumentModel.index_cleanup_ids.is_not(None),
+                    self._pending_cleanup_conditions(),
                 )
                 .values(error_message=output.error_message)
             )

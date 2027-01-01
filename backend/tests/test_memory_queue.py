@@ -457,3 +457,35 @@ async def test_session_deletion_cancels_queued_and_inflight_memory(queue):
         await task
     assert await count(sessions, Job) == 0
     assert await count(sessions, AiMemoryModel) == 0
+
+
+async def test_worker_cancel_during_claim_releases_lease_and_refunds_attempt(queue, monkeypatch):
+    """停机取消恰好落在 claim_memory_job() 返回窗口时，必须释放租约并退回 attempts。"""
+    sessions, _model = queue
+    await add_turn(sessions)
+    claim_entered, release_claim = asyncio.Event(), asyncio.Event()
+    real_claim = worker.claim_memory_job
+
+    async def slow_claim():
+        job = await real_claim()
+        claim_entered.set()
+        await release_claim.wait()
+        return job
+
+    monkeypatch.setattr(worker, "claim_memory_job", slow_claim)
+    worker._wake = asyncio.Event()
+    worker._stopping = False
+    task = asyncio.create_task(worker._run_worker())
+    await asyncio.wait_for(claim_entered.wait(), 2)
+    task.cancel()
+    release_claim.set()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    worker._wake = None
+    async with sessions() as db:
+        job = await db.scalar(select(Job))
+        assert job is not None
+        assert job.status == "pending"
+        assert job.attempts == 0
+        assert job.token is None
+        assert job.lease_until is None
