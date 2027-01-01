@@ -1,5 +1,6 @@
 import hashlib
 import inspect
+import json
 import threading
 import time
 from collections import OrderedDict
@@ -12,14 +13,17 @@ from fastapi_limiter.depends import RateLimiter as _FastAPIRateLimiter
 from pyrate_limiter import Duration, Rate, RateItem, RedisBucket
 from redis.exceptions import NoScriptError
 
+from app.common.enums import RedisInitKeyConfig
 from app.config.setting import settings
 from app.core.client_ip import get_client_ip
 from app.core.exceptions import CustomException
 from app.core.logger import logger
+from app.core.security import decode_access_token
 
 _READ_METHODS = frozenset({"GET", "HEAD", "OPTIONS"})
 _DEFAULT_MEMORY_MAX_KEYS = 10_000
 _LOG_THROTTLE_SECONDS = 30.0
+_DEFAULT_AUTH_IP_MULTIPLIER = 5
 
 FallbackPolicy = Literal["auto", "memory", "fail_open"]
 
@@ -100,12 +104,7 @@ def _warn_throttled(category: str, message: str, exc: BaseException) -> None:
 
 
 def _extract_verified_user_id(request: Request) -> int | str | None:
-    """仅从已完成认证的 request.state.ctx 读取 user_id，不信任未校验的 JWT。
-
-    注意：全局 router 级 ``Depends(RateLimiter(...))`` 早于 endpoint 级 ``get_current_user`` 执行，
-    默认情况下 ``request.state.ctx`` 尚未填充，实际主要按 ``ip:{ip}:{route_path}`` 限流；
-    若未来需按已认证用户限流，须在认证依赖之后或前置中间件写入 ``ctx`` 后挂载。
-    """
+    """仅从已完成认证的 request.state.ctx 读取 user_id，不信任未校验的 JWT。"""
     state = getattr(request, "state", None)
     if state is None:
         return None
@@ -114,6 +113,77 @@ def _extract_verified_user_id(request: Request) -> int | str | None:
         user_id = getattr(ctx, "user_id", None)
         if user_id is not None and user_id != "":
             return user_id
+    return None
+
+
+def _extract_bearer_token(authorization: str) -> str | None:
+    value = authorization.strip()
+    if value.lower().startswith("bearer "):
+        token = value[7:].strip()
+        return token or None
+    return None
+
+
+async def _resolve_verified_user_id(request: Request) -> int | str | None:
+    """解析经服务端验签且在线会话确认的 user_id；失败或伪造时一律返回 None。
+
+    兼容全局 router 级 ``Depends(RateLimiter(...))`` 早于 endpoint 级 ``get_current_user``
+    执行的顺序：优先读取 ``request.state.ctx.user_id``；缺失时复用已验签的
+    ``ctx.jwt_payload`` 或对 ``Authorization: Bearer`` 执行 ``decode_access_token``，
+    拒绝 refresh/过期/签名非法令牌，再从 Redis ``USER_SESSION:{session_id}`` 查询真实 ``user_id``。
+    """
+    existing = _extract_verified_user_id(request)
+    if existing is not None:
+        return existing
+
+    session_id: str | None = None
+    state = getattr(request, "state", None)
+    ctx = getattr(state, "ctx", None) if state is not None else None
+    if ctx is not None:
+        payload = getattr(ctx, "jwt_payload", None)
+        if payload is not None and not getattr(payload, "is_refresh", True):
+            sid = getattr(ctx, "session_id", None) or getattr(payload, "sub", None)
+            if isinstance(sid, str) and sid:
+                session_id = sid
+
+    if session_id is None:
+        token = _extract_bearer_token(request.headers.get("Authorization", ""))
+        if not token:
+            return None
+        try:
+            payload = decode_access_token(token)
+        except Exception:
+            # 严禁记录明文令牌或接受未验签 payload，回退到未认证 IP 维度限流。
+            return None
+        if payload is None or getattr(payload, "is_refresh", True):
+            return None
+        sid = getattr(payload, "sub", None)
+        if isinstance(sid, str) and sid:
+            session_id = sid
+
+    if not session_id or _redis_client is None or not hasattr(_redis_client, "get"):
+        return None
+
+    try:
+        raw = await _await_if_needed(_redis_client.get(f"{RedisInitKeyConfig.USER_SESSION.key}:{session_id}"))
+    except Exception:
+        return None
+    if not raw:
+        return None
+    if isinstance(raw, bytes):
+        try:
+            raw = raw.decode("utf-8")
+        except UnicodeDecodeError:
+            return None
+    try:
+        session_info = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if not isinstance(session_info, dict):
+        return None
+    user_id = session_info.get("user_id")
+    if isinstance(user_id, int) and not isinstance(user_id, bool) and user_id > 0:
+        return user_id
     return None
 
 
@@ -226,9 +296,14 @@ async def _invoke_callback(
 
 
 class RateLimiter(_FastAPIRateLimiter):
-    """适配 fastapi-limiter 0.2.x 的薄封装限流依赖。
+    """适配 fastapi-limiter 0.2.x 的薄封装多维组合限流依赖。
 
-    - 每个 (times, seconds, identifier) 映射到独立 RedisBucket key，避免所有用户共享单桶；
+    默认标识器（``rate_limit_identifier``）下：
+    - 已认证请求（经 JWT 验签 + 在线会话确认的 ``user_id``）：先校验用户桶
+      ``user:{user_id}:{route_path}``（上限 ``times``），再校验认证 NAT IP 顶棚桶
+      ``ip_nat:{ip}:{route_path}``（上限 ``ip_times``，默认为 ``times * 5``），
+      既避免同出口 NAT 多用户互相挤占，又约束单账号跨 IP 滥用与单 IP 洪水；
+    - 未认证或令牌无效/伪造请求：回退到 ``ip:{ip}:{route_path}``（上限 ``times``）；
     - Redis 故障时：读请求（GET/HEAD/OPTIONS）fail-open，写请求或显式 memory 策略走有界内存兜底。
     """
 
@@ -240,6 +315,8 @@ class RateLimiter(_FastAPIRateLimiter):
         identifier: Callable[..., Any] = rate_limit_identifier,
         callback: Callable[..., Any] = http_limit_callback,
         fallback: FallbackPolicy = "auto",
+        ip_multiplier: int = _DEFAULT_AUTH_IP_MULTIPLIER,
+        ip_times: int | None = None,
     ) -> None:
         if times <= 0 or seconds <= 0:
             raise ValueError("RATE_LIMITER_TIMES 和 RATE_LIMITER_SECONDS 必须为正整数")
@@ -252,14 +329,28 @@ class RateLimiter(_FastAPIRateLimiter):
         self.blocking = False
         self.limiter = None  # type: ignore[assignment]
         self._rates = [Rate(self.times, Duration.SECOND * self.seconds)]
+        resolved_ip_times = (
+            max(self.times, int(ip_times))
+            if ip_times is not None
+            else self.times * max(1, int(ip_multiplier))
+        )
+        self._auth_ip_times = resolved_ip_times
+        self._auth_ip_rates = [Rate(self._auth_ip_times, Duration.SECOND * self.seconds)]
 
-    async def _acquire_redis(self, bucket_key: str, item_name: str) -> tuple[bool, int]:
+    async def _acquire_redis(
+        self,
+        bucket_key: str,
+        item_name: str,
+        *,
+        rates: list[Rate] | None = None,
+    ) -> tuple[bool, int]:
         global _redis_script_hash
         if _redis_client is None or _redis_script_hash is None:
             raise RuntimeError("请求限流器尚未初始化")
 
+        active_rates = rates if rates is not None else self._rates
         bucket = RedisBucket(
-            rates=self._rates,
+            rates=active_rates,
             redis=_redis_client,
             bucket_key=bucket_key,
             script_hash=_redis_script_hash,
@@ -270,14 +361,14 @@ class RateLimiter(_FastAPIRateLimiter):
         except NoScriptError:
             probe: RedisBucket = await _await_if_needed(
                 RedisBucket.init(
-                    rates=self._rates,
+                    rates=active_rates,
                     redis=_redis_client,
                     bucket_key=f"{_redis_prefix}__init__",
                 )
             )
             _redis_script_hash = probe.script_hash
             bucket = RedisBucket(
-                rates=self._rates,
+                rates=active_rates,
                 redis=_redis_client,
                 bucket_key=bucket_key,
                 script_hash=_redis_script_hash,
@@ -305,11 +396,18 @@ class RateLimiter(_FastAPIRateLimiter):
             wait_ms = self.milliseconds
         return False, max(1, wait_ms)
 
-    async def __call__(self, request: Request, response: Response) -> None:
-        raw_id = await self.identifier(request)
-        bucket_key = _build_redis_bucket_key(self.times, self.seconds, raw_id)
+    async def _check_dimension(
+        self,
+        request: Request,
+        response: Response,
+        *,
+        raw_id: str,
+        limit: int,
+        rates: list[Rate],
+    ) -> None:
+        bucket_key = _build_redis_bucket_key(limit, self.seconds, raw_id)
         try:
-            allowed, retry_after_ms = await self._acquire_redis(bucket_key, raw_id)
+            allowed, retry_after_ms = await self._acquire_redis(bucket_key, raw_id, rates=rates)
         except CustomException:
             raise
         except Exception as exc:
@@ -317,8 +415,8 @@ class RateLimiter(_FastAPIRateLimiter):
             if _should_use_memory_fallback(method, self.fallback):
                 _warn_throttled("redis_memory_fallback", "Redis 限流异常，写请求切换进程内兜底限流", exc)
                 allowed, retry_after_ms = memory_fallback_hit(
-                    f"{self.times}:{self.seconds}:{raw_id}",
-                    self.times,
+                    f"{limit}:{self.seconds}:{raw_id}",
+                    limit,
                     self.seconds,
                 )
             else:
@@ -327,3 +425,36 @@ class RateLimiter(_FastAPIRateLimiter):
 
         if not allowed:
             await _invoke_callback(self.callback, request, response, max(1, retry_after_ms))
+
+    async def __call__(self, request: Request, response: Response) -> None:
+        if self.identifier is not rate_limit_identifier:
+            raw_id = await self.identifier(request)
+            await self._check_dimension(request, response, raw_id=raw_id, limit=self.times, rates=self._rates)
+            return
+
+        path = _resolve_route_template(request)
+        user_id = await _resolve_verified_user_id(request)
+        if user_id is None:
+            await self._check_dimension(
+                request,
+                response,
+                raw_id=f"ip:{get_client_ip(request)}:{path}",
+                limit=self.times,
+                rates=self._rates,
+            )
+            return
+
+        await self._check_dimension(
+            request,
+            response,
+            raw_id=f"user:{user_id}:{path}",
+            limit=self.times,
+            rates=self._rates,
+        )
+        await self._check_dimension(
+            request,
+            response,
+            raw_id=f"ip_nat:{get_client_ip(request)}:{path}",
+            limit=self._auth_ip_times,
+            rates=self._auth_ip_rates,
+        )
