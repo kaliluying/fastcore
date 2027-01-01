@@ -396,6 +396,7 @@ def provision(root: Path, database_type: str, processes: Processes):
         "STATIC_ROOT": str(root / "static"),
         "UPLOAD_FILE_PATH": str(root / "uploads"), "ROOT_PATH": "", "CAPTCHA_ENABLE": "false",
         "RATE_LIMITER_TIMES": "10000", "RATE_LIMITER_SECONDS": "1", "IP_LOCATION_ENABLE": "false",
+        "AI_QPS_LIMIT_PER_MIN": "0",
         "OPENAI_API_KEY": "isolated-local-only", "OPENAI_MODEL": "isolated-agent",
         "OPENAI_BASE_URL": f"http://127.0.0.1:{model_port}/v1", "MODEL_ALLOWED_HOSTS": '["127.0.0.1"]',
         "RETRIEVAL_MODE": "bm25", "BM25_TOKENIZER": "char", "CHROMA_PERSIST_DIR": str(root / "chroma"),
@@ -696,10 +697,13 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
             passed("cancel after both real tools rejects late final report and further events", final_late)
 
             for label, expected_calls in (("MODEL_BUDGET", 6), ("TOOL_BUDGET", 3)):
-                bounded = terminal(create(f"{label} {MARKER}")["run_id"], status="failed")
-                assert bounded["model_calls"] == expected_calls and bounded["tool_calls"] <= 10
+                with open_run(f"{label} {MARKER}") as submitted:
+                    bounded = terminal(submitted["run_id"], status="failed")
+                assert bounded["model_calls"] == expected_calls and bounded["tool_calls"] <= 10, (
+                    f"{label} budget mismatch: model_calls={bounded['model_calls']} expected={expected_calls} tool_calls={bounded['tool_calls']} attempts={bounded['attempts']}"
+                )
                 if label == "TOOL_BUDGET":
-                    assert bounded["tool_calls"] == 10
+                    assert bounded["tool_calls"] == 10, f"TOOL_BUDGET tool_calls mismatch: {bounded['tool_calls']}"
                 passed(label, bounded)
 
             revoke = create(f"ACCEPT_REVOKE {MARKER}", bases=[own_base], logs=False, auth=owner)
@@ -726,21 +730,26 @@ def verify(root: Path, environment: dict, port: int, processes: Processes, *, br
 
             stop()
             start("crash")
-            crashed = create(f"ACCEPT_CRASH {MARKER}", bases=[base_id])
-            gate("CRASH")
-            with engine.connect() as db:
-                before = dict(db.execute(text("SELECT status, attempts, token, lease_until FROM ai_agent_run WHERE run_id=:id"),
-                                         {"id": crashed["run_id"]}).one()._mapping)
-            assert before["status"] == "running" and before["attempts"] >= 1 and before["token"]
-            killed_pid = child.pid
-            stop(kill=True)
-            assert child.returncode == -signal.SIGKILL
-            (root / "model-release-CRASH").touch()
+            # Closing the initial SSE would release its lease before SIGKILL and race with worker reclaim.
+            with open_run(f"ACCEPT_CRASH {MARKER}", bases=[base_id]) as crashed:
+                gate("CRASH")
+                with engine.connect() as db:
+                    before = dict(db.execute(text("SELECT status, attempts, token, lease_until FROM ai_agent_run WHERE run_id=:id"),
+                                             {"id": crashed["run_id"]}).one()._mapping)
+                assert before["status"] == "running" and before["attempts"] == 1 and before["token"], f"CRASH before mismatch: {before}"
+                killed_pid = child.pid
+                stop(kill=True)
+                assert child.returncode == -signal.SIGKILL
+                (root / "model-release-CRASH").touch()
             time.sleep(3.2)
             start()
             recovered = terminal(crashed["run_id"])
-            assert recovered["attempts"] == before["attempts"] + 1 and recovered["model_calls"] == 3 and recovered["tool_calls"] == 2
-            assert any(event["type"] == "recovering" for event in recovered["events"])
+            assert recovered["attempts"] == before["attempts"] + 1 and recovered["model_calls"] == 3 and recovered["tool_calls"] == 2, (
+                f"CRASH recovered mismatch: before={before} after={recovered}"
+            )
+            assert any(event["type"] == "recovering" for event in recovered["events"]), (
+                f"CRASH missing recovering event: {recovered['events']}"
+            )
             passed("SIGKILL, real expired SQL lease, production hook recovery", {
                 "killed_pid": killed_pid, "before": {
                     "status": before["status"], "attempts": before["attempts"],

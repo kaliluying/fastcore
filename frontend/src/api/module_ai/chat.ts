@@ -159,6 +159,8 @@ export const AiChatAPI = {
     session_id?: string | null;
     knowledge_base_ids?: number[];
     log_context_id?: string | null;
+    use_runtime_logs?: boolean | null;
+    allow_write_tools?: boolean;
   }) {
     return request<ApiResponse<AiChatResponse>>({
       url: `${API_PATH}/ai-chat`,
@@ -387,6 +389,8 @@ export interface AiChatResponse {
   }> | null;
   action: Record<string, unknown> | null;
   log_context_id?: string | null;
+  agent_run_id?: string | null;
+  status?: string | null;
 }
 
 export interface ChatSessionDetail {
