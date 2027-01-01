@@ -88,3 +88,5 @@ export function createChatTurnState() {
     isSessionCurrent,
   };
 }
+
+export type ChatTurnState = ReturnType<typeof createChatTurnState>;

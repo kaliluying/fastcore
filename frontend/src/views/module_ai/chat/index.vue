@@ -173,23 +173,16 @@ import {
   useSessionStorage,
   useWindowSize,
 } from "@vueuse/core";
-import { ElMessage, ElMessageBox } from "element-plus";
 import { Auth } from "@/utils/auth";
-import { isHttpError } from "@/utils/http";
-import type { ChatAgentApprovalDecision, ChatSession } from "@/api/module_ai/chat";
 import AiChatAPI from "@/api/module_ai/chat";
 import KnowledgeAPI, { type KnowledgeBase } from "@/api/module_ai/knowledge";
-import QualityAPI from "@/api/module_ai/quality";
 import UsagePanel from "@/views/module_ai/model-config/UsagePanel.vue";
-import type { ChatMessage, ChatCitation, ChatProcessStage, UploadedFile } from "./types";
-import {
-  applyAgentSseEvent,
-  hasMessagePendingApproval,
-  hydrateMessageFromAgentRun,
-  isRecord,
-  toChatCitations,
-} from "./components/chatAgentState";
-import { createChatTurnState, type ChatTurn } from "./components/chatTurnState";
+import type { ChatMessage, ChatCitation, UploadedFile } from "./types";
+import { hasMessagePendingApproval } from "./components/chatAgentState";
+import { createChatTurnState } from "./components/chatTurnState";
+import { useChatStream } from "./composables/useChatStream";
+import { useChatAgentActions } from "./composables/useChatAgentActions";
+import { useChatSessions } from "./composables/useChatSessions";
 import FaRuntimeLogReport from "./components/FaRuntimeLogReport.vue";
 import FaSidebar from "./components/FaSidebar.vue";
 import FaChatNavbar from "./components/FaChatNavbar.vue";
@@ -200,7 +193,7 @@ import FaCitationList from "@/views/module_ai/components/FaCitationList.vue";
 import FaAsyncState from "@/components/feedback/fa-async-state/index.vue";
 import { t } from "@/locales";
 
-// 状态
+// 核心状态
 const messages = ref<ChatMessage[]>([]);
 const usageOpen = ref(false);
 const turnState = createChatTurnState();
@@ -254,6 +247,7 @@ const activeLogResults = computed(() => {
 });
 const selectedCitation = ref<ChatCitation | null>(null);
 const isEvidenceDrawerOpen = ref(false);
+
 const elapsedSeconds = ref(0);
 let requestStartedAt = 0;
 const { pause: pauseElapsed, resume: resumeElapsed } = useIntervalFn(
@@ -276,284 +270,18 @@ watch(
   },
   { flush: "sync" }
 );
+
 const isCompactViewport = useMediaQuery("(max-width: 1024px)");
+const isMobileDrawerOpen = ref(false);
+const isMobileViewport = useMediaQuery("(max-width: 768px)");
 const chatWorkspaceRef = ref<HTMLElement>();
 const { top: chatTop } = useElementBounding(chatWorkspaceRef);
 const { height: viewportHeight } = useWindowSize();
 const workspaceHeight = computed(
   () => `${Math.max(280, viewportHeight.value - Math.max(0, chatTop.value) - 12)}px`
 );
-let pendingSelectionId: string | null = null;
-let selectionGeneration = 0;
 
-// 移动端抽屉
-const isMobileDrawerOpen = ref(false);
-const isMobileViewport = useMediaQuery("(max-width: 768px)");
-
-// ============ 消息处理 ============
-const applyStreamPayload = (
-  message: ChatMessage,
-  event: Record<string, unknown>,
-  turn: ChatTurn
-) => {
-  const type = typeof event.type === "string" ? event.type : "";
-  if (
-    type === "stage" &&
-    typeof event.stage === "string" &&
-    ["routing", "querying_logs", "analyzing", "retrieving", "reranking", "generating"].includes(
-      event.stage
-    )
-  ) {
-    processStage.value = event.stage as ChatProcessStage;
-  }
-
-  applyAgentSseEvent(message, event);
-
-  if (type === "approval_required") {
-    sessionHasPendingApproval.value = true;
-  }
-  if (type === "warning" && typeof event.message === "string") {
-    message.warning = event.message;
-  }
-  if (type === "error") {
-    message.errorCode = typeof event.error_code === "string" ? event.error_code : undefined;
-    if (
-      typeof event.retry_after === "number" &&
-      Number.isInteger(event.retry_after) &&
-      event.retry_after > 0
-    ) {
-      message.retryUntil = Date.now() + Math.min(event.retry_after, 60) * 1000;
-    }
-    if (event.error_code === "pending_approval_required") {
-      sessionHasPendingApproval.value = true;
-    }
-    failCurrentRequest(
-      turn,
-      typeof event.message === "string" && event.message
-        ? event.message
-        : t("ai.chatPage.generateFailed")
-    );
-  }
-  if (type === "done" || type === "cancelled") {
-    const doneStatus = typeof event.status === "string" ? event.status : "succeeded";
-    if (type === "done") {
-      if (typeof event.session_id === "string" && event.session_id) {
-        setCurrentSession(event.session_id);
-        message.sessionId = event.session_id;
-      }
-      if (typeof event.run_id === "string" && event.run_id) {
-        message.runId = event.run_id;
-      }
-      if (doneStatus === "awaiting_approval") {
-        sessionHasPendingApproval.value = true;
-      } else {
-        sessionHasPendingApproval.value = false;
-        let original = messages.value.find((item) => item.id === message.retryOf);
-        while (original) {
-          original.retriedMessageId = message.id;
-          original = messages.value.find((item) => item.id === original?.retryOf);
-        }
-      }
-    } else {
-      sessionHasPendingApproval.value = false;
-    }
-    message.loading = false;
-    message.stopped = type === "cancelled";
-    turnState.finishTurn(
-      turn,
-      type === "done" && doneStatus !== "awaiting_approval" ? "complete" : "idle"
-    );
-    if (type === "done") {
-      sidebarRef.value?.loadSessions();
-      mobileSidebarRef.value?.loadSessions();
-    }
-  }
-  chatMessagesRef.value?.scrollToBottom();
-};
-
-const handleStreamMessage = (turn: ChatTurn, data: string) => {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(data);
-  } catch {
-    return;
-  }
-  if (!isRecord(parsed) || !isCurrentLogin()) return;
-  if (!turnState.acceptsFrame(turn, parsed)) return;
-  const message = messages.value.find((item) => item.id === turn.messageId);
-  if (!message) return;
-  applyStreamPayload(message, parsed, turn);
-};
-
-const failCurrentRequest = (turn: ChatTurn, reason: string) => {
-  if (!turnState.finishTurn(turn, "error")) return;
-  const message = messages.value.find((item) => item.id === turn.messageId);
-  if (message) {
-    message.loading = false;
-    message.error = reason;
-  }
-  error.value = reason;
-};
-
-const haltActiveTurn = (turn: ChatTurn | null) => {
-  if (!turn) return;
-  const message = messages.value.find((item) => item.id === turn.messageId);
-  if (!message) return;
-  message.loading = false;
-  message.stopped = true;
-  if (
-    message.agentRunId &&
-    message.agentStatus &&
-    ["pending", "running"].includes(message.agentStatus) &&
-    typeof AiChatAPI.cancelAgentRun === "function"
-  ) {
-    const runId = message.agentRunId;
-    const sessionEpoch = turnState.getSessionEpoch();
-    void AiChatAPI.cancelAgentRun(runId)
-      .then(() => {
-        if (!isCurrentLogin() || !turnState.isSessionCurrent(sessionEpoch)) return;
-        if (!messages.value.includes(message)) return;
-        applyAgentSseEvent(message, {
-          type: "cancelled",
-          agent_run_id: runId,
-          message: t("ai.chatPage.agentCancelledNote"),
-        });
-      })
-      .catch(() => {
-        if (!isCurrentLogin() || !turnState.isSessionCurrent(sessionEpoch)) return;
-        if (!messages.value.includes(message)) return;
-        ElMessage.error(t("ai.diagnosticAgent.cancelUnconfirmed"));
-      });
-  }
-};
-
-const stopGeneration = () => {
-  haltActiveTurn(turnState.stop());
-};
-
-const invalidateSession = () => {
-  selectionGeneration += 1;
-  haltActiveTurn(turnState.invalidateSession());
-};
-
-const resumeAgentRunStream = async (message: ChatMessage, afterSeq: number) => {
-  const runId = message.agentRunId;
-  if (!runId || !isCurrentLogin() || typeof AiChatAPI.streamAgentRun !== "function") return;
-  error.value = "";
-  const resumeId = `resume-${runId}-${generateId()}`;
-  const turn = turnState.startTurn({
-    id: resumeId,
-    messageId: message.id,
-    runId,
-    isResume: true,
-    stage: "analyzing",
-  });
-  message.loading = true;
-  message.stopped = false;
-  message.error = undefined;
-  try {
-    await AiChatAPI.streamAgentRun(runId, afterSeq, turn.controller.signal, (data) =>
-      handleStreamMessage(turn, data)
-    );
-    if (turnState.isCurrentTurn(turn)) {
-      failCurrentRequest(turn, t("ai.chatPage.streamInterrupted"));
-    }
-  } catch (cause) {
-    if (turnState.isCurrentTurn(turn)) {
-      failCurrentRequest(
-        turn,
-        cause instanceof Error ? cause.message : t("ai.chatPage.sendFailed")
-      );
-    }
-  }
-};
-
-const handleDecideApproval = async (
-  messageId: string,
-  approvalId: string,
-  decision: ChatAgentApprovalDecision
-) => {
-  const message = messages.value.find((item) => item.id === messageId);
-  if (!message?.agentRunId || !isCurrentLogin() || message.decidingApprovalId) return;
-  if (decision === "approve" && message.approvalConflict) return;
-  const runId = message.agentRunId;
-  const sessionEpoch = turnState.getSessionEpoch();
-  message.decidingApprovalId = approvalId;
-  message.approvalError = undefined;
-  message.approvalConflict = false;
-  try {
-    await AiChatAPI.decideAgentApproval(runId, approvalId, decision);
-    if (!isCurrentLogin() || !turnState.isSessionCurrent(sessionEpoch)) return;
-    if (!messages.value.includes(message)) return;
-    sessionHasPendingApproval.value = false;
-    message.agentStatus = "running";
-    message.decidingApprovalId = undefined;
-    await resumeAgentRunStream(message, message.agentLastSeq || 0);
-  } catch (cause) {
-    if (!isCurrentLogin() || !turnState.isSessionCurrent(sessionEpoch)) return;
-    if (!messages.value.includes(message)) return;
-    message.decidingApprovalId = undefined;
-    message.approvalError =
-      isHttpError(cause) && cause.message
-        ? cause.message
-        : t("ai.diagnosticAgent.approvalUnconfirmed");
-    // 只有确定性的 4xx 业务拒绝才锁定批准，拒绝按钮保持可点击。
-    const status = isHttpError(cause)
-      ? ((cause.data as { status_code?: number } | undefined)?.status_code ?? cause.code)
-      : undefined;
-    message.approvalConflict = typeof status === "number" && status >= 400 && status < 500;
-  }
-};
-
-const handleCancelAgentRun = async (messageId: string) => {
-  const message = messages.value.find((item) => item.id === messageId);
-  if (!message?.agentRunId || !isCurrentLogin()) return;
-  const runId = message.agentRunId;
-  const sessionEpoch = turnState.getSessionEpoch();
-  if (turnState.activeTurnFor()?.messageId === messageId) {
-    turnState.stop();
-  }
-  try {
-    await AiChatAPI.cancelAgentRun(runId);
-    if (!isCurrentLogin() || !turnState.isSessionCurrent(sessionEpoch)) return;
-    applyAgentSseEvent(message, {
-      type: "cancelled",
-      agent_run_id: runId,
-      message: t("ai.chatPage.agentCancelledNote"),
-    });
-    message.loading = false;
-    message.stopped = true;
-    message.approvalError = undefined;
-    message.approvalConflict = false;
-    sessionHasPendingApproval.value = false;
-  } catch {
-    if (!isCurrentLogin() || !turnState.isSessionCurrent(sessionEpoch)) return;
-    ElMessage.error(t("ai.diagnosticAgent.cancelUnconfirmed"));
-  }
-};
-
-const showCitations = (messageId: string) => {
-  evidenceMessageId.value = messageId;
-  isEvidenceDrawerOpen.value = true;
-};
-
-const retryMessage = (messageId: string) => {
-  const message = messages.value.find((item) => item.id === messageId);
-  if (message?.retriedMessageId || (message?.retryUntil || 0) > Date.now()) return;
-  const request = message?.request;
-  if (request)
-    void handleSendMessage(
-      request.message,
-      request.files,
-      request.knowledgeBaseIds,
-      false,
-      messageId
-    );
-};
-
-/** 运行记录里的 citations 是后端 JSON，按 ChatCitation 形状收窄。 */
-const toCitations = toChatCitations;
-
+const generateId = () => Date.now().toString(36) + Math.random().toString(36).slice(2);
 const addMessage = (type: "user" | "assistant", content: string, files?: UploadedFile[]) => {
   messages.value.push({
     id: generateId(),
@@ -564,273 +292,81 @@ const addMessage = (type: "user" | "assistant", content: string, files?: Uploade
     files,
   });
 };
-
-const generateId = () => {
-  return Date.now().toString(36) + Math.random().toString(36).slice(2);
+const refreshSidebars = () => {
+  sidebarRef.value?.loadSessions();
+  mobileSidebarRef.value?.loadSessions();
 };
+const scrollToBottom = () => chatMessagesRef.value?.scrollToBottom();
+const clearDraft = (sentMessage: string) => chatInputRef.value?.clearDraft(sentMessage);
 
-// ============ 发送消息 ============
-const handleSendMessage = async (
-  message: string,
-  files?: UploadedFile[],
-  baseIds = selectedKnowledgeBaseIds.value,
-  clearInput = true,
-  retryOf?: string
-) => {
-  if (
-    (!message.trim() && !files?.length) ||
-    !isCurrentLogin() ||
-    switchingSession.value ||
-    restoreRequired.value ||
-    sending.value ||
-    files?.some((file) => file.status !== "ready")
-  )
-    return;
-  if (hasPendingApproval.value) {
-    ElMessage.warning(t("ai.chatPage.pendingApprovalBlocked"));
-    return;
-  }
-  error.value = "";
-  const knowledgeBaseIds = [...baseIds];
-  const question = message.trim() || t("ai.chatPage.attachmentQuestionFallback");
-  const requestId = generateId();
-  const assistantId = generateId();
-  addMessage("user", question, files);
-  messages.value.push({
-    id: assistantId,
-    type: "assistant",
-    content: "",
-    timestamp: Date.now(),
-    loading: true,
-    thinkingCollapsed: true,
-    citations: [],
-    request: { message: question, files, knowledgeBaseIds },
-    retryOf,
-  });
-  evidenceMessageId.value = assistantId;
-  const turn = turnState.startTurn({
-    id: requestId,
-    messageId: assistantId,
-    stage: "preparing",
-  });
-  const body = {
-    request_id: requestId,
-    message: question,
-    session_id: currentSessionId.value,
-    knowledge_base_ids: knowledgeBaseIds,
-    files: files?.map((file) => ({
-      name: file.name,
-      type: file.type,
-      size: file.size,
-      content: file.content,
-    })),
-  };
-  try {
-    await AiChatAPI.stream(
-      body,
-      turn.controller.signal,
-      (data) => handleStreamMessage(turn, data),
-      () => {
-        if (clearInput && turnState.isCurrentTurn(turn)) chatInputRef.value?.clearDraft(message);
-      }
-    );
-    if (turnState.isCurrentTurn(turn)) {
-      failCurrentRequest(turn, t("ai.chatPage.streamInterrupted"));
-    }
-    chatMessagesRef.value?.scrollToBottom();
-  } catch (cause) {
-    if (turnState.isCurrentTurn(turn)) {
-      failCurrentRequest(
-        turn,
-        cause instanceof Error ? cause.message : t("ai.chatPage.sendFailed")
-      );
-    }
-  }
-};
+// 组合流式对话、Agent 审批/取消、会话切换与恢复逻辑
+const {
+  haltActiveTurn,
+  stopGeneration,
+  resumeAgentRunStream,
+  handleSendMessage,
+  retryMessage,
+} = useChatStream({
+  messages,
+  turnState,
+  error,
+  currentSessionId,
+  setCurrentSession,
+  sessionHasPendingApproval,
+  hasPendingApproval,
+  switchingSession,
+  restoreRequired,
+  selectedKnowledgeBaseIds,
+  evidenceMessageId,
+  isCurrentLogin,
+  generateId,
+  addMessage,
+  refreshSidebars,
+  scrollToBottom,
+  clearDraft,
+});
 
-const isSuccessResponse = (responseData?: ApiResponse<unknown>) =>
-  responseData?.success === true || responseData?.code === 0 || responseData?.code === 200;
+const { handleDecideApproval, handleCancelAgentRun } = useChatAgentActions({
+  messages,
+  turnState,
+  sessionHasPendingApproval,
+  isCurrentLogin,
+  resumeAgentRunStream,
+});
 
-// ============ 会话操作 ============
-const handleSelectSession = async (
-  session: Pick<ChatSession, "id" | "session_id" | "title">,
-  restoring = false
-) => {
-  if (!isCurrentLogin()) return;
-  const sessionId = session.id || session.session_id;
-  if (!sessionId) {
-    ElMessage.error(t("ai.chatPage.missingSessionId"));
-    return;
-  }
-  const selection = ++selectionGeneration;
-  if (!switchingSession.value) haltActiveTurn(turnState.stop());
-  pendingSelectionId = sessionId;
-  switchingSession.value = true;
-  if (restoring) restoreRequired.value = true;
-  try {
-    const response = await AiChatAPI.getSessionDetail(sessionId);
-    if (selection !== selectionGeneration || !isCurrentLogin()) return;
-    const responseData = response.data;
-    if (!isSuccessResponse(responseData) || !responseData.data) {
-      if (!restoring)
-        ElMessage.error(
-          isSuccessResponse(responseData)
-            ? t("ai.chatPage.sessionNotFound")
-            : responseData?.msg || t("ai.chatPage.fetchSessionDetailFailed")
-        );
-      return;
-    }
+const {
+  invalidateSession,
+  resetPendingSelection,
+  handleSelectSession,
+  restoreSession,
+  handleNewSession,
+  handleDeleteSession,
+  handleClearChat,
+} = useChatSessions({
+  messages,
+  turnState,
+  error,
+  currentSessionId,
+  savedSession,
+  loginSession,
+  isCurrentLogin,
+  setCurrentSession,
+  restoreRequired,
+  switchingSession,
+  sessionHasPendingApproval,
+  evidenceMessageId,
+  selectedCitation,
+  isEvidenceDrawerOpen,
+  isMobileDrawerOpen,
+  addMessage,
+  haltActiveTurn,
+  resumeAgentRunStream,
+  scrollToBottom,
+});
 
-    const sessionData = responseData.data;
-    const runs = sessionData.runs || [];
-    const feedback = await QualityAPI.feedbackList({ session_id: sessionId, page_size: 100 }).catch(
-      () => null
-    );
-    if (selection !== selectionGeneration || !isCurrentLogin()) return;
-    turnState.invalidateSession();
-    setCurrentSession(sessionId);
-    restoreRequired.value = false;
-    sessionHasPendingApproval.value = Boolean(sessionData.has_pending_approval);
-    error.value = "";
-    messages.value = [];
-    let pendingResumeMessage: ChatMessage | null = null;
-    const feedbackByRun = new Map(
-      feedback?.data?.data?.items?.map((item) => [item.run_id, item]) ?? []
-    );
-
-    runs.forEach((run) => {
-      const runMessages = run.messages ?? [];
-      runMessages.forEach((msg) => {
-        if ((msg.role === "user" || msg.role === "assistant") && typeof msg.content === "string") {
-          addMessage(msg.role, msg.content);
-          const restored = messages.value[messages.value.length - 1];
-          if (restored) {
-            restored.citations = toCitations(msg.citations);
-            restored.sessionId = sessionId;
-            if (run.run_id) {
-              restored.runId = run.run_id;
-              restored.feedbackRating = feedbackByRun.get(run.run_id)?.rating;
-              restored.feedbackComment = feedbackByRun.get(run.run_id)?.comment;
-            }
-            if (msg.role === "assistant") {
-              const agentRun = msg.agent_run ?? run.agent_run;
-              if (agentRun) {
-                hydrateMessageFromAgentRun(restored, agentRun);
-              } else {
-                if (typeof msg.agent_run_id === "string" && msg.agent_run_id) {
-                  restored.agentRunId = msg.agent_run_id;
-                } else if (typeof run.agent_run_id === "string" && run.agent_run_id) {
-                  restored.agentRunId = run.agent_run_id;
-                }
-                if (msg.agent_status) restored.agentStatus = msg.agent_status;
-                else if (run.agent_status) restored.agentStatus = run.agent_status;
-                if (msg.agent_access_denied) {
-                  restored.agentAccessDenied = true;
-                  restored.agentAccessDeniedReason = msg.agent_access_denied_reason || undefined;
-                }
-              }
-              if (
-                restored.agentRunId &&
-                !restored.agentAccessDenied &&
-                restored.agentStatus &&
-                ["pending", "running"].includes(restored.agentStatus)
-              ) {
-                pendingResumeMessage = restored;
-              }
-              evidenceMessageId.value = restored.id;
-            }
-          }
-        }
-      });
-    });
-
-    isMobileDrawerOpen.value = false;
-    chatMessagesRef.value?.scrollToBottom();
-    if (!restoring)
-      ElMessage.success(
-        t("ai.chatPage.switchedSession", {
-          title: session.title || t("ai.chatPage.unnamedSession"),
-        })
-      );
-    const activeResumeTarget = pendingResumeMessage as ChatMessage | null;
-    if (
-      activeResumeTarget?.agentRunId &&
-      turnState.activeTurnFor()?.runId !== activeResumeTarget.agentRunId
-    ) {
-      void resumeAgentRunStream(activeResumeTarget, activeResumeTarget.agentLastSeq || 0);
-    }
-  } catch {
-    if (selection === selectionGeneration && isCurrentLogin()) {
-      if (!restoring) ElMessage.error(t("ai.chatPage.fetchSessionDetailFailed"));
-    }
-  } finally {
-    if (selection === selectionGeneration) {
-      pendingSelectionId = null;
-      switchingSession.value = false;
-    }
-  }
-};
-
-const restoreSession = () => {
-  const login = savedSession.value?.login;
-  const sessionId = savedSession.value?.sessionId;
-  if (
-    loginSession &&
-    isCurrentLogin() &&
-    login === loginSession &&
-    typeof sessionId === "string" &&
-    sessionId
-  ) {
-    void handleSelectSession({ id: sessionId, session_id: sessionId, title: null }, true);
-  }
-};
-
-const handleNewSession = () => {
-  invalidateSession();
-  pendingSelectionId = null;
-  switchingSession.value = false;
-  restoreRequired.value = false;
-  isMobileDrawerOpen.value = false;
-  error.value = "";
-  selectedCitation.value = null;
-  setCurrentSession(null);
-  sessionHasPendingApproval.value = false;
-  messages.value = [];
-  isEvidenceDrawerOpen.value = false;
-  ElMessage.success(t("ai.chatPage.newConversationStarted"));
-};
-
-const handleDeleteSession = (sessionId: string) => {
-  if (
-    currentSessionId.value !== sessionId &&
-    pendingSelectionId !== sessionId &&
-    !(restoreRequired.value && savedSession.value?.sessionId === sessionId)
-  )
-    return;
-
-  handleNewSession();
-};
-
-const handleClearChat = async () => {
-  try {
-    await ElMessageBox.confirm(
-      t("ai.chatPage.clearConfirmMessage"),
-      t("ai.chatPage.clearConfirmTitle"),
-      {
-        confirmButtonText: t("ai.common.confirm"),
-        cancelButtonText: t("ai.common.cancel"),
-        type: "warning",
-      }
-    );
-    invalidateSession();
-    pendingSelectionId = null;
-    switchingSession.value = false;
-    messages.value = [];
-    sessionHasPendingApproval.value = false;
-    ElMessage.success(t("ai.chatPage.chatCleared"));
-  } catch {
-    ElMessage.info(t("ai.chatPage.clearCancelled"));
-  }
+const showCitations = (messageId: string) => {
+  evidenceMessageId.value = messageId;
+  isEvidenceDrawerOpen.value = true;
 };
 
 const toggleSidebar = () => {
@@ -838,7 +374,6 @@ const toggleSidebar = () => {
     isMobileDrawerOpen.value = true;
     return;
   }
-
   isSidebarCollapsed.value = !isSidebarCollapsed.value;
   sidebarPanelSize.value = isSidebarCollapsed.value ? 64 : 220;
 };
@@ -873,8 +408,7 @@ onMounted(() => {
 });
 onUnmounted(() => {
   invalidateSession();
-  pendingSelectionId = null;
-  switchingSession.value = false;
+  resetPendingSelection();
 });
 // 返回缓存视图时，重新加载离开前尚未完成的会话恢复。
 onActivated(() => {
@@ -883,8 +417,7 @@ onActivated(() => {
 });
 onDeactivated(() => {
   invalidateSession();
-  pendingSelectionId = null;
-  switchingSession.value = false;
+  resetPendingSelection();
 });
 </script>
 

@@ -1,12 +1,10 @@
+"""Unified AI chat service orchestrating routing, context prep, streaming, and session CRUD."""
+
 from __future__ import annotations
 
-import json
-import re
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
-from copy import deepcopy
-from datetime import datetime
-from typing import Any, cast
+from typing import Any
 from uuid import uuid4
 
 from sqlalchemy import select
@@ -21,8 +19,7 @@ from app.plugin.module_ai.memory.public import MemoryService
 from app.plugin.module_ai.shared.runtime_logs import redact_log_text
 
 from . import rag
-from .crud import ChatSession, ChatSessionCRUD, run_identifier
-from .event_projection import APPROVAL_EVENT_STATUS, AgentEventProjection
+from .crud import ChatSession, ChatSessionCRUD
 from .memory_worker import wake_memory_worker
 from .model import ChatSessionModel
 from .model_config_service import (
@@ -50,297 +47,59 @@ from .schema import (
     ChatSessionQueryParam,
     ChatSessionUpdateSchema,
 )
-
-# 自动启用运行日志工具（仅超管）的意图识别规则：
-# - 中文故障/日志关键词；
-# - 英文词使用 ASCII 字母数字边界，既支持中英混排，又避免 catalog/login/blog/dialog/acid/log2 误命中；
-# - 常见异常类名按大驼峰匹配；
-# - HTTP 4xx/5xx 状态码排除前后数字/小数点及常见中文数量词单位（如“500 字”、“端口 5000”）。
-_RUNTIME_LOG_ZH_INTENT = re.compile(
-    r"日志|报错|异常|故障|崩溃|堆栈|调用栈|栈信息|超时|排查|告警|卡死|无响应|死锁|内存溢出|熔断|限流|状态码|链路追踪|"
-    r"(?:系统|服务|后端|接口|请求|运行|网络|连接|数据库|内部|网关|返回|出现|发生|分析|查[看询]?|最近|刚才|线上)错误|"
-    r"错误(?:信息|码|率|原因|详情)|"
-    r"(?:接口|请求|调用|连接|启动|执行|服务|系统|后端|登录|认证|鉴权|任务|查询|上传|保存|处理)失败|"
-    r"(?:服务|后端|系统|接口|进程|节点)挂了|拒绝连接|连不上|请求\s*id(?![A-Za-z0-9])",
-    re.IGNORECASE,
+from .service_formatting import (
+    _extract_messages,
+    _format_session_list_item,
+    _has_pending_approval_in_hydrated_run,
+    _unix_to_datetime,
+    format_session_data_with_deps,
 )
-_RUNTIME_LOG_EN_INTENT = re.compile(
-    r"(?<![A-Za-z0-9])(?:"
-    r"logs?|errors?|exceptions?|tracebacks?|stack[\s_-]?traces?|"
-    r"timeouts?|timed[\s_-]?out|crash(?:ed|es|ing)?|failed|failures?|"
-    r"warnings?|warn|critical|fatal|panic|stderr|oom|"
-    r"cid|request[\s_-]?id|trace[\s_-]?id|correlation[\s_-]?id|x-request-id|"
-    r"[45]xx|http[\s_-]?[45]\d{2}"
-    r")(?![A-Za-z0-9])",
-    re.IGNORECASE,
+from .service_routing import (
+    _RUNTIME_LOG_EN_INTENT,
+    _RUNTIME_LOG_STATUS_CODE_INTENT,
+    _RUNTIME_LOG_TYPE_NAME_INTENT,
+    _RUNTIME_LOG_ZH_INTENT,
+    _build_attachment_citations,
+    extract_action,
+    has_runtime_log_intent,
+    parse_action_from_response,
+    should_trigger_log_routing,
 )
-_RUNTIME_LOG_TYPE_NAME_INTENT = re.compile(
-    r"(?<![A-Za-z0-9])[A-Z][A-Za-z0-9]*(?:Error|Exception)(?![A-Za-z0-9])"
-)
-_RUNTIME_LOG_STATUS_CODE_INTENT = re.compile(
-    r"(?:(?:状态码|http|status|code)[\s:：=]*[45]\d{2}(?![A-Za-z0-9.])|"
-    r"(?<![A-Za-z0-9.])(?:401|403|404|408|422|429|500|502|503|504)"
-    r"(?![A-Za-z0-9.]|\s*[元块个字条万千百秒分时天米斤克倍%％]))",
-    re.IGNORECASE,
+from .service_streaming import (
+    collect_non_stream_response,
+    project_chat_query_events,
+    stream_agent_run_events,
 )
 
-def has_runtime_log_intent(message: str) -> bool:
-    """判断纯文本提问是否包含运行日志或故障排查意图。"""
-    text = (message or "").strip()
-    if not text:
-        return False
-    return bool(
-        _RUNTIME_LOG_ZH_INTENT.search(text)
-        or _RUNTIME_LOG_EN_INTENT.search(text)
-        or _RUNTIME_LOG_TYPE_NAME_INTENT.search(text)
-        or _RUNTIME_LOG_STATUS_CODE_INTENT.search(text)
-    )
-
-
-def should_trigger_log_routing(
-    *,
-    is_superuser: bool,
-    has_session_id: bool,
-    message: str,
-    explicit_log: bool = False,
-    has_knowledge_bases: bool = False,
-    has_files: bool = False,
-) -> bool:
-    """决定当前对话是否默认启用 query_runtime_logs 工具。
-
-    规则：
-    1. 显式传入 use_runtime_logs / log_query 时始终启用，由下游统一校验权限；
-    2. 非超管或无登录 session_id 时不启用；
-    3. 携带临时附件且未显式请求日志时跳过自动日志绑定（避免把日志附件误当线上日志）；
-    4. 其余超管提问（包括同时选择知识库的联合排查场景）按故障/日志意图启用。
-    """
-    if explicit_log:
-        return True
-    if not is_superuser or not has_session_id:
-        return False
-    if has_files:
-        return False
-    return has_runtime_log_intent(message)
-
-
-def _build_attachment_citations(files: list[dict[str, Any]] | None) -> list[dict[str, Any]]:
-    citations: list[dict[str, Any]] = []
-    for index, file in enumerate(files or [], 1):
-        if not isinstance(file, dict):
-            continue
-        raw = file.get("content") or file.get("text") or file.get("summary")
-        if not isinstance(raw, str) or not raw.strip():
-            continue
-        name = str(file.get("name") or file.get("filename") or f"file-{index}")
-        citations.append(
-            {
-                "id": str(index),
-                "title": name,
-                "snippet": rag._clip(raw.strip(), rag.MAX_DOCUMENT_CHARS),
-            }
-        )
-    return citations
-
-
-def _has_pending_approval_in_hydrated_run(agent_data: dict[str, Any] | None) -> bool:
-    if not isinstance(agent_data, dict):
-        return False
-    if agent_data.get("access_denied") or agent_data.get("status") != "awaiting_approval":
-        return False
-    approvals = agent_data.get("approvals")
-    if isinstance(approvals, list) and approvals:
-        return any(isinstance(item, dict) and item.get("status") == "pending" for item in approvals)
-    return True
+__all__ = [
+    "ChatService",
+    "KeywordKnowledgeRetriever",
+    "_RUNTIME_LOG_EN_INTENT",
+    "_RUNTIME_LOG_STATUS_CODE_INTENT",
+    "_RUNTIME_LOG_TYPE_NAME_INTENT",
+    "_RUNTIME_LOG_ZH_INTENT",
+    "_build_attachment_citations",
+    "_extract_messages",
+    "_format_session_data",
+    "_format_session_list_item",
+    "_has_pending_approval_in_hydrated_run",
+    "_unix_to_datetime",
+    "accessible_knowledge_base_ids",
+    "agent_public",
+    "has_runtime_log_intent",
+    "load_runtime_chat_model_config",
+    "should_trigger_log_routing",
+    "wake_memory_worker",
+]
 
 
 async def _format_session_data(session: ChatSession, auth: AuthSchema | None = None) -> dict[str, Any]:
-    session_dict = session.to_dict()
-    session_data = session_dict.get("session_data") or {}
-    runs = session_dict.get("runs") or []
-    has_pending_approval = False
-    if auth:
-        runs = deepcopy(runs)
-        agent_run_ids = [
-            str(run["agent_run_id"])
-            for run in runs
-            if isinstance(run, dict) and isinstance(run.get("agent_run_id"), str) and run["agent_run_id"]
-        ]
-        hydrated_runs: dict[str, dict[str, Any]] = {}
-        if agent_run_ids and getattr(auth, "db", None) is not None and getattr(auth, "user", None) is not None:
-            hydrated_runs = await agent_public.hydrate_agent_runs_for_session(
-                auth,
-                session.session_id,
-                run_ids=agent_run_ids,
-            )
-
-        citation_access: dict[tuple[int, ...], bool] = {}
-        for run in runs:
-            if not isinstance(run, dict):
-                continue
-            run["run_id"] = run_identifier(run)
-            agent_run_id = run.get("agent_run_id")
-            agent_data = hydrated_runs.get(agent_run_id) if isinstance(agent_run_id, str) else None
-            if agent_data is not None:
-                run["agent_run"] = agent_data
-                run["agent_status"] = agent_data.get("status")
-                if _has_pending_approval_in_hydrated_run(agent_data):
-                    has_pending_approval = True
-
-            for message in run.get("messages", []) or []:
-                if not isinstance(message, dict):
-                    continue
-                if message.get("role") == "assistant" and isinstance(agent_run_id, str) and agent_run_id:
-                    message["agent_run_id"] = agent_run_id
-                    if agent_data is not None:
-                        message["agent_status"] = agent_data.get("status")
-                        message["agent_run"] = agent_data
-                        if agent_data.get("access_denied"):
-                            message["content"] = ""
-                            message["citations"] = []
-                            message["agent_access_denied"] = True
-                            message["agent_access_denied_reason"] = agent_data.get("access_denied_reason")
-                            continue
-                        message["agent_access_denied"] = False
-                        if run.get("contains_runtime_logs") or not message.get("content"):
-                            message["content"] = agent_data.get("result") or ""
-                        if agent_data.get("citations") and (
-                            run.get("contains_runtime_logs") or not message.get("citations")
-                        ):
-                            message["citations"] = list(agent_data["citations"])
-                        continue
-                    if run.get("contains_runtime_logs"):
-                        message["content"] = ""
-                        message["citations"] = []
-                        message["agent_access_denied"] = True
-                        message["agent_access_denied_reason"] = "关联的运行日志诊断记录不可访问"
-                        continue
-
-                citations = message.get("citations", []) or []
-                base_ids = list(
-                    {
-                        citation["knowledge_base_id"]
-                        for citation in citations
-                        if isinstance(citation, dict) and citation.get("knowledge_base_id")
-                    }
-                )
-                access_key = tuple(sorted(base_ids))
-                if access_key not in citation_access:
-                    try:
-                        await accessible_knowledge_base_ids(
-                            auth.model_copy(update={"check_data_scope": True}),
-                            base_ids,
-                        )
-                        citation_access[access_key] = True
-                    except CustomException:
-                        citation_access[access_key] = False
-                if not citation_access[access_key]:
-                    message["citations"] = []
-        session_dict["runs"] = runs
-    messages = _extract_messages(runs)
-    for msg in messages:
-        created_at = msg.pop("created_at", None)
-        msg["created_time"] = _unix_to_datetime(created_at)
-    session_name = session_data.get("session_name") if session_data else None
-
-    result: dict[str, Any] = {
-        **session_dict,
-        "id": session_dict.get("session_id"),
-        "title": session_name or session_dict.get("session_id", "")[:8] or "未命名会话",
-        "created_time": _unix_to_datetime(session_dict.get("created_at")),
-        "updated_time": _unix_to_datetime(session_dict.get("updated_at")),
-        "message_count": len(messages),
-        "messages": messages,
-        "has_pending_approval": has_pending_approval,
-    }
-
-    result["team_name"] = None
-    summary = session_dict.get("summary")
-    if summary:
-        result["summary"] = summary.get("summary") if isinstance(summary, dict) else str(summary)
-    return result
-
-
-def _unix_to_datetime(timestamp: int | None) -> str | None:
-    if timestamp is None:
-        return None
-    try:
-        return datetime.fromtimestamp(timestamp).strftime("%Y-%m-%d %H:%M:%S")
-    except (ValueError, TypeError, OSError):
-        return None
-
-
-def _extract_messages(runs: list[dict[str, Any]]) -> list[dict[str, Any]]:
-    messages: list[dict[str, Any]] = []
-    for run in runs or []:
-        if not isinstance(run, dict):
-            continue
-        run_id = run_identifier(run)
-        created_at = run.get("created_at")
-        for index, msg in enumerate(run.get("messages", []) or []):
-            if not isinstance(msg, dict):
-                continue
-            role = msg.get("role")
-            if role in ("user", "assistant"):
-                entry: dict[str, Any] = {
-                    # 旧记录的 runs 只有消息内容，用 run 级信息补出稳定 id 与时间。
-                    "id": msg.get("id") or f"{run_id}-{index}",
-                    "run_id": run_id,
-                    "role": role,
-                    "content": msg.get("content", ""),
-                    "created_at": msg.get("created_at") or created_at,
-                    "citations": msg.get("citations", []),
-                }
-                if role == "assistant":
-                    for extra_key in (
-                        "agent_run_id",
-                        "agent_status",
-                        "agent_run",
-                        "agent_access_denied",
-                        "agent_access_denied_reason",
-                    ):
-                        if extra_key in msg:
-                            entry[extra_key] = msg[extra_key]
-                messages.append(entry)
-    return messages
-
-
-def _format_session_list_item(session: ChatSession, *, has_pending_approval: bool = False) -> dict[str, Any]:
-    """会话列表轻量投影：跳过全量 Agent 事件/审批/引用水合，避免 N+1 查询风暴。"""
-    session_dict = session.to_dict()
-    session_data = session_dict.get("session_data") or {}
-    raw_runs = session_dict.get("runs") or []
-    safe_runs: list[dict[str, Any]] = []
-    message_count = 0
-    for run in raw_runs:
-        if not isinstance(run, dict):
-            continue
-        run_copy = {key: value for key, value in run.items() if key != "messages"}
-        safe_messages: list[dict[str, Any]] = []
-        for msg in run.get("messages", []) or []:
-            if not isinstance(msg, dict):
-                continue
-            if msg.get("role") in ("user", "assistant"):
-                message_count += 1
-            safe_messages.append({key: value for key, value in msg.items() if key != "citations"})
-        run_copy["messages"] = safe_messages
-        safe_runs.append(run_copy)
-    session_dict["runs"] = safe_runs
-    session_name = session_data.get("session_name") if session_data else None
-    result: dict[str, Any] = {
-        **session_dict,
-        "id": session_dict.get("session_id"),
-        "title": session_name or session_dict.get("session_id", "")[:8] or "未命名会话",
-        "created_time": _unix_to_datetime(session_dict.get("created_at")),
-        "updated_time": _unix_to_datetime(session_dict.get("updated_at")),
-        "message_count": message_count,
-        "messages": [],
-        "has_pending_approval": has_pending_approval,
-        "team_name": None,
-    }
-    summary = session_dict.get("summary")
-    if summary:
-        result["summary"] = summary.get("summary") if isinstance(summary, dict) else str(summary)
-    return result
+    return await format_session_data_with_deps(
+        session,
+        auth,
+        hydrate_agent_runs_fn=agent_public.hydrate_agent_runs_for_session,
+        accessible_kb_ids_fn=accessible_knowledge_base_ids,
+    )
 
 
 class ChatService:
@@ -430,189 +189,39 @@ class ChatService:
                 await db.rollback()
 
             chat_run_id = uuid4().hex
-            agent_run_id: str | None = None
-            has_log_tool = use_runtime_logs
-            has_write_tools = False
-            memory_eligible = False
-            projection = AgentEventProjection(agent_run_id=None, structured=structured, started_stage="preparing")
-
+            events = agent_public.create_and_stream_chat_agent(
+                self.auth,
+                message=query.message,
+                request_id=query.request_id,
+                chat_session_id=active_session_id,
+                chat_run_id=chat_run_id,
+                knowledge_base_ids=knowledge_base_ids,
+                use_runtime_logs=use_runtime_logs,
+                allow_write_tools=query.allow_write_tools,
+                session_history=session_history,
+                files=query.files,
+                builtin_nav_context=builtin_nav_context,
+                user_profile=user_profile,
+                memories=relevant_memories,
+                auto_load_memories=False,
+                extra_user_hint=extra_user_hint,
+            )
             async with aclosing(
-                agent_public.create_and_stream_chat_agent(
-                    self.auth,
-                    message=query.message,
-                    request_id=query.request_id,
-                    chat_session_id=active_session_id,
+                project_chat_query_events(
+                    events=events,
+                    structured=structured,
+                    query_message=query.message,
                     chat_run_id=chat_run_id,
-                    knowledge_base_ids=knowledge_base_ids,
-                    use_runtime_logs=use_runtime_logs,
-                    allow_write_tools=query.allow_write_tools,
-                    session_history=session_history,
-                    files=query.files,
-                    builtin_nav_context=builtin_nav_context,
-                    user_profile=user_profile,
-                    memories=relevant_memories,
-                    auto_load_memories=False,
-                    extra_user_hint=extra_user_hint,
+                    active_session_id=active_session_id,
+                    initial_use_runtime_logs=use_runtime_logs,
+                    attachment_citations=attachment_citations,
+                    crud=crud,
+                    get_db=self._get_db,
+                    on_memory_enqueued=self._trigger_memory_extraction,
                 )
-            ) as events:
-                async for raw_event in events:
-                    event_type = projection.observe(raw_event)
-
-                    if event_type == "run_created":
-                        agent_run_id = str(raw_event.get("agent_run_id") or raw_event.get("run_id") or "")
-                        projection.agent_run_id = agent_run_id
-                        has_log_tool = bool(raw_event.get("has_log_tool", use_runtime_logs))
-                        has_write_tools = bool(raw_event.get("has_write_tools", False))
-                        memory_eligible = bool(raw_event.get("memory_eligible", False))
-                        if structured:
-                            yield {
-                                "type": "agent_run",
-                                "agent_run_id": agent_run_id,
-                                "run_id": chat_run_id,
-                                "session_id": active_session_id,
-                                "status": raw_event.get("status", "pending"),
-                                "mode": raw_event.get("mode", "chat_agent"),
-                                "use_runtime_logs": has_log_tool,
-                                "memory_eligible": memory_eligible,
-                            }
-                            if attachment_citations and not has_log_tool:
-                                projection.last_emitted_citations = list(attachment_citations)
-                                yield {"type": "citations", "citations": list(attachment_citations)}
-                        continue
-
-                    if event_type in {"started", "recovering"}:
-                        for event in projection.stage_events(raw_event, event_type):
-                            yield event
-                        continue
-
-                    if event_type == "model_call":
-                        for event in projection.stage_events(raw_event, event_type):
-                            yield event
-                        continue
-
-                    if event_type == "tool_started":
-                        tool_data = raw_event.get("data") or {}
-                        tool_name = str(tool_data.get("name") or "")
-                        if tool_name == "query_runtime_logs":
-                            has_log_tool = True
-                            memory_eligible = False
-                        for event in projection.tool_started(raw_event):
-                            yield event
-                        continue
-
-                    if event_type == "tool_completed":
-                        for event in projection.tool_completed(raw_event):
-                            yield event
-                        continue
-
-                    if event_type == "analysis":
-                        for event in projection.analysis_events(raw_event):
-                            yield event
-                        continue
-
-                    if event_type == "chunk":
-                        for event in projection.chunk_events(raw_event):
-                            yield event
-                        continue
-
-                    if event_type == "approval_required":
-                        memory_eligible = False
-                        has_write_tools = True
-                        approval_event = projection.approval_required_event(raw_event)
-                        if approval_event is not None:
-                            yield approval_event
-                        if crud is not None:
-                            saved = await crud.append_run_crud(
-                                session_id=active_session_id,
-                                message=query.message,
-                                response="",
-                                citations=None,
-                                langsmith_run_id=raw_event.get("langsmith_run_id"),
-                                run_id=chat_run_id,
-                                agent_run_id=agent_run_id,
-                                agent_status="awaiting_approval",
-                                contains_runtime_logs=has_log_tool,
-                                enqueue_memory=False,
-                            )
-                            if saved is False:
-                                raise CustomException(msg="保存审批状态失败")
-                            db = self._get_db()
-                            if db is not None:
-                                await db.commit()
-                        if structured:
-                            yield projection.done_event(
-                                "awaiting_approval",
-                                session_id=active_session_id,
-                                run_id=chat_run_id,
-                            )
-                        return
-
-                    if event_type in APPROVAL_EVENT_STATUS:
-                        for event in projection.approval_resolved_events(raw_event, event_type):
-                            yield event
-                        continue
-
-                    if event_type == "succeeded":
-                        final_result = projection.succeeded_result(raw_event, use_streamed_chunks=True)
-                        final_citations = projection.succeeded_citations(
-                            raw_event, attachment_citations if not has_log_tool else []
-                        )
-
-                        if not final_result.strip():
-                            yield projection.empty_result_event(
-                                "AI 服务没有返回内容，请检查模型配置后重试。"
-                            )
-                            return
-
-                        if not projection.streamed_final_chunks:
-                            yield projection.final_chunk_event(final_result)
-                        for event in projection.final_citation_events(final_citations, dedupe=True):
-                            yield event
-
-                        if crud is not None:
-                            can_enqueue_memory = memory_eligible and not has_log_tool and not has_write_tools
-                            saved = await crud.append_run_crud(
-                                session_id=active_session_id,
-                                message=query.message,
-                                response=final_result,
-                                citations=final_citations if (structured and not has_log_tool) else None,
-                                langsmith_run_id=raw_event.get("langsmith_run_id"),
-                                run_id=chat_run_id,
-                                agent_run_id=agent_run_id,
-                                agent_status="succeeded",
-                                contains_runtime_logs=has_log_tool,
-                                enqueue_memory=can_enqueue_memory,
-                            )
-                            if saved is False:
-                                raise CustomException(msg="保存回答失败")
-                            db = self._get_db()
-                            if db is not None:
-                                await db.commit()
-                            if bool(getattr(crud, "enqueued_memory_job", False)):
-                                self._trigger_memory_extraction()
-
-                        if structured:
-                            yield projection.done_event(
-                                "succeeded",
-                                session_id=active_session_id,
-                                run_id=crud.last_run_id if crud is not None else chat_run_id,
-                                result=final_result,
-                                citations=final_citations,
-                            )
-                        return
-
-                    if event_type == "failed":
-                        yield projection.failed_event(
-                            raw_event,
-                            data_keys=("error_code", "retry_after", "status_code", "code"),
-                            default_message="处理请求或保存回答失败，请稍后重试。",
-                        )
-                        return
-
-                    if event_type == "cancelled":
-                        for event in projection.cancelled_events(raw_event):
-                            yield event
-                        return
+            ) as projected:
+                async for item in projected:
+                    yield item
         except CustomException as exc:
             db = self._get_db()
             if db is not None:
@@ -637,139 +246,19 @@ class ChatService:
         self, run_id: str, *, after_seq: int = 0
     ) -> AsyncGenerator[dict[str, Any], None]:
         """重放并实时跟随单个 Agent 任务事件流，用于审批后恢复续流与断线重连。"""
-        projection = AgentEventProjection(
-            agent_run_id=run_id,
-            structured=True,
-            started_stage="analyzing",
-            last_seq=max(0, after_seq),
-        )
-
         async with aclosing(
-            agent_public.stream_agent_events(self.auth, run_id, after_seq=after_seq)
-        ) as events:
-            async for raw_event in events:
-                event_type = projection.observe(raw_event)
-
-                if event_type in {"started", "recovering"}:
-                    for event in projection.stage_events(raw_event, event_type):
-                        yield event
-                    continue
-
-                if event_type == "model_call":
-                    for event in projection.stage_events(raw_event, event_type):
-                        yield event
-                    continue
-
-                if event_type == "tool_started":
-                    for event in projection.tool_started(raw_event):
-                        yield event
-                    continue
-
-                if event_type == "tool_completed":
-                    for event in projection.tool_completed(raw_event):
-                        yield event
-                    continue
-
-                if event_type == "analysis":
-                    for event in projection.analysis_events(raw_event):
-                        yield event
-                    continue
-
-                if event_type == "chunk":
-                    for event in projection.chunk_events(raw_event):
-                        yield event
-                    continue
-
-                if event_type == "approval_required":
-                    approval_event = projection.approval_required_event(raw_event)
-                    if approval_event is not None:
-                        yield approval_event
-                    yield projection.done_event(
-                        "awaiting_approval",
-                        session_id=raw_event.get("chat_session_id"),
-                        run_id=raw_event.get("chat_run_id"),
-                    )
-                    return
-
-                if event_type in APPROVAL_EVENT_STATUS:
-                    for event in projection.approval_resolved_events(raw_event, event_type):
-                        yield event
-                    continue
-
-                if event_type == "succeeded":
-                    final_result = projection.succeeded_result(raw_event, use_streamed_chunks=False)
-                    final_citations = projection.succeeded_citations(raw_event, [])
-                    if not final_result.strip():
-                        yield cast(
-                            "dict[str, Any]",
-                            projection.empty_result_event("AI 服务没有返回内容，请检查模型配置后重试。"),
-                        )
-                        return
-                    chat_session_id = raw_event.get("chat_session_id")
-                    use_runtime_logs = bool(raw_event.get("use_runtime_logs"))
-                    if chat_session_id and self._should_persist_session():
-                        changed = await ChatSessionCRUD(self.auth).update_agent_run_crud(
-                            session_id=str(chat_session_id),
-                            agent_run_id=run_id,
-                            agent_status="succeeded",
-                            response=final_result,
-                            citations=final_citations if not use_runtime_logs else None,
-                            langsmith_run_id=raw_event.get("langsmith_run_id"),
-                            contains_runtime_logs=use_runtime_logs,
-                        )
-                        db = self._get_db()
-                        if changed and db is not None:
-                            await db.commit()
-                    if not projection.streamed_final_chunks:
-                        yield cast("dict[str, Any]", projection.final_chunk_event(final_result))
-                    for event in projection.final_citation_events(final_citations, dedupe=False):
-                        yield event
-                    yield projection.done_event(
-                        "succeeded",
-                        session_id=chat_session_id,
-                        run_id=raw_event.get("chat_run_id"),
-                        result=final_result,
-                        citations=list(final_citations),
-                    )
-                    return
-
-                if event_type == "failed":
-                    chat_session_id = raw_event.get("chat_session_id")
-                    if chat_session_id and self._should_persist_session():
-                        changed = await ChatSessionCRUD(self.auth).update_agent_run_crud(
-                            session_id=str(chat_session_id),
-                            agent_run_id=run_id,
-                            agent_status="failed",
-                            contains_runtime_logs=bool(raw_event.get("use_runtime_logs")),
-                        )
-                        db = self._get_db()
-                        if changed and db is not None:
-                            await db.commit()
-                    yield cast(
-                        "dict[str, Any]",
-                        projection.failed_event(
-                            raw_event,
-                            data_keys=("error_code", "retry_after"),
-                            default_message="任务执行失败",
-                        ),
-                    )
-                    return
-
-                if event_type == "cancelled":
-                    chat_session_id = raw_event.get("chat_session_id")
-                    if chat_session_id and self._should_persist_session():
-                        changed = await ChatSessionCRUD(self.auth).update_agent_run_crud(
-                            session_id=str(chat_session_id),
-                            agent_run_id=run_id,
-                            agent_status="cancelled",
-                            contains_runtime_logs=bool(raw_event.get("use_runtime_logs")),
-                        )
-                        db = self._get_db()
-                        if changed and db is not None:
-                            await db.commit()
-                    for event in projection.cancelled_events(raw_event):
-                        yield event
-                    return
+            stream_agent_run_events(
+                auth=self.auth,
+                run_id=run_id,
+                after_seq=after_seq,
+                stream_events_fn=agent_public.stream_agent_events,
+                crud_cls=ChatSessionCRUD,
+                should_persist=self._should_persist_session(),
+                get_db=self._get_db,
+            )
+        ) as projected:
+            async for event in projected:
+                yield event
 
     async def chat_non_stream(
         self,
@@ -789,92 +278,10 @@ class ChatService:
             use_runtime_logs=use_runtime_logs,
             allow_write_tools=allow_write_tools,
         )
-        chunks: list[str] = []
-        current_model_call: int | None = None
-        function_calls: list[dict[str, Any]] = []
-        done_event: dict[str, Any] | None = None
-        approval_summary: str | None = None
-
-        async for event in self.chat_query(query, structured=True):
-            if not isinstance(event, dict):
-                continue
-            event_type = event.get("type")
-            if event_type == "error":
-                status_code = int(event.get("status_code") or 500)
-                code = int(event.get("code") or 10000)
-                err_data: dict[str, Any] = {}
-                if isinstance(event.get("error_code"), str):
-                    err_data["error_code"] = event["error_code"]
-                retry_after_header: str | None = None
-                raw_retry_after = event.get("Retry-After")
-                if raw_retry_after is None:
-                    raw_retry_after = event.get("retry_after")
-                if raw_retry_after is not None:
-                    retry_after_header = str(raw_retry_after)
-                    err_data["Retry-After"] = retry_after_header
-                if "retry_after" in event and event["retry_after"] is not None:
-                    err_data["retry_after"] = event["retry_after"]
-                headers = {"Retry-After": retry_after_header} if retry_after_header is not None else None
-                raise CustomException(
-                    msg=str(event.get("message") or "抱歉，处理您的请求时出现错误，请稍后重试。"),
-                    code=code,
-                    status_code=status_code,
-                    data=err_data or None,
-                    headers=headers,
-                )
-            if event_type == "tool_started":
-                tool_data = event.get("data") or {}
-                function_calls.append(
-                    {
-                        "name": str(tool_data.get("name") or ""),
-                        "arguments": tool_data.get("arguments") or {},
-                    }
-                )
-            elif event_type == "approval_required":
-                approval_summary = str(event.get("message") or "需要批准写操作后继续执行")
-            elif event_type == "chunk":
-                model_call = event.get("model_call")
-                if model_call != current_model_call:
-                    chunks = []
-                    current_model_call = model_call
-                chunks.append(str(event.get("content") or ""))
-            elif event_type == "done":
-                done_event = event
-
-        if done_event is None:
-            raise CustomException(
-                msg="AI 服务没有返回内容，请检查模型配置后重试。",
-                status_code=502,
-                data={"error_code": "model_empty_response"},
-            )
-
-        status = str(done_event.get("status") or "succeeded")
-        if status == "awaiting_approval":
-            response_text = approval_summary or "需要批准写操作后继续执行"
-            return {
-                "response": response_text,
-                "session_id": str(done_event.get("session_id") or ""),
-                "function_calls": function_calls or None,
-                "action": None,
-                "agent_run_id": done_event.get("agent_run_id"),
-                "status": "awaiting_approval",
-            }
-
-        response_text = str(done_event.get("result") or "".join(chunks))
-        if not response_text.strip():
-            raise CustomException(
-                msg="AI 服务没有返回内容，请检查模型配置后重试。",
-                status_code=502,
-                data={"error_code": "model_empty_response"},
-            )
-        return {
-            "response": response_text,
-            "session_id": str(done_event.get("session_id") or ""),
-            "function_calls": function_calls or None,
-            "action": self._extract_action(response_text),
-            "agent_run_id": done_event.get("agent_run_id"),
-            "status": status,
-        }
+        return await collect_non_stream_response(
+            self.chat_query(query, structured=True),
+            extract_action_fn=self._extract_action,
+        )
 
     async def _build_log_filter_hint(self, query: ChatQuerySchema) -> str | None:
         if query.log_query is None:
@@ -994,44 +401,11 @@ class ChatService:
 
     @staticmethod
     def _extract_action(response_text: str) -> dict[str, Any] | None:
-        try:
-            text = response_text.strip()
-            if text.startswith("{") and text.endswith("}"):
-                return json.loads(text)
-            if "```json" in text:
-                json_start = text.find("```json") + 7
-                json_end = text.find("```", json_start)
-                if json_end > json_start:
-                    action = json.loads(text[json_start:json_end].strip())
-                    return action if isinstance(action, dict) else None
-        except (json.JSONDecodeError, Exception):
-            pass
-        return ChatService._parse_action_from_response(response_text)
+        return extract_action(response_text)
 
     @staticmethod
     def _parse_action_from_response(response_text: str) -> dict[str, Any] | None:
-        route_config = {
-            "用户管理": {"path": "/system/user", "name": "用户管理"},
-            "角色管理": {"path": "/system/role", "name": "角色管理"},
-            "菜单管理": {"path": "/system/menu", "name": "菜单管理"},
-            "系统日志": {"path": "/system/log", "name": "系统日志"},
-        }
-        navigation_keywords = ["跳转", "打开", "进入", "前往", "去", "浏览", "查看"]
-        if not any(keyword in response_text for keyword in navigation_keywords):
-            return None
-        for page_name, route_info in route_config.items():
-            if page_name in response_text:
-                return {"type": "navigate", **route_info}
-        keyword_mapping = {
-            "用户": route_config["用户管理"],
-            "角色": route_config["角色管理"],
-            "菜单": route_config["菜单管理"],
-            "日志": route_config["系统日志"],
-        }
-        for keyword, route_info in keyword_mapping.items():
-            if keyword in response_text:
-                return {"type": "navigate", **route_info}
-        return None
+        return parse_action_from_response(response_text)
 
     async def get_session(self, session_id: str) -> dict[str, Any] | None:
         session = await ChatSessionCRUD(self.auth).get_by_id_crud(session_id=session_id)
