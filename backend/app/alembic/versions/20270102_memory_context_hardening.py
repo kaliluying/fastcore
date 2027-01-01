@@ -3,7 +3,7 @@
 import sqlalchemy as sa
 from alembic import op
 
-revision = "20270102_memory_context_hardening"
+revision = "20270102_memory_ctx_hardening"
 down_revision = "20270101_agent_hardening"
 branch_labels = None
 depends_on = None
@@ -15,15 +15,18 @@ def upgrade() -> None:
     table_names = set(inspector.get_table_names())
 
     if "ai_agent_run" in table_names:
-        columns = {column["name"] for column in inspector.get_columns("ai_agent_run")}
-        if "allow_write_tools" in columns:
-            with op.batch_alter_table("ai_agent_run") as batch_op:
-                batch_op.alter_column(
-                    "allow_write_tools",
-                    existing_type=sa.Boolean(),
-                    existing_nullable=False,
-                    server_default=sa.false(),
-                )
+        columns = {column["name"]: column for column in inspector.get_columns("ai_agent_run")}
+        allow_col = columns.get("allow_write_tools")
+        if allow_col is not None:
+            current_default = str(allow_col.get("default") or "").strip().strip("'\"()").lower()
+            if current_default not in {"0", "false"}:
+                with op.batch_alter_table("ai_agent_run") as batch_op:
+                    batch_op.alter_column(
+                        "allow_write_tools",
+                        existing_type=sa.Boolean(),
+                        existing_nullable=False,
+                        server_default=sa.false(),
+                    )
 
     if "ai_memory_extraction_job" in table_names:
         columns = {column["name"] for column in inspector.get_columns("ai_memory_extraction_job")}

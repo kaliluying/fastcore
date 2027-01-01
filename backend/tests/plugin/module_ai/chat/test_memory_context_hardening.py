@@ -603,7 +603,30 @@ async def test_memory_service_rejects_duplicate_key_enforces_limit_and_returns_d
         assert await crud.delete_crud([m1["id"]]) == 1
 
 
-# ── Alembic 20270102_memory_context_hardening 往返验证 ──
+# ── Alembic 20270102_memory_ctx_hardening 往返与长度守卫验证 ──
+
+
+def test_all_alembic_revisions_fit_mysql_version_num_limit():
+    """防止 revision ID 超过 Alembic 默认 VARCHAR(32) 导致 MySQL 升级报 1406。"""
+    import ast
+
+    versions_dir = Path(__file__).resolve().parents[4] / "app" / "alembic" / "versions"
+    checked = 0
+    too_long: list[tuple[str, str, int]] = []
+    for path in sorted(versions_dir.glob("*.py")):
+        if path.name == "__init__.py":
+            continue
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        for node in tree.body:
+            if isinstance(node, ast.Assign):
+                for target in node.targets:
+                    if isinstance(target, ast.Name) and target.id == "revision" and isinstance(node.value, ast.Constant):
+                        rev = str(node.value.value)
+                        checked += 1
+                        if len(rev) > 32:
+                            too_long.append((path.name, rev, len(rev)))
+    assert checked > 0
+    assert too_long == [], f"存在超过 32 字符的 Alembic revision: {too_long}"
 
 
 def test_alembic_memory_context_hardening_roundtrip(tmp_path: Path):
@@ -613,6 +636,8 @@ def test_alembic_memory_context_hardening_roundtrip(tmp_path: Path):
     assert spec and spec.loader
     mod = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(mod)
+    assert mod.revision == "20270102_memory_ctx_hardening"
+    assert len(mod.revision) <= 32
 
     engine = create_engine(f"sqlite:///{tmp_path / 'mig_20270102.db'}")
     try:
@@ -624,6 +649,8 @@ def test_alembic_memory_context_hardening_roundtrip(tmp_path: Path):
                 "CREATE TABLE ai_memory_extraction_job (id INTEGER PRIMARY KEY, run_id VARCHAR(64) NOT NULL)"
             )
             mod.op = Operations(MigrationContext.configure(conn))
+            mod.upgrade()
+            # 幂等重跑验证（模拟 MySQL DDL 非事务执行后重试）
             mod.upgrade()
             job_cols = {row[1] for row in conn.exec_driver_sql("PRAGMA table_info(ai_memory_extraction_job)")}
             assert "created_at" in job_cols

@@ -603,7 +603,7 @@ def test_alembic_single_head_and_parent_child_revision() -> None:
     script = ScriptDirectory.from_config(cfg)
     heads = script.get_heads()
     assert len(heads) == 1
-    assert heads[0] == "20270102_memory_context_hardening"
+    assert heads[0] == "20270102_memory_ctx_hardening"
 
 
 # ---------------------------------------------------------------------------
