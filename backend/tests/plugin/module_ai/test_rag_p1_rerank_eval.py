@@ -506,3 +506,31 @@ def test_rag_eval_cli_dry_run_exports(tmp_path: Path):
     assert out_json.exists() and out_md.exists()
     exported = json.loads(out_json.read_text(encoding="utf-8"))
     assert len(exported["modes"]) == 6
+
+
+def test_rag_eval_cli_dry_run_without_secret_key_or_env_file(tmp_path: Path):
+    """--dry-run 在无 SECRET_KEY、无 .env.dev 环境下仍应退出码 0。"""
+    import os
+    import subprocess
+    import sys
+
+    backend_dir = Path(__file__).resolve().parents[3]
+    fixture = Path(__file__).resolve().parents[2] / "fixtures" / "rag_eval_sample.json"
+    env = {"PATH": os.environ.get("PATH", ""), "HOME": str(tmp_path)}
+    proc = subprocess.run(
+        [
+            sys.executable,
+            "scripts/rag_eval.py",
+            "--dataset",
+            str(fixture),
+            "--dry-run",
+        ],
+        cwd=backend_dir,
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        check=False,
+    )
+    assert proc.returncode == 0, f"stderr={proc.stderr}"
+    assert "RAG 多模式离线对比评测报告" in proc.stdout

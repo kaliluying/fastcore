@@ -171,10 +171,10 @@ class BM25KnowledgeIndex:
                         doc_kwargs["file_name_index"] = file_name_value
                     writer.add_document(**doc_kwargs)
                 writer.commit()
-                logger.info("BM25索引写入成功: %d 个文档块", len(chunks))
+                logger.info("BM25索引写入成功: {} 个文档块", len(chunks))
             except Exception as e:
                 writer.cancel()
-                logger.error("BM25索引写入失败: %s", e)
+                logger.error("BM25索引写入失败: {}", e)
                 raise
 
         await anyio.to_thread.run_sync(_write)
@@ -314,10 +314,10 @@ class BM25KnowledgeIndex:
             try:
                 writer.delete_by_term("document_id", str(document_id))
                 writer.commit()
-                logger.info("BM25索引删除成功: document_id=%s", document_id)
+                logger.info("BM25索引删除成功: document_id={}", document_id)
             except Exception as e:
                 writer.cancel()
-                logger.error("BM25索引删除失败: %s", e)
+                logger.error("BM25索引删除失败: {}", e)
                 raise
 
         await anyio.to_thread.run_sync(_delete)

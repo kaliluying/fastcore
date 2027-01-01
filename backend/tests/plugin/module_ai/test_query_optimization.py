@@ -80,6 +80,93 @@ class TestQueryAnalyzer:
         assert analysis.query_type == "exact"
         assert "has_citation" in analysis.features
 
+    @pytest.mark.parametrize(
+        ("query", "expected_feature"),
+        [
+            ("SESSION_SECURITY.md 里写了哪些会话规则？", "tech_filename"),
+            ("查看default.conf配置", "tech_filename"),
+            ("docker-compose.yml 怎么配置", "tech_filename"),
+            ("rag_eval.py怎么运行", "tech_filename"),
+            ("index.vue 的生命周期", "tech_filename"),
+            (".env.dev 缺少配置", "tech_filename"),
+            ("BM25_FILENAME_BOOST", "tech_upper_snake_case"),
+            ("RETRIEVAL_MIN_SCORE 是什么意思？", "tech_upper_snake_case"),
+            ("SECRET_KEY 配置说明", "tech_upper_snake_case"),
+            ("github_login 和 wx_login 的 unionid 校验规则", "tech_snake_case"),
+            ("parent_chunk_id 字段作用", "tech_snake_case"),
+            ("expected_revision 返回 409 冲突是什么功能？", "tech_snake_case"),
+            ("module_demo:category:create 权限标识和 CRUDBase 在哪里定义？", "tech_permission_code"),
+            ("ai:kb:read", "tech_permission_code"),
+            ("/ai/document 接口权限", "tech_path"),
+            ("/api/v1/users/{id}", "tech_path"),
+            ("backend/scripts/rag_eval.py", "tech_path"),
+            ("local/no-literal-storage-key 和 G004 检查规则是什么？", "tech_path"),
+            ("查看 `unionid` 字段", "tech_backtick_term"),
+            ("no-unused-vars", "tech_kebab_case"),
+            ("auto-adjust-alpha", "tech_kebab_case"),
+            ("PGPASSFILE 和 --writers-stopped 在备份工具里有什么要求？", "tech_kebab_case"),
+            ("G004 检查规则", "tech_rule_code"),
+            ("123456", "exact_pattern_^\\d+$"),
+            ("第十二条规定", "exact_pattern_第\\s*[一二三四五"),
+        ],
+    )
+    def test_technical_exact_query_detection(self, query: str, expected_feature: str):
+        """技术标识、文件名、路径、权限码、反引号、kebab-case 均应判为 exact 且 alpha 偏向 BM25。"""
+        analyzer = QueryAnalyzer()
+
+        analysis = analyzer.analyze(query)
+        assert analysis.query_type == "exact"
+        assert analysis.suggested_alpha == pytest.approx(0.3)
+        assert expected_feature in analysis.features
+        assert analyzer.adjust_alpha(0.5, query) < 0.5
+
+    def test_single_long_identifier_does_not_trigger_long_query(self):
+        """无中文且无空格的长技术标识不应触发 long_query 启发式。"""
+        analyzer = QueryAnalyzer()
+
+        for token in ("BM25_FILENAME_BOOST", "auto-adjust-alpha", "backend/scripts/rag_eval.py"):
+            analysis = analyzer.analyze(token)
+            assert analysis.query_type == "exact"
+            assert "long_query" not in analysis.features
+            assert analysis.confidence == pytest.approx(1.0)
+
+    def test_mixed_strong_semantic_and_identifier(self):
+        """强自然语言多问句特征与单个技术标识共存时判为 mixed。"""
+        analyzer = QueryAnalyzer()
+
+        analysis = analyzer.analyze("为什么要把 RETRIEVAL_MIN_SCORE 的值调低，区别和影响是什么？")
+        assert analysis.query_type == "mixed"
+        assert analysis.suggested_alpha == pytest.approx(0.5)
+
+    @pytest.mark.parametrize(
+        "query",
+        [
+            "用户修改密码后，旧设备上的登录状态会不会立刻失效？",
+            "为什么不能直接用旧的 oauth_ 用户名来匹配第三方登录账号？",
+            "改完登录口令以后，之前开着的网页端会不会被踢下线？",
+            "2026-12-31 之前需要完成什么？",
+            "CI/CD 和 UI/UX 的区别是什么",
+            "普通英文单词 hello world 和 PDF API SQL 说明",
+        ],
+    )
+    def test_semantic_and_non_technical_false_positive_guards(self, query: str):
+        """自然语言问题、日期、缩写斜杠、尾下划线前缀不应被技术规则误判为 exact。"""
+        analyzer = QueryAnalyzer()
+
+        analysis = analyzer.analyze(query)
+        assert analysis.query_type == "semantic"
+        assert analysis.suggested_alpha > 0.5
+        assert not any(key.startswith("tech_") for key in analysis.features)
+
+    def test_non_identifier_edge_cases_not_exact(self):
+        """日期路径、URL 端口、普通时间字符串不应误判为 exact。"""
+        analyzer = QueryAnalyzer()
+
+        for query in ("2026/01/01 计划", "http://localhost:8000", "12:30:45"):
+            analysis = analyzer.analyze(query)
+            assert analysis.query_type != "exact"
+            assert not any(key.startswith("tech_") for key in analysis.features)
+
 
 @pytest.mark.asyncio
 class TestJiebaTokenizer:

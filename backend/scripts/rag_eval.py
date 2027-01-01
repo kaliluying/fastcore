@@ -24,7 +24,7 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from time import perf_counter
-from typing import Any, Literal
+from typing import TYPE_CHECKING, Any, Literal
 
 # 遵循 AGENTS.md：在导入 app 配置前先设置 ENVIRONMENT。
 os.environ.setdefault("ENVIRONMENT", os.getenv("FASTCORE_ENV", "dev"))
@@ -33,12 +33,13 @@ BACKEND_DIR = Path(__file__).resolve().parents[1]
 if str(BACKEND_DIR) not in sys.path:
     sys.path.insert(0, str(BACKEND_DIR))
 
-from app.plugin.module_ai.knowledge.retrieval import (  # noqa: E402
-    KnowledgeRetriever,
-    KnowledgeSearchResult,
-    RetrievalDiagnostics,
-)
-from app.plugin.module_ai.quality.service import compute_ndcg, dedupe_preserve_order, score_retrieval  # noqa: E402
+from app.plugin.module_ai.quality.metrics import compute_ndcg, dedupe_preserve_order, score_retrieval  # noqa: E402
+
+if TYPE_CHECKING:
+    from app.plugin.module_ai.knowledge.retrieval import (
+        KnowledgeRetriever,
+        KnowledgeSearchResult,
+    )
 
 ModeName = Literal["vector", "bm25", "hybrid"]
 RetrieverFactory = Callable[["EvalModeSpec", int], Any]
@@ -387,6 +388,23 @@ def render_markdown_report(report: dict[str, Any]) -> str:
     return "\n".join(lines)
 
 
+@dataclass(slots=True)
+class _DryRunHit:
+    chunk_id: str
+    content: str
+    metadata: dict[str, Any] = field(default_factory=dict)
+    score: float = 0.0
+
+
+@dataclass(slots=True)
+class _DryRunDiagnostics:
+    retrieval_mode: str = "hybrid"
+    alpha_used: float = 0.5
+    elapsed_ms: float = 0.0
+    degraded_backends: list[str] = field(default_factory=list)
+    rerank_applied: bool = False
+
+
 class _DryRunRetriever:
     """无外部依赖的离线模拟检索器，供 --dry-run 校验评测管线。"""
 
@@ -401,11 +419,11 @@ class _DryRunRetriever:
         knowledge_base_ids: list[int],
         top_k: int | None = None,
         use_rerank: bool | None = None,
-    ) -> tuple[list[KnowledgeSearchResult], RetrievalDiagnostics]:
+    ) -> tuple[list[_DryRunHit], _DryRunDiagnostics]:
         del knowledge_base_ids
         case = self._by_query.get(query)
         limit = top_k or 5
-        hits: list[KnowledgeSearchResult] = []
+        hits: list[_DryRunHit] = []
         if case is not None:
             docs = case.expected_document_ids or [1]
             chunks = case.expected_chunk_ids or [f"dry-{idx}" for idx in range(len(docs))]
@@ -415,14 +433,14 @@ class _DryRunRetriever:
                 chunk_id = chunks[i] if i < len(chunks) else f"dry-extra-{i}"
                 content = f"dry-run content {' '.join(keywords)}" if i == 0 else "dry-run filler"
                 hits.append(
-                    KnowledgeSearchResult(
+                    _DryRunHit(
                         chunk_id=chunk_id,
                         content=content,
                         metadata={"knowledge_base_id": 1, "document_id": doc_id, "chunk_index": i},
                         score=round(1.0 / (i + 1), 4),
                     )
                 )
-        diag = RetrievalDiagnostics(
+        diag = _DryRunDiagnostics(
             retrieval_mode=self.spec.mode,
             alpha_used=self.spec.alpha,
             elapsed_ms=1.0,
@@ -433,6 +451,7 @@ class _DryRunRetriever:
 
 def _default_real_retriever_factory(spec: EvalModeSpec, top_k: int) -> KnowledgeRetriever:
     from app.plugin.module_ai.config import settings
+    from app.plugin.module_ai.knowledge.retrieval import KnowledgeRetriever
 
     return KnowledgeRetriever(
         mode=spec.mode,

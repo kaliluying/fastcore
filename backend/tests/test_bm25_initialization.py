@@ -130,3 +130,29 @@ def test_failed_initialization_releases_lock_and_can_be_retried(monkeypatch, tmp
     probe.release()
     assert bm25._get_index() is bm25._get_index()
     assert index.exists_in(str(tmp_path))
+
+
+@pytest.mark.asyncio
+async def test_bm25_logs_use_loguru_placeholders(tmp_path):
+    """Loguru 必须使用 {} 占位符，不能输出字面 %d / %s。"""
+    from loguru import logger
+
+    messages: list[str] = []
+    sink_id = logger.add(lambda msg: messages.append(msg.record["message"]), level="INFO")
+    try:
+        bm25 = bm25_index.BM25KnowledgeIndex(index_dir=str(tmp_path / "logs"), tokenizer="char")
+        await bm25.add_chunks(
+            [
+                {"id": "c1", "content": "hello", "knowledge_base_id": 1, "document_id": 42},
+                {"id": "c2", "content": "world", "knowledge_base_id": 1, "document_id": 42},
+            ]
+        )
+        await bm25.delete_by_document(42)
+    finally:
+        logger.remove(sink_id)
+
+    joined = "\n".join(messages)
+    assert "BM25索引写入成功: 2 个文档块" in joined
+    assert "BM25索引删除成功: document_id=42" in joined
+    assert "%d" not in joined
+    assert "%s" not in joined
