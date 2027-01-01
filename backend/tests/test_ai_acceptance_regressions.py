@@ -38,7 +38,7 @@ async def test_extraction_requires_long_term_user_evidence(action, evidence):
     actions = await MemoryExtractor(chat_model=model).extract_actions(
         user_message=user_message,
         assistant_response="用户是一名律师",
-        existing_memories=[],
+        existing_memories=[{"id": 1, "memory_type": "user_preference", "key": "回答风格", "value": "简洁中文"}],
     )
     assert len(actions) == (1 if evidence == "durable" else 0)
 

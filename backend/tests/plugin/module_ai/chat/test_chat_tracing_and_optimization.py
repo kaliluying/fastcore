@@ -531,6 +531,9 @@ async def test_chat_crud_and_memory_worker_skip_llm_for_non_statement_turns_and_
         assert "memory_extract_llm" in posts
         assert posts["memory_extract_llm"]["parent_run_id"] == roots[0]["id"]
         assert posts["memory_extract_llm"]["run_type"] == "llm"
+        llm_payload_blob = json.dumps(posts["memory_extract_llm"], ensure_ascii=False)
+        assert "synthetic-llm-secret" not in llm_payload_blob
+        assert "messages" in posts["memory_extract_llm"].get("inputs", {})
     finally:
         await engine.dispose()
 

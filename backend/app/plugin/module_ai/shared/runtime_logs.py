@@ -56,34 +56,34 @@ _PRIVATE_KEY = re.compile(
     r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----.*?(?:-----END [A-Z0-9 ]*PRIVATE KEY-----|\Z)", re.DOTALL
 )
 _TRACE_VALUES = re.compile(r"(?m)^[ \t]*[│┃┆┇╎╏└┗├┣╰┌┏].*$")
-_URL_CREDENTIALS = re.compile(r"(?i)\b[a-z][a-z0-9+.-]{0,31}://[^\s/'\"<>]+@[^\s'\"<>]+")
+_URL_CREDENTIALS = re.compile(r"(?i)(?<![A-Za-z0-9_])[a-z][a-z0-9+.-]{0,31}://[^\s/'\"<>]+@[^\s'\"<>]+")
 _QUOTED_VALUE = r""""(?:\\[\s\S]|[^"\\])*(?:"|\\?\Z)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?\Z)"""
 _HEADERS = re.compile(
-    r"""(?im)(["']?\b(?:authorization|proxy-authorization|cookies?|set-cookie)["']?\s*[:=]\s*)"""
+    r"""(?im)(["']?(?<![A-Za-z0-9_])(?:authorization|proxy-authorization|cookies?|set-cookie|x-api-key|x-auth-token)["']?\s*[:=]\s*)"""
     + "(?:"
     + _QUOTED_VALUE
     + r"|[^\r\n]+)"
 )
 _SECRET_VALUES = re.compile(
-    r"""(?i)(["']?(?<![\w.-])(?=[\w.-]*(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|token|credential|cookie|session))"""
+    r"""(?i)(["']?(?<![A-Za-z0-9_.-])(?=[\w.-]*(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|token|credential|cookie|session))"""
     r"""[\w.-]++["']?\s*[:=]\s*)""" + "(?:" + _QUOTED_VALUE + r"|\{[^\r\n]*\}|\[[^\r\n]*\]|[^\s,;}\]]+)"
 )
-_AUTH_TOKEN = re.compile(r"(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*")
-_JWT = re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b")
+_AUTH_TOKEN = re.compile(r"(?i)(?<![A-Za-z0-9_])(?:Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*")
+_JWT = re.compile(r"(?<![A-Za-z0-9_])eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?![A-Za-z0-9_])")
 _KNOWN_TOKEN = re.compile(
-    r"\b(?:sk-[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|xox[baprs]-[A-Za-z0-9-]+)\b"
+    r"(?<![A-Za-z0-9_])(?:sk-[A-Za-z0-9_-]{8,}|lsv2_[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|xox[baprs]-[A-Za-z0-9-]+)(?![A-Za-z0-9_])"
 )
-_EMAIL = re.compile(r"(?i)(?<![A-Z0-9._%+-])[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,253}\.[A-Z]{2,63}\b")
+_EMAIL = re.compile(r"(?i)(?<![A-Z0-9._%+-])[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,253}\.[A-Z]{2,63}(?![A-Za-z0-9_])")
 _IP = re.compile(
-    r"(?<![\w:])\d{1,3}(?:\.\d{1,3}){3}(?!\w)|(?<![\w:])(?:[0-9a-fA-F]{0,4}:){2,}[0-9a-fA-F:.]*(?:%[\w.-]+)?(?![\w:])"
+    r"(?<![A-Za-z0-9_:])\d{1,3}(?:\.\d{1,3}){3}(?![A-Za-z0-9_])|(?<![A-Za-z0-9_:])(?:[0-9a-fA-F]{0,4}:){2,}[0-9a-fA-F:.]*(?:%[\w.-]+)?(?![A-Za-z0-9_])"
 )
 _MOBILE = re.compile(
-    r"(?<!\w)(?:"
+    r"(?<![A-Za-z0-9_])(?:"
     r"(?:\+?86[\s-]?)?1[3-9]\d(?:[\s-]?\d{4}){2}"
     r"|\+\d{1,3}[\s-]?(?:\(\d{1,4}\)[\s-]?)?\d{2,4}(?:[\s-]?\d{3,4}){1,3}"
     r"|\(\d{3,4}\)[\s-]?\d{3,4}[\s-]?\d{4}"
     r"|0\d{2,3}-\d{7,8}"
-    r")(?!\w)"
+    r")(?![A-Za-z0-9_])"
 )
 
 
@@ -104,6 +104,17 @@ RUNTIME_LOG_TOOL: dict[str, Any] = {
         "parameters": RuntimeLogQuerySchema.model_json_schema(),
     },
 }
+
+
+def redact_strong_secrets(text: str) -> str:
+    """仅脱敏强秘密模式（私钥/凭据 URL/认证头/敏感键值/JWT/知名 Token），保留业务文本、邮箱、电话、日期与数字 ID。"""
+    text = _PRIVATE_KEY.sub(_REDACTED, text)
+    text = _URL_CREDENTIALS.sub(_REDACTED, text)
+    text = _HEADERS.sub(lambda match: match[1] + _REDACTED, text)
+    text = _SECRET_VALUES.sub(lambda match: match[1] + _REDACTED, text)
+    text = _AUTH_TOKEN.sub(_REDACTED, text)
+    text = _JWT.sub(_REDACTED, text)
+    return _KNOWN_TOKEN.sub(_REDACTED, text)
 
 
 def redact_log_text(text: str) -> str:

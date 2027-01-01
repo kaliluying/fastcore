@@ -14,6 +14,7 @@ from app.core.exceptions import CustomException
 from app.core.logger import logger
 from app.plugin.module_ai.agent import public as agent_public
 from app.plugin.module_ai.config import async_validate_model_base_url
+from app.plugin.module_ai.config import settings as ai_settings
 from app.plugin.module_ai.knowledge.public import accessible_knowledge_base_ids
 from app.plugin.module_ai.memory.public import MemoryService
 from app.plugin.module_ai.shared.runtime_logs import redact_log_text
@@ -172,8 +173,14 @@ class ChatService:
                 if query.session_id and self._get_db() is not None
                 else []
             )
-            relevant_memories: list[dict[str, Any]] = []
-            if not use_runtime_logs and self._get_db() is not None and getattr(self.auth, "user", None) is not None:
+            relevant_memories: list[dict[str, Any]] | None = None
+            should_load_memories = (
+                not use_runtime_logs
+                and not query.allow_write_tools
+                and self._get_db() is not None
+                and getattr(self.auth, "user", None) is not None
+            )
+            if should_load_memories:
                 relevant_memories = await self._load_relevant_memories(query.message)
 
             crud = ChatSessionCRUD(self.auth) if self._should_persist_session() else None
@@ -202,9 +209,10 @@ class ChatService:
                 files=query.files,
                 builtin_nav_context=builtin_nav_context,
                 user_profile=user_profile,
-                memories=relevant_memories,
+                memories=relevant_memories if relevant_memories is not None else [],
                 auto_load_memories=False,
                 extra_user_hint=extra_user_hint,
+                skip_pending_approval_check=bool(query.session_id and self._should_persist_session()),
             )
             async with aclosing(
                 project_chat_query_events(
@@ -218,6 +226,7 @@ class ChatService:
                     crud=crud,
                     get_db=self._get_db,
                     on_memory_enqueued=self._trigger_memory_extraction,
+                    has_files=has_files,
                 )
             ) as projected:
                 async for item in projected:
@@ -266,7 +275,7 @@ class ChatService:
         session_id: str | None,
         knowledge_base_ids: list[int] | None = None,
         use_runtime_logs: bool | None = None,
-        allow_write_tools: bool = True,
+        allow_write_tools: bool = False,
     ) -> dict[str, Any]:
         query = ChatQuerySchema(
             message=message,
@@ -306,10 +315,51 @@ class ChatService:
             obj = result.scalars().first()
             if not obj or not obj.runs:
                 return []
+            candidate_runs = [run for run in list(obj.runs or [])[-5:] if isinstance(run, dict) and not run.get("contains_runtime_logs")]
+            if not candidate_runs:
+                return []
+            # 实时复核关联 Agent 运行与引用知识库的访问权限，撤权/已删除知识库轮次严禁回流至模型上下文或追问改写。
+            agent_run_ids = [
+                str(run["agent_run_id"])
+                for run in candidate_runs
+                if isinstance(run.get("agent_run_id"), str) and run["agent_run_id"]
+            ]
+            hydrated_runs: dict[str, dict[str, Any]] = {}
+            if agent_run_ids and getattr(self.auth, "user", None) is not None:
+                hydrated_runs = await agent_public.hydrate_agent_runs_for_session(
+                    self.auth,
+                    session_id,
+                    run_ids=agent_run_ids,
+                )
+            kb_access_cache: dict[tuple[int, ...], bool] = {}
             history: list[dict[str, Any]] = []
-            for run in list(obj.runs or [])[-5:]:
-                if not isinstance(run, dict) or run.get("contains_runtime_logs"):
-                    continue
+            for run in candidate_runs:
+                agent_run_id = run.get("agent_run_id")
+                if isinstance(agent_run_id, str) and agent_run_id:
+                    agent_data = hydrated_runs.get(agent_run_id)
+                    if agent_data is not None and agent_data.get("access_denied"):
+                        continue
+                # 兜底检查 runs[*].messages[*].citations 中的 knowledge_base_id（兼容无 agent_run_id 的历史记录）
+                run_kb_ids: set[int] = set()
+                for msg in run.get("messages", []) or []:
+                    if not isinstance(msg, dict):
+                        continue
+                    for citation in msg.get("citations", []) or []:
+                        if isinstance(citation, dict) and isinstance(citation.get("knowledge_base_id"), int):
+                            run_kb_ids.add(citation["knowledge_base_id"])
+                if run_kb_ids:
+                    cache_key = tuple(sorted(run_kb_ids))
+                    if cache_key not in kb_access_cache:
+                        try:
+                            await accessible_knowledge_base_ids(
+                                self.auth.model_copy(update={"check_data_scope": True}),
+                                list(cache_key),
+                            )
+                            kb_access_cache[cache_key] = True
+                        except CustomException:
+                            kb_access_cache[cache_key] = False
+                    if not kb_access_cache[cache_key]:
+                        continue
                 for msg in run.get("messages", []) or []:
                     if not isinstance(msg, dict):
                         continue
@@ -317,9 +367,9 @@ class ChatService:
                     content = str(msg.get("content") or "").strip()
                     if role in ("user", "assistant") and content:
                         history.append({"role": role, "content": rag._clip(content, rag.MAX_HISTORY_CHARS)})
-            return history
+            return history[-agent_public.MAX_HISTORY_MESSAGES :]
         except Exception as exc:
-            logger.warning("获取会话历史失败 (非致命): {}", exc)
+            logger.warning("获取会话历史失败 (非致命): error_type={}", type(exc).__name__)
             return []
 
     async def _load_relevant_memories(self, message: str) -> list[dict[str, Any]]:
@@ -327,10 +377,12 @@ class ChatService:
         if db is None:
             return []
         try:
-            all_memories = await MemoryService.for_user(db, self._get_user_id()).get_active_memories()
+            all_memories = await MemoryService.for_user(db, self._get_user_id()).get_active_memories(
+                limit=ai_settings.AI_MEMORY_MAX_PER_USER
+            )
             return rag.select_relevant_memories(message, all_memories)
         except Exception as exc:
-            logger.warning("获取长期记忆失败 (非致命): {}", exc)
+            logger.warning("获取长期记忆失败 (非致命): error_type={}", type(exc).__name__)
             return []
 
     async def _ensure_session_id(
@@ -453,3 +505,5 @@ class ChatService:
 
     async def delete(self, session_ids: list[str]) -> None:
         await ChatSessionCRUD(self.auth).delete_crud(session_ids=session_ids)
+        if session_ids and getattr(self.auth, "user", None) is not None and self._get_db() is not None:
+            await agent_public.cancel_runs_for_sessions(self.auth, session_ids)

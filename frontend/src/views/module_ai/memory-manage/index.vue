@@ -60,6 +60,7 @@
       </FaAsyncState>
 
       <FaTable
+        v-else
         ref="faTableRef"
         row-key="id"
         :loading="loading"
@@ -80,17 +81,29 @@
           <ElSwitch
             :model-value="row.is_active"
             size="small"
+            :loading="Boolean(togglingIds[row.id])"
+            :disabled="!canUpdate || Boolean(togglingIds[row.id])"
             :aria-label="t('ai.memoryManage.toggleAria', { key: row.key })"
             @change="(val: string | number | boolean) => handleToggleActive(row, Boolean(val))"
           />
         </template>
         <template #actions="{ row }">
-          <ElButton type="primary" link size="small" @click="handleEdit(row)">{{
-            t("ai.common.edit")
-          }}</ElButton>
-          <ElButton type="danger" link size="small" @click="handleDeleteOne(row)">{{
-            t("ai.common.delete")
-          }}</ElButton>
+          <ElButton
+            v-auth="'module_ai:memory:update'"
+            type="primary"
+            link
+            size="small"
+            @click="handleEdit(row)"
+            >{{ t("ai.common.edit") }}</ElButton
+          >
+          <ElButton
+            v-auth="'module_ai:memory:delete'"
+            type="danger"
+            link
+            size="small"
+            @click="handleDeleteOne(row)"
+            >{{ t("ai.common.delete") }}</ElButton
+          >
         </template>
       </FaTable>
     </ElCard>
@@ -112,11 +125,7 @@
         :label-position="isNarrowViewport ? 'top' : 'right'"
       >
         <ElFormItem :label="t('ai.memoryManage.memoryTypeLabel')" prop="memory_type">
-          <ElSelect
-            v-model="formData.memory_type"
-            :disabled="dialogVisible.type === 'update'"
-            class="w-full"
-          >
+          <ElSelect v-model="formData.memory_type" class="w-full">
             <ElOption :label="t('ai.memoryManage.typePreference')" value="user_preference" />
             <ElOption :label="t('ai.memoryManage.typeFact')" value="fact" />
             <ElOption :label="t('ai.memoryManage.typeWorkRule')" value="work_rule" />
@@ -172,13 +181,22 @@ import {
 } from "@/api/module_ai/memory";
 import type { SearchFormItem } from "@/components/forms/fa-search-bar/index.vue";
 import type { ColumnOption } from "@/types/component";
+import { useAuth } from "@/hooks/core/useAuth";
 import { currentLocale, t } from "@/locales";
 
 defineOptions({ name: "AiMemoryManage" });
 
+const { hasAuth } = useAuth();
+const canUpdate = computed(() => hasAuth("module_ai:memory:update"));
+
 // ── 搜索栏 ──
 const showSearchBar = ref(true);
-const searchForm = ref<{ memory_type?: string; key?: string }>({});
+const searchForm = ref<{
+  memory_type?: string;
+  key?: string;
+  category?: string;
+  is_active?: string;
+}>({});
 const searchItems = computed<SearchFormItem[]>(() => [
   {
     key: "memory_type",
@@ -192,10 +210,26 @@ const searchItems = computed<SearchFormItem[]>(() => [
     ],
   },
   {
+    key: "category",
+    label: t("ai.memoryManage.categoryLabel"),
+    type: "input",
+    placeholder: t("ai.memoryManage.categoryPlaceholder"),
+  },
+  {
     key: "key",
     label: t("ai.memoryManage.keySearchLabel"),
     type: "input",
     placeholder: t("ai.memoryManage.keySearchPlaceholder"),
+  },
+  {
+    key: "is_active",
+    label: t("ai.memoryManage.activeLabel"),
+    type: "select",
+    options: [
+      { label: t("ai.common.all"), value: "" },
+      { label: t("ai.common.enabled"), value: "true" },
+      { label: t("ai.common.disabled"), value: "false" },
+    ],
   },
 ]);
 const searchBarRules: FormRules = {};
@@ -222,6 +256,7 @@ const data = ref<AiMemoryItem[]>([]);
 const selectedIds = ref<number[]>([]);
 const batchDeleting = ref(false);
 const createLoading = ref(false);
+const togglingIds = reactive<Record<number, boolean>>({});
 
 const columnLabelKeys: Record<string, string> = {
   memory_type: "ai.memoryManage.colType",
@@ -299,7 +334,12 @@ async function loadData() {
       page_no: pagination.current,
       page_size: pagination.size,
       memory_type: (searchForm.value.memory_type || undefined) as MemoryType | undefined,
-      key: searchForm.value.key || undefined,
+      category: searchForm.value.category?.trim() || undefined,
+      key: searchForm.value.key?.trim() || undefined,
+      is_active:
+        searchForm.value.is_active === "true" || searchForm.value.is_active === "false"
+          ? searchForm.value.is_active
+          : undefined,
     });
     const body = res.data.data;
     data.value = body.items || [];
@@ -318,7 +358,9 @@ function handleSearch() {
 function onResetSearch() {
   searchForm.value = {
     memory_type: "",
+    category: "",
     key: "",
+    is_active: "",
   };
   handleSearch();
 }
@@ -400,8 +442,22 @@ const formData = reactive<MemoryCreatePayload & { memory_type: MemoryType }>({
 
 const formRules = computed<FormRules>(() => ({
   memory_type: [{ required: true, message: t("ai.memoryManage.typeRequired"), trigger: "change" }],
-  key: [{ required: true, message: t("ai.memoryManage.keyRequired"), trigger: "blur" }],
-  value: [{ required: true, message: t("ai.memoryManage.valueRequired"), trigger: "blur" }],
+  key: [
+    {
+      required: true,
+      whitespace: true,
+      message: t("ai.memoryManage.keyRequired"),
+      trigger: "blur",
+    },
+  ],
+  value: [
+    {
+      required: true,
+      whitespace: true,
+      message: t("ai.memoryManage.valueRequired"),
+      trigger: "blur",
+    },
+  ],
 }));
 
 function handleAdd() {
@@ -468,6 +524,8 @@ async function handleDialogConfirm() {
 }
 
 async function handleToggleActive(row: AiMemoryItem, val: boolean) {
+  if (togglingIds[row.id] || !canUpdate.value) return;
+  togglingIds[row.id] = true;
   try {
     await AiMemoryAPI.update(row.id, { is_active: val });
     ElMessage.success(
@@ -476,6 +534,8 @@ async function handleToggleActive(row: AiMemoryItem, val: boolean) {
     row.is_active = val;
   } catch {
     /* 错误提示已由全局 HTTP 拦截器统一展示 */
+  } finally {
+    togglingIds[row.id] = false;
   }
 }
 

@@ -124,7 +124,8 @@ async def runtime_log_status_controller(
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_ai:chat:ws"]))],
 ) -> JSONResponse:
     can_query = getattr(auth.user, "is_superuser", False) is True
-    return SuccessResponse(data={"can_query": can_query, "enabled": can_query})
+    can_write_tools = agent_public.has_permitted_write_tools(auth)
+    return SuccessResponse(data={"can_query": can_query, "enabled": can_query, "can_write_tools": can_write_tools})
 
 
 @ChatRouter.post("/attachment", summary="解析聊天附件", response_model=ResponseSchema[dict[str, Any]])

@@ -69,6 +69,24 @@
               <FaSvgIcon icon="ri:chat-3-line" />
               {{ t("ai.chatInput.modeLabel") }}
             </span>
+            <ElTooltip
+              v-if="canWriteTools"
+              :content="t('ai.chatInput.allowWriteToolsTip')"
+              placement="top"
+            >
+              <button
+                type="button"
+                class="composer-write-toggle"
+                :class="{ 'is-active': allowWriteTools }"
+                :aria-pressed="allowWriteTools"
+                :aria-label="t('ai.chatInput.allowWriteToolsAria')"
+                :disabled="isInputDisabled || sending"
+                @click="emit('update:allowWriteTools', !allowWriteTools)"
+              >
+                <FaSvgIcon icon="ri:edit-2-line" />
+                <span>{{ t("ai.chatInput.allowWriteTools") }}</span>
+              </button>
+            </ElTooltip>
           </div>
           <div class="input-actions input-actions--trailing">
             <span class="input-hint">{{ t("ai.chatInput.hint") }}</span>
@@ -129,17 +147,22 @@ interface Props {
   disabled?: boolean;
   sending?: boolean;
   blockedReason?: string;
+  canWriteTools?: boolean;
+  allowWriteTools?: boolean;
 }
 
 interface Emits {
   (e: "send", message: string, files?: UploadedFile[]): void;
   (e: "stop"): void;
+  (e: "update:allowWriteTools", value: boolean): void;
 }
 
 const props = withDefaults(defineProps<Props>(), {
   disabled: false,
   sending: false,
   blockedReason: "",
+  canWriteTools: false,
+  allowWriteTools: false,
 });
 
 const emit = defineEmits<Emits>();
@@ -432,6 +455,43 @@ defineExpose({
   background: color-mix(in srgb, var(--theme-color) 10%, transparent);
   border: 1px solid color-mix(in srgb, var(--theme-color) 18%, transparent);
   border-radius: 8px;
+}
+
+.composer-write-toggle {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  padding: 3px 10px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--fa-color-text-muted);
+  cursor: pointer;
+  background: var(--fa-glass-bg-inset);
+  border: 1px solid var(--fa-glass-border);
+  border-radius: 8px;
+  transition:
+    color var(--fa-motion-control),
+    background-color var(--fa-motion-control),
+    border-color var(--fa-motion-control);
+
+  &:hover:not(:disabled),
+  &:focus-visible {
+    color: var(--theme-color);
+    outline: none;
+    border-color: color-mix(in srgb, var(--theme-color) 40%, var(--fa-glass-border));
+  }
+
+  &.is-active {
+    color: var(--el-color-warning-dark-2);
+    background: color-mix(in srgb, var(--el-color-warning) 12%, transparent);
+    border-color: color-mix(in srgb, var(--el-color-warning) 35%, transparent);
+  }
+
+  &:disabled {
+    cursor: not-allowed;
+    opacity: 0.6;
+  }
 }
 
 .composer-divider {

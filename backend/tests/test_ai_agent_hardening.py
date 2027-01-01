@@ -797,7 +797,7 @@ def test_alembic_single_head_and_agent_hardening_roundtrip(tmp_path):
     cfg = Config(str(backend_dir / "alembic.ini"))
     cfg.set_main_option("script_location", str(backend_dir / "app" / "alembic"))
     script = ScriptDirectory.from_config(cfg)
-    assert script.get_heads() == ["20270101_agent_hardening"]
+    assert script.get_heads() == ["20270102_memory_context_hardening"]
 
     mig_path = backend_dir / "app" / "alembic" / "versions" / "20270101_agent_hardening.py"
     spec = importlib.util.spec_from_file_location("mig_20270101", mig_path)

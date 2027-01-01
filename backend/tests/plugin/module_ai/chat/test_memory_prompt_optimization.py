@@ -213,8 +213,23 @@ def test_select_relevant_memories_enforces_caps_and_char_budget() -> None:
         "value": "以后回答尽量简短",
         "priority": 50,
     }
+    # 按注入端单条 1000 字符截断口径计费，超长相关记忆与通用偏好可共存且不浪费 3000 字符空额
     selected = select_relevant_memories("如何使用知识库查找文档？", [huge, pref])
-    assert [item["id"] for item in selected] == [2]
+    assert [item["id"] for item in selected] == [1, 2]
+
+    # 多个满额条目仍严格受总字符预算限制
+    batch = [
+        {
+            "id": i,
+            "memory_type": "fact",
+            "key": f"知识库说明-{i}",
+            "value": "知识库" + ("y" * 2000),
+            "priority": 100 - i,
+        }
+        for i in range(6)
+    ]
+    capped = select_relevant_memories("如何使用知识库？", batch)
+    assert len(capped) <= 4
 
 
 def test_build_extract_prompt_omits_assistant_response_and_is_compact() -> None:

@@ -9,10 +9,22 @@ from .rag_retriever import (
     _KEYWORD_STOPWORDS,
     MAX_INJECTED_MEMORIES,
     MAX_MEMORY_CHARS,
+    MAX_MEMORY_ITEM_CHARS,
     MAX_UNIVERSAL_PREFERENCE_MEMORIES,
     KeywordKnowledgeRetriever,
     _clip,
 )
+
+_CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
+_WHITESPACE_RE = re.compile(r"\s+")
+
+
+def _sanitize_memory_text(value: Any, limit: int) -> str:
+    """与 agent.public._sanitize_untrusted_text 对齐清洗与截断，确保筛选预算与注入长度一致。"""
+    text = _CONTROL_CHARS_RE.sub(" ", str(value or ""))
+    text = text.replace("【", "(").replace("】", ")").replace("《", "(").replace("》", ")")
+    text = _WHITESPACE_RE.sub(" ", text).strip()
+    return _clip(text, limit)
 
 # 跨话题显式偏好 / 回答风格类记忆键（即使 memory_type 缺省为 fact 也可识别为通用风格偏好）
 _UNIVERSAL_PREFERENCE_KEYS = frozenset(
@@ -166,8 +178,10 @@ _SELF_INQUIRY_RULES: tuple[tuple[re.Pattern[str], frozenset[str]], ...] = (
 )
 
 
-def _format_memory_line(memory: dict[str, Any]) -> str:
-    return f"- {_clip(memory.get('key'), 256)}: {_clip(memory.get('value'), MAX_MEMORY_CHARS)}\n"
+def _format_memory_line(memory: dict[str, Any], *, max_item_chars: int = MAX_MEMORY_ITEM_CHARS) -> str:
+    key = _sanitize_memory_text(memory.get("key"), 256)
+    value = _sanitize_memory_text(memory.get("value"), max_item_chars)
+    return f"- {key}: {value}\n"
 
 
 def _memory_priority(memory: dict[str, Any]) -> int:
@@ -183,7 +197,7 @@ def _memory_priority(memory: dict[str, Any]) -> int:
 
 
 def _is_universal_preference_memory(memory: dict[str, Any]) -> bool:
-    """判断记忆是否属于跨话题的显式回答偏好或全局回答规则。"""
+    """判断记忆是否属于真正影响回答方式/工作规范的跨话题通用偏好或全局规则。"""
     key = str(memory.get("key") or "").strip()
     value = str(memory.get("value") or "").strip()
     if not key and not value:
@@ -193,14 +207,17 @@ def _is_universal_preference_memory(memory: dict[str, Any]) -> bool:
     key_lower = key.lower()
     combined = f"{key} {value}"
     has_route = bool(KeywordKnowledgeRetriever._extract_route_paths(combined))
+    if has_route:
+        return False
     has_style_cue = bool(_UNIVERSAL_STYLE_VALUE_RE.search(combined))
 
     if memory_type == "user_preference":
-        return has_style_cue or not has_route
+        # 仅将具备回答风格/格式/语言/沟通行为特征的偏好作为跨话题通用偏好（排除生活喜好如“喜欢喝咖啡”）。
+        return has_style_cue
     if key_lower in _UNIVERSAL_PREFERENCE_KEYS:
-        return has_style_cue or not has_route
+        return has_style_cue
     if memory_type == "work_rule":
-        return bool(_GLOBAL_WORK_RULE_RE.search(combined)) and not has_route
+        return bool(_GLOBAL_WORK_RULE_RE.search(combined))
     return False
 
 
@@ -277,6 +294,7 @@ def select_relevant_memories(
     max_items: int = MAX_INJECTED_MEMORIES,
     max_universal_items: int = MAX_UNIVERSAL_PREFERENCE_MEMORIES,
     max_chars: int = MAX_MEMORY_CHARS,
+    max_item_chars: int = MAX_MEMORY_ITEM_CHARS,
 ) -> list[dict[str, Any]]:
     """按当前提问相关性筛选并排序长期记忆，同时保留跨话题的通用回答偏好。"""
     if not memories or max_items <= 0 or max_chars <= 0:
@@ -309,16 +327,20 @@ def select_relevant_memories(
     relevant.sort(key=lambda item: (-item[0], -item[1], item[2]))
     universal.sort(key=lambda item: (-item[0], item[1]))
 
-    universal_cap = min(max_universal_items, max_items)
+    # 相关记忆不足时允许通用偏好合理利用剩余槽位，避免白白空置。
+    selected_relevant_initial = [item[3] for item in relevant[:max_items]]
+    reserved_universal = min(len(universal), max_universal_items, max_items)
+    relevant_cap = max(0, max_items - reserved_universal)
+    selected_relevant = selected_relevant_initial[:relevant_cap]
+    universal_cap = min(max_items - len(selected_relevant), max_items)
     selected_universal = [item[2] for item in universal[:universal_cap]]
-    relevant_cap = max(0, max_items - len(selected_universal))
-    selected_relevant = [item[3] for item in relevant[:relevant_cap]]
 
     ordered = [*selected_relevant, *selected_universal]
     selected: list[dict[str, Any]] = []
     used_chars = 0
     for memory in ordered:
-        line_len = len(_format_memory_line(memory))
+        # 按注入端的单条截断与清洗后口径计费，避免超长单条虚假占满预算。
+        line_len = len(_format_memory_line(memory, max_item_chars=max_item_chars))
         if used_chars + line_len > max_chars:
             continue
         selected.append(memory)

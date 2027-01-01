@@ -12,6 +12,7 @@ from app.core.base_params import PaginationQueryParam
 from app.core.base_schema import AuthSchema
 from app.core.dependencies import AuthPermission
 from app.core.router_class import OperationLogRoute
+from app.plugin.module_ai.config import settings as ai_settings
 
 from .schema import (
     MemoryCreateSchema,
@@ -58,7 +59,7 @@ async def create_memory_controller(
     auth: Annotated[AuthSchema, Depends(AuthPermission(["module_ai:memory:create"]))],
 ) -> JSONResponse:
     service = MemoryService(auth)
-    result = await service.create(data=data)
+    result = await service.create(data=data, max_memories=ai_settings.AI_MEMORY_MAX_PER_USER)
     return SuccessResponse(data=result, msg="创建记忆成功")
 
 

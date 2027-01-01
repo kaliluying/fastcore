@@ -14,7 +14,10 @@ from typing import Any, cast
 from langchain_core.messages import (
     AIMessage,
     AIMessageChunk,
+    BaseMessage,
     HumanMessage,
+    SystemMessage,
+    ToolMessage,
     message_chunk_to_message,
     messages_to_dict,
 )
@@ -28,11 +31,13 @@ from .runtime_concurrency import _emit_event, has_run_subscribers
 from .runtime_constants import (
     _CHUNK_REDACT_TAIL_CHARS,
     _INTERNAL_DATASOURCE_REMINDER,
+    MAX_AGENT_CONTEXT_CHARS,
     MAX_ANALYSIS_CHARS,
     MAX_ANALYSIS_UPDATES,
     MAX_CONTEXT_CHARS,
     MAX_PREVIEW_CHANGES,
     MAX_PREVIEW_IDS,
+    MAX_REASONING_BLOCK_CHARS,
     EventCallback,
     RunStopped,
     _effective_allow_write_tools,
@@ -157,11 +162,74 @@ def ensure_active_lease(current: Run | None, run: Run) -> Run:
     return current
 
 
-def checkpoint(messages: Sequence[Any]) -> list[dict[str, Any]]:
-    serialized = messages_to_dict(messages)
-    if len(json.dumps(serialized, ensure_ascii=False)) > MAX_CONTEXT_CHARS:
-        raise CustomException(msg="诊断证据已达到上下文上限，请缩小查询范围后重试")
-    return serialized
+def _trim_oldest_history_group(messages: list[BaseMessage]) -> list[BaseMessage] | None:
+    """按完整配对安全移除最早的一组非系统历史消息，严禁拆散 AIMessage(tool_calls) 与 ToolMessage。"""
+    if len(messages) <= 2:
+        return None
+    start = 1 if isinstance(messages[0], SystemMessage) else 0
+    # 至少保留最后一条 HumanMessage 及其之后的工具上下文
+    last_human = max((idx for idx, msg in enumerate(messages) if isinstance(msg, HumanMessage)), default=-1)
+    if start >= last_human:
+        return None
+    first = messages[start]
+    end = start + 1
+    if isinstance(first, AIMessage) and first.tool_calls:
+        call_ids = {str(call.get("id")) for call in first.tool_calls if call.get("id")}
+        while end < last_human and isinstance(messages[end], ToolMessage):
+            tool_msg = messages[end]
+            assert isinstance(tool_msg, ToolMessage)
+            if tool_msg.tool_call_id in call_ids or not call_ids:
+                end += 1
+            else:
+                break
+    elif isinstance(first, HumanMessage) and end < last_human:
+        next_msg = messages[end]
+        if isinstance(next_msg, AIMessage) and not next_msg.tool_calls:
+            end += 1
+    if end > last_human:
+        return None
+    return [*messages[:start], *messages[end:]]
+
+
+def _compact_completed_tool_batch(messages: list[BaseMessage]) -> list[BaseMessage] | None:
+    """当仍超限时，从最早已完成且非末尾的 tool_call 组整体成对移除（绝不拆开配对）。"""
+    start = 1 if isinstance(messages[0], SystemMessage) else 0
+    last_assistant = max((idx for idx, msg in enumerate(messages) if isinstance(msg, AIMessage)), default=-1)
+    for idx in range(start, max(start, last_assistant)):
+        msg = messages[idx]
+        if not (isinstance(msg, AIMessage) and msg.tool_calls):
+            continue
+        call_ids = {str(call.get("id")) for call in msg.tool_calls if call.get("id")}
+        end = idx + 1
+        seen_ids: set[str] = set()
+        while end < len(messages) and isinstance(messages[end], ToolMessage):
+            tm = messages[end]
+            assert isinstance(tm, ToolMessage)
+            if tm.tool_call_id in call_ids:
+                seen_ids.add(tm.tool_call_id)
+                end += 1
+            else:
+                break
+        if call_ids and seen_ids == call_ids and end <= len(messages) - 1:
+            return [*messages[:idx], *messages[end:]]
+    return None
+
+
+def checkpoint(messages: Sequence[Any], *, allow_compact: bool = True) -> list[dict[str, Any]]:
+    working = list(messages)
+    serialized = messages_to_dict(working)
+    if len(json.dumps(serialized, ensure_ascii=False)) <= MAX_AGENT_CONTEXT_CHARS:
+        return serialized
+    if allow_compact:
+        while len(json.dumps(serialized, ensure_ascii=False)) > MAX_AGENT_CONTEXT_CHARS:
+            trimmed = _trim_oldest_history_group(working) or _compact_completed_tool_batch(working)
+            if trimmed is None:
+                break
+            working = trimmed
+            serialized = messages_to_dict(working)
+        if len(json.dumps(serialized, ensure_ascii=False)) <= MAX_AGENT_CONTEXT_CHARS:
+            return serialized
+    raise CustomException(msg="诊断证据已达到上下文上限，请缩小查询范围后重试")
 
 
 def bounded_preview(preview: dict[str, Any]) -> dict[str, Any]:
@@ -187,6 +255,7 @@ def assistant_message(answer: AIMessage, calls: list[dict[str, Any]], text: str)
         "thinking": ("type", "thinking", "signature"),
         "redacted_thinking": ("type", "data"),
     }
+    reasoning_chars = 0
     for block in answer.content:
         if not isinstance(block, dict):
             continue
@@ -199,8 +268,13 @@ def assistant_message(answer: AIMessage, calls: list[dict[str, Any]], text: str)
                 }
             )
         elif kind in opaque_fields:
-            # These fields must round-trip unchanged; they are never public report/evidence.
-            content.append({key: block[key] for key in opaque_fields[kind] if key in block})
+            # 签名推理块必须原样回放以保持完整性；仅做保护性体积上限检查，避免撑爆 checkpoint。
+            opaque_block = {key: block[key] for key in opaque_fields[kind] if key in block}
+            block_size = len(json.dumps(opaque_block, ensure_ascii=False, default=str))
+            reasoning_chars += block_size
+            if reasoning_chars > MAX_REASONING_BLOCK_CHARS:
+                raise CustomException(msg="模型推理内容已达到上下文上限，请缩小查询范围后重试")
+            content.append(opaque_block)
         elif kind in ("function_call", "tool_use"):
             identifier = block.get("call_id" if kind == "function_call" else "id")
             if identifier not in by_id or identifier in seen:
@@ -221,8 +295,18 @@ def assistant_message(answer: AIMessage, calls: list[dict[str, Any]], text: str)
     return AIMessage(content=content, tool_calls=calls)
 
 
+def _opaque_value_chars(value: Any) -> int:
+    if isinstance(value, str):
+        return len(value)
+    if isinstance(value, list):
+        return sum(_opaque_value_chars(item) for item in value)
+    if isinstance(value, dict):
+        return sum(_opaque_value_chars(v) for v in value.values())
+    return 0 if value is None else len(str(value))
+
+
 def _estimate_chunk_chars(chunk: Any) -> int:
-    """增量估算单块内容字符数，避免流式循环内 O(N²) 反复序列化整段响应。"""
+    """增量估算单块内容字符数（含推理/思考/签名块），避免流式循环内 O(N²) 反复序列化整段响应。"""
     content = getattr(chunk, "content", None)
     size = 0
     if isinstance(content, str):
@@ -232,9 +316,13 @@ def _estimate_chunk_chars(chunk: Any) -> int:
             if isinstance(part, str):
                 size += len(part)
             elif isinstance(part, dict):
-                text = part.get("text")
-                if isinstance(text, str):
-                    size += len(text)
+                kind = part.get("type")
+                if isinstance(part.get("text"), str):
+                    size += len(part["text"])
+                elif kind in ("thinking", "reasoning", "redacted_thinking"):
+                    for field in ("thinking", "signature", "summary", "content", "encrypted_content", "data"):
+                        if field in part:
+                            size += _opaque_value_chars(part[field])
                 else:
                     args = part.get("partial_json") or part.get("arguments") or part.get("input")
                     if args is not None:

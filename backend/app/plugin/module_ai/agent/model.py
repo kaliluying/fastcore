@@ -3,7 +3,7 @@
 from datetime import datetime
 from typing import Any
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text, true
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, false, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base_model import MappedBase
@@ -30,7 +30,7 @@ class AgentRunModel(MappedBase):
     goal: Mapped[str] = mapped_column(Text, nullable=False)
     knowledge_base_ids: Mapped[list[int]] = mapped_column(JSON, nullable=False)
     use_runtime_logs: Mapped[bool] = mapped_column(Boolean, nullable=False)
-    allow_write_tools: Mapped[bool] = mapped_column(Boolean, default=True, server_default=true(), nullable=False)
+    allow_write_tools: Mapped[bool] = mapped_column(Boolean, default=False, server_default=false(), nullable=False)
     status: Mapped[str] = mapped_column(String(32), default="pending", nullable=False)
     created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
     updated_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)

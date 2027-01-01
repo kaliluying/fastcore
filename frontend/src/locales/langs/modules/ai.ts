@@ -79,6 +79,9 @@ export const aiZh = {
     unsupportedFormat: "仅支持 {formats} 附件",
     fileTooLarge: "文件大小不能超过10MB",
     truncatedWarning: "{name} 较长，已截取解析正文；实际用于回答的范围以回答依据为准",
+    allowWriteTools: "允许写操作",
+    allowWriteToolsAria: "允许本轮调用需要审批的写工具（开启后本轮不使用长期记忆）",
+    allowWriteToolsTip: "开启后本轮可使用需审批的业务写操作，但会暂停长期记忆注入与提取",
   },
   chatMessages: {
     scrollToBottom: "回到底部",
@@ -618,7 +621,7 @@ export const aiZh = {
     title: "记忆管理",
     description: "管理回答参考的用户偏好、事实和工作规则，决定哪些记忆继续生效。",
     loadErrorTitle: "记忆列表加载失败",
-    loadErrorDesc: "已保留当前列表和筛选，请重试。",
+    loadErrorDesc: "记忆列表暂时无法加载，请重试。",
     emptyText: "没有匹配的记忆，可调整筛选；需要时按权限添加偏好或规则",
     toggleAria: "启用记忆：{key}",
     memoryTypeLabel: "记忆类型",
@@ -739,6 +742,10 @@ export const aiEn = {
     fileTooLarge: "File size cannot exceed 10MB",
     truncatedWarning:
       "{name} is long, so the parsed text was truncated; check citations for the actual scope used.",
+    allowWriteTools: "Allow writes",
+    allowWriteToolsAria: "Allow approval-gated write tools for this turn (pauses long-term memory)",
+    allowWriteToolsTip:
+      "When enabled, approval-gated write tools are available for this turn and long-term memory is paused.",
   },
   chatMessages: {
     scrollToBottom: "Scroll to bottom",
@@ -1297,7 +1304,7 @@ export const aiEn = {
     description:
       "Manage user preferences, facts, and work rules referenced in responses and control which stay active.",
     loadErrorTitle: "Failed to load memories",
-    loadErrorDesc: "Current list and filters are preserved. Please retry.",
+    loadErrorDesc: "Unable to load memories right now. Please retry.",
     emptyText: "No matching memories. Adjust filters or add preferences/rules as permitted.",
     toggleAria: "Toggle memory: {key}",
     memoryTypeLabel: "Memory Type",

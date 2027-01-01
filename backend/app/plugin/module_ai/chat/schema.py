@@ -27,7 +27,7 @@ class ChatQuerySchema(BaseModel):
     knowledge_base_ids: list[int] = Field(default_factory=list, max_length=20, description="Knowledge base IDs")
     request_id: str | None = Field(None, max_length=64, pattern=r"^[A-Za-z0-9_-]+$")
     use_runtime_logs: bool | None = Field(None, description="Explicit runtime log tool toggle")
-    allow_write_tools: bool = Field(True, description="Allow permitted write tools with approval")
+    allow_write_tools: bool = Field(False, description="Allow permitted write tools with approval")
     log_query: RuntimeLogQuerySchema | None = None
 
     _validate_message = field_validator("message")(_strip_message)
@@ -78,7 +78,7 @@ class AiChatRequestSchema(BaseModel):
     session_id: str | None = Field(None, description="Session ID; creates a new session when omitted")
     knowledge_base_ids: list[int] = Field(default_factory=list, max_length=20, description="Knowledge base IDs")
     use_runtime_logs: bool | None = Field(None, description="Explicit runtime log tool toggle")
-    allow_write_tools: bool = Field(True, description="Allow permitted write tools with approval")
+    allow_write_tools: bool = Field(False, description="Allow permitted write tools with approval")
 
     _validate_message = field_validator("message")(_strip_message)
 

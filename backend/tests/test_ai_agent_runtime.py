@@ -121,6 +121,7 @@ async def runs(monkeypatch, tmp_path, read_spec):
 
 
 async def enqueue(sessions, **values):
+    allow_write_tools = values.pop("allow_write_tools", True)
     async with sessions() as db, db.begin():
         run = Run(
             run_id=uuid4().hex,
@@ -130,6 +131,7 @@ async def enqueue(sessions, **values):
             goal="诊断错误",
             knowledge_base_ids=[],
             use_runtime_logs=True,
+            allow_write_tools=allow_write_tools,
             **values,
         )
         db.add(run)

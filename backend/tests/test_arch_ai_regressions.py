@@ -9,10 +9,10 @@ from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 from app.config.setting import settings
 from app.core.base_schema import AuthSchema
 from app.core.exceptions import CustomException
+from app.plugin.module_ai.chat import memory_worker
 from app.plugin.module_ai.chat import service as chat_service
 from app.plugin.module_ai.chat.model import ChatSessionModel, MemoryExtractionJobModel
 from app.plugin.module_ai.chat.schema import AiChatRequestSchema
-from app.plugin.module_ai.memory import service as memory_service
 from app.plugin.module_ai.memory.model import AiMemoryModel
 
 
@@ -49,8 +49,28 @@ async def isolated_sessions(tmp_path):
 
 
 async def test_memory_releases_connection_during_provider_wait(isolated_sessions, monkeypatch):
-    sessions, _ = isolated_sessions
-    monkeypatch.setattr(memory_service, "async_db_session", sessions)
+    from app.api.v1.module_system.user.model import UserModel
+
+    sessions, engine = isolated_sessions
+    async with engine.begin() as connection:
+        await connection.run_sync(UserModel.__table__.create)
+        await connection.execute(
+            UserModel.__table__.insert(),
+            [{"id": 1, "username": "user1", "name": "test", "password": "unused"}],
+        )
+    async with sessions() as db, db.begin():
+        db.add(ChatSessionModel(session_id="sess-arch", user_id="1", session_data={}, runs=[]))
+        db.add(
+            MemoryExtractionJobModel(
+                run_id="run-arch",
+                session_id="sess-arch",
+                user_id="1",
+                user_message="I am an engineer",
+                assistant_response="",
+            )
+        )
+    monkeypatch.setattr(memory_worker, "async_db_session", sessions)
+    monkeypatch.setattr(memory_worker, "async_validate_model_base_url", AsyncMock())
     entered, release = asyncio.Event(), asyncio.Event()
 
     async def complete(_prompt):
@@ -58,14 +78,10 @@ async def test_memory_releases_connection_during_provider_wait(isolated_sessions
         await release.wait()
         return '{"actions":[{"action":"create","key":"job","value":"engineer","confidence":0.9,"is_long_term":true,"source_quote":"I am an engineer"}]}'
 
-    task = asyncio.create_task(
-        memory_service.extract_conversation_in_background(
-            user_id=1,
-            user_message="I am an engineer",
-            assistant_response="ok",
-            chat_model=SimpleNamespace(complete=complete),
-        )
-    )
+    monkeypatch.setattr(memory_worker, "get_cached_chat_model", lambda: SimpleNamespace(complete=complete))
+    job = await memory_worker.claim_memory_job()
+    assert job is not None
+    task = asyncio.create_task(memory_worker.process_memory_job(job))
     try:
         await asyncio.wait_for(entered.wait(), 1)
         async with sessions() as observer:

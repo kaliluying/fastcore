@@ -143,7 +143,6 @@ def test_simple_chitchat_uses_chat_agent_single_call_with_relevant_memory_and_ex
         json={
             "message": "我是后端开发工程师，顺便问下角色管理在哪？",
             "request_id": f"p2-simple-{uuid4().hex[:8]}",
-            "allow_write_tools": False,
         },
     )
     assert response.status_code == 200
@@ -409,6 +408,7 @@ def test_write_tool_approval_guard_resume_stream_reject_cancel_and_feedback_lang
             json={
                 "message": f"我是系统管理员，请帮我创建分类 P2-{suffix}",
                 "request_id": f"p2-write-{suffix}",
+                "allow_write_tools": True,
             },
         )
     assert resp.status_code == 200
@@ -541,7 +541,7 @@ def test_write_tool_approval_guard_resume_stream_reject_cancel_and_feedback_lang
     rej_resp = ai_client.post(
         "/ai/chat/stream",
         headers=auth_headers,
-        json={"message": "再创建一个分类", "request_id": f"p2-rej-{suffix}"},
+        json={"message": "再创建一个分类", "request_id": f"p2-rej-{suffix}", "allow_write_tools": True},
     )
     rej_events = _parse_sse(rej_resp.text)
     rej_run_id = rej_events[0]["agent_run_id"]
@@ -582,7 +582,7 @@ def test_write_tool_approval_guard_resume_stream_reject_cancel_and_feedback_lang
     cancel_start = ai_client.post(
         "/ai/chat/stream",
         headers=auth_headers,
-        json={"message": "创建一个待取消分类", "request_id": f"p2-can-{suffix}"},
+        json={"message": "创建一个待取消分类", "request_id": f"p2-can-{suffix}", "allow_write_tools": True},
     )
     can_events = _parse_sse(cancel_start.text)
     can_run_id = can_events[0]["agent_run_id"]

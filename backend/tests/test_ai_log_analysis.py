@@ -543,4 +543,7 @@ def test_log_status_requires_login_and_is_enabled_for_superuser(ai_client, auth_
     assert response.status_code == 401
     response = ai_client.get("/ai/chat/runtime-logs/status", headers=auth_headers)
     assert response.status_code == 200
-    assert response.json()["data"] == {"can_query": True, "enabled": True}
+    data = response.json()["data"]
+    assert data["can_query"] is True
+    assert data["enabled"] is True
+    assert isinstance(data["can_write_tools"], bool)

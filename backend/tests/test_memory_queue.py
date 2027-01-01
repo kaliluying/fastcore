@@ -146,7 +146,10 @@ async def test_registered_worker_injects_model_and_keeps_memory_usage_and_quota(
                 while True:
                     async with sessions() as db:
                         job = (await db.scalars(select(Job))).one()
-                        if job.attempts and job.token is None:
+                        if job.error_message and "ai_daily_quota_exceeded" in job.error_message and job.token is None:
+                            assert job.status == "pending"
+                            assert job.attempts == 0
+                            assert job.available_at > datetime.now() + timedelta(minutes=1)
                             break
                     await asyncio.sleep(0.01)
             model.llm.ainvoke.assert_not_awaited()
@@ -319,7 +322,7 @@ async def test_permanent_failure_becomes_dead_and_does_not_block_later_turn(queu
         dead = await db.get(Job, first.id)
         assert dead.status == "dead"
         assert dead.token is None and dead.lease_until is None
-        assert dead.error_message == "记忆提取失败，已达到最大重试次数"
+        assert dead.error_message == "记忆提取失败，已达到最大重试次数（RuntimeError）"
 
     model.complete.side_effect = None
     model.complete.return_value = RESULT

@@ -82,6 +82,7 @@ class AiPluginSettings(BaseSettings):
     AI_AGENT_WORKER_CONCURRENCY: int = Field(default=2, ge=1, le=32)
     AI_AGENT_STREAM_AUTH_INTERVAL_SECONDS: float = Field(default=0.75, ge=0.0, le=10.0)
     AI_AGENT_PARALLEL_READ_TOOLS: bool = True
+    AI_MEMORY_MAX_PER_USER: int = Field(default=200, ge=1, le=5000)
 
     @field_validator("BM25_FILENAME_BOOST")
     @classmethod

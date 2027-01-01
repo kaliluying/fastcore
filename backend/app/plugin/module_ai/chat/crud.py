@@ -13,7 +13,7 @@ from app.core.base_crud import build_conditions
 from app.core.base_schema import AuthSchema
 from app.core.logger import logger
 from app.plugin.module_ai.memory.public import has_extractable_user_statement
-from app.plugin.module_ai.shared.runtime_logs import redact_log_text
+from app.plugin.module_ai.shared.runtime_logs import redact_log_text, redact_strong_secrets
 
 from .model import ChatSessionModel, MemoryExtractionJobModel
 from .schema import ChatSessionCreateSchema, ChatSessionUpdateSchema
@@ -158,6 +158,7 @@ class ChatSessionCRUD:
         agent_status: str | None = None,
         contains_runtime_logs: bool = False,
         enqueue_memory: bool = True,
+        has_files: bool = False,
     ) -> bool:
         try:
             conditions = (
@@ -183,11 +184,23 @@ class ChatSessionCRUD:
             stored_user_message = (
                 redact_log_text(message)[:MAX_STORED_MESSAGE_CHARS]
                 if contains_runtime_logs
-                else message[:MAX_STORED_MESSAGE_CHARS]
+                else (
+                    redact_strong_secrets(message)[:MAX_STORED_MESSAGE_CHARS]
+                    if has_files
+                    else message[:MAX_STORED_MESSAGE_CHARS]
+                )
             )
             # 含运行日志的轮次绝不将日志报告正文或日志 citations 落盘到 ai_chat_session.runs，
             # 仅保存 agent_run_id 指针，回看时由 hydrate_agent_runs_for_session 实时复核超管权限。
-            stored_response = "" if contains_runtime_logs else response[:MAX_STORED_RESPONSE_CHARS]
+            stored_response = (
+                ""
+                if contains_runtime_logs
+                else (
+                    redact_strong_secrets(response)[:MAX_STORED_RESPONSE_CHARS]
+                    if has_files
+                    else response[:MAX_STORED_RESPONSE_CHARS]
+                )
+            )
             assistant_entry: dict[str, Any] = {"role": "assistant", "content": stored_response}
             if not contains_runtime_logs and citations is not None:
                 assistant_entry["citations"] = citations
@@ -211,19 +224,33 @@ class ChatSessionCRUD:
             if contains_runtime_logs:
                 run_record["contains_runtime_logs"] = True
             runs.append(run_record)
+            dropped_run_ids = [
+                str(item.get("run_id"))
+                for item in runs[:-MAX_STORED_RUNS]
+                if isinstance(item, dict) and item.get("run_id")
+            ] if len(runs) > MAX_STORED_RUNS else []
+            if dropped_run_ids:
+                # 清理被截断移除的旧轮次尚未完成的提取任务，避免孤儿任务堆积。
+                await self.db.execute(
+                    delete(MemoryExtractionJobModel).where(
+                        MemoryExtractionJobModel.run_id.in_(dropped_run_ids),
+                        MemoryExtractionJobModel.user_id == self.user_id,
+                    )
+                )
             # ponytail: 限制 JSON 对话记录的大小；需要完整历史时再增加归档存储。
             obj.runs = runs[-MAX_STORED_RUNS:]
             self.enqueued_memory_job = bool(
                 enqueue_memory and not contains_runtime_logs and has_extractable_user_statement(message)
             )
             if self.enqueued_memory_job:
+                job_user_message = redact_log_text(message)[:MAX_STORED_MESSAGE_CHARS]
                 self.db.add(
                     MemoryExtractionJobModel(
                         run_id=self.last_run_id,
                         session_id=session_id,
                         user_id=self.user_id,
-                        user_message=stored_user_message,
-                        assistant_response=stored_response,
+                        user_message=job_user_message,
+                        assistant_response="",
                     )
                 )
             await self.db.flush()

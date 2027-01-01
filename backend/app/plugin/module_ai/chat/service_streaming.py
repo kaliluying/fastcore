@@ -261,6 +261,7 @@ async def project_chat_query_events(
     crud: Any | None,
     get_db: Callable[[], Any | None],
     on_memory_enqueued: Callable[[], None],
+    has_files: bool = False,
 ) -> AsyncGenerator[str | dict[str, Any], None]:
     """Project raw chat_agent events into structured/text stream events and persist terminal states."""
     agent_run_id: str | None = None
@@ -348,6 +349,7 @@ async def project_chat_query_events(
                         agent_status="awaiting_approval",
                         contains_runtime_logs=has_log_tool,
                         enqueue_memory=False,
+                        has_files=has_files,
                     )
                     if saved is False:
                         raise CustomException(msg="保存审批状态失败")
@@ -395,6 +397,7 @@ async def project_chat_query_events(
                         agent_status="succeeded",
                         contains_runtime_logs=has_log_tool,
                         enqueue_memory=can_enqueue_memory,
+                        has_files=has_files,
                     )
                     if saved is False:
                         raise CustomException(msg="保存回答失败")

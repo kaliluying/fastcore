@@ -102,21 +102,24 @@ afterEach(() => {
 });
 
 describe("AI page responsive and recovery feedback", () => {
-  it("mounts memory management directly and keeps rows and pagination after refresh failure", async () => {
+  it("mounts memory management directly and hides stale table on load failure until retry succeeds", async () => {
     const item = { id: 1, key: "回答格式", value: "先给结论", memory_type: "user_preference" };
     api.memoryList.mockResolvedValueOnce({ data: { data: { items: [item], total: 1 } } });
-    const wrapper = shallowMount(MemoryPage, { global: { stubs } });
+    const wrapper = shallowMount(MemoryPage, {
+      global: { stubs, directives: { auth: {}, loading: {} } },
+    });
     wrappers.push(wrapper);
     await flushPromises();
     api.memoryList.mockRejectedValueOnce(new Error("fixture-only failure"));
     wrapper.getComponent({ name: "FaTableHeader" }).vm.$emit("refresh");
     await flushPromises();
     expect(wrapper.get('[role="alert"]').text()).toContain("记忆列表加载失败");
-    expect(wrapper.getComponent({ name: "FaTable" }).props("data")).toEqual([item]);
-    expect(wrapper.getComponent({ name: "FaTable" }).props("pagination").total).toBe(1);
+    expect(wrapper.findComponent({ name: "FaTable" }).exists()).toBe(false);
+    api.memoryList.mockResolvedValueOnce({ data: { data: { items: [item], total: 1 } } });
     await wrapper.get("button").trigger("click");
     await flushPromises();
     expect(wrapper.find('[role="alert"]').exists()).toBe(false);
+    expect(wrapper.getComponent({ name: "FaTable" }).props("data")).toEqual([item]);
     expect(wrapper.get("fa-dialog-stub").attributes("width")).toBe("min(92vw, 600px)");
   });
 

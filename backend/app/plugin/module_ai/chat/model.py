@@ -60,6 +60,7 @@ class MemoryExtractionJobModel(MappedBase):
         String(16), default="pending", server_default=text("'pending'"), nullable=False, index=True
     )
     error_message: Mapped[str | None] = mapped_column(Text, default=None, nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
     available_at: Mapped[datetime] = mapped_column(DateTime, default=datetime.now, nullable=False)
     lease_until: Mapped[datetime | None] = mapped_column(DateTime, nullable=True)
     token: Mapped[str | None] = mapped_column(String(32), nullable=True)

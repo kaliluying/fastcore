@@ -10,6 +10,7 @@
 from __future__ import annotations
 
 import asyncio
+import ipaddress
 import re
 import uuid
 from collections.abc import AsyncGenerator, Generator, Mapping, Sequence
@@ -22,7 +23,7 @@ import langsmith
 from langchain_core.runnables import RunnableConfig
 from langsmith import Client
 from langsmith import address as langsmith_address
-from langsmith.run_helpers import get_current_run_tree, get_tracing_context
+from langsmith.run_helpers import get_current_run_tree, get_tracing_context, tracing_context
 from langsmith.run_trees import RunTree
 from langsmith.utils import LangSmithConflictError, tracing_is_enabled
 
@@ -46,24 +47,30 @@ _PRIVATE_KEY_RE = re.compile(
     re.DOTALL,
 )
 _QUOTED_VALUE_RE = r""""(?:\\[\s\S]|[^"\\])*(?:"|\\?\Z)|'(?:\\[\s\S]|[^'\\])*(?:'|\\?\Z)"""
+_URL_CREDENTIALS_RE = re.compile(r"(?i)(?<![A-Za-z0-9_])[a-z][a-z0-9+.-]{0,31}://[^\s/'\"<>]+@[^\s'\"<>]+")
 _SENSITIVE_HEADER_RE = re.compile(
-    r"""(?im)(["']?\b(?:authorization|proxy-authorization|cookies?|set-cookie|x-api-key|x-auth-token)["']?\s*[:=]\s*)"""
+    r"""(?im)(["']?(?<![A-Za-z0-9_])(?:authorization|proxy-authorization|cookies?|set-cookie|x-api-key|x-auth-token)["']?\s*[:=]\s*)"""
     + "(?:"
     + _QUOTED_VALUE_RE
     + r"|[^\r\n]+)"
 )
 _SENSITIVE_KV_RE = re.compile(
-    r"""(?i)(["']?(?<![\w.-])(?=[\w.-]*(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|token|credential|cookie))"""
+    r"""(?i)(["']?(?<![A-Za-z0-9_.-])(?=[\w.-]*(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|token|credential|cookie|session))"""
     r"""[\w.-]+["']?\s*[:=]\s*)""" + "(?:" + _QUOTED_VALUE_RE + r"|[^\s,;}\]]+)"
 )
-_AUTH_SCHEME_RE = re.compile(r"(?i)\b(?:Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*")
-_JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\b")
+_AUTH_SCHEME_RE = re.compile(r"(?i)(?<![A-Za-z0-9_])(?:Bearer|Basic)\s+[A-Za-z0-9._~+/-]+=*")
+_JWT_RE = re.compile(r"(?<![A-Za-z0-9_])eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?![A-Za-z0-9_])")
 _KNOWN_SECRET_TOKEN_RE = re.compile(
-    r"\b(?:sk-[A-Za-z0-9_-]{8,}|lsv2_[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|xox[baprs]-[A-Za-z0-9-]+)\b"
+    r"(?<![A-Za-z0-9_])(?:sk-[A-Za-z0-9_-]{8,}|lsv2_[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|xox[baprs]-[A-Za-z0-9-]+)(?![A-Za-z0-9_])"
 )
-_EMAIL_RE = re.compile(r"(?i)(?<![A-Z0-9._%+-])[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,253}\.[A-Z]{2,63}\b")
-_CN_PHONE_RE = re.compile(r"(?<!\d)(?:\+?86[-\s]?)?1[3-9]\d(?:[-\s]?\d{4}){2}(?!\d)")
-_INTL_PHONE_RE = re.compile(r"(?<!\d)\+\d{1,3}[-\s]?\d{2,4}[-\s]?\d{4,}(?!\d)")
+_EMAIL_RE = re.compile(r"(?i)(?<![A-Z0-9._%+-])[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,253}\.[A-Z]{2,63}(?![A-Za-z0-9_])")
+_IP_RE = re.compile(
+    r"(?<![A-Za-z0-9_:])\d{1,3}(?:\.\d{1,3}){3}(?![A-Za-z0-9_])|(?<![A-Za-z0-9_:])(?:[0-9a-fA-F]{0,4}:){2,}[0-9a-fA-F:.]*(?:%[\w.-]+)?(?![A-Za-z0-9_])"
+)
+_CN_PHONE_RE = re.compile(r"(?<![A-Za-z0-9_])(?:\+?86[-\s]?)?1[3-9]\d(?:[-\s]?\d{4}){2}(?![A-Za-z0-9_])")
+_INTL_PHONE_RE = re.compile(
+    r"(?<![A-Za-z0-9_])(?:\+\d{1,3}[-\s]?(?:\(\d{1,4}\)[-\s]?)?\d{2,4}(?:[-\s]?\d{3,4}){1,3}|\(\d{3,4}\)[-\s]?\d{3,4}[-\s]?\d{4}|0\d{2,3}-\d{7,8})(?![A-Za-z0-9_])"
+)
 
 _FORBIDDEN_METADATA_FRAGMENTS = (
     "api_key",
@@ -126,17 +133,56 @@ def _normalize_tags(tags: Sequence[str] | None) -> list[str]:
     return normalized
 
 
-def _redact_trace_value(value: Any, *, depth: int = 0) -> Any:
-    """对 LangSmith inputs 做兜底脱敏与体积约束，避免敏感键值或令牌外泄。"""
-    if depth >= 4:
+def _redact_ip_match(match: re.Match[str]) -> str:
+    address = match[0].rstrip(".")
+    try:
+        ipaddress.ip_address(address)
+    except ValueError:
+        return match[0]
+    return _REDACTED + match[0][len(address) :]
+
+
+def _redact_phone_match(match: re.Match[str]) -> str:
+    raw = match[0]
+    digits = sum(ch.isdigit() for ch in raw)
+    return _REDACTED if 10 <= digits <= 15 else raw
+
+
+def sanitize_trace_text(text: str, *, max_length: int = 8_000, collapse_whitespace: bool = False) -> str:
+    """脱敏追踪文本中的密钥、凭据 URL、认证头、session、IP、邮箱与手机号，保留日期、普通数字 ID 与排查可读性。"""
+    if not text:
+        return ""
+    cleaned = _PRIVATE_KEY_RE.sub(_REDACTED, text)
+    cleaned = _URL_CREDENTIALS_RE.sub(_REDACTED, cleaned)
+    cleaned = _SENSITIVE_HEADER_RE.sub(lambda match: match[1] + _REDACTED, cleaned)
+    cleaned = _SENSITIVE_KV_RE.sub(lambda match: match[1] + _REDACTED, cleaned)
+    cleaned = _AUTH_SCHEME_RE.sub(_REDACTED, cleaned)
+    cleaned = _JWT_RE.sub(_REDACTED, cleaned)
+    cleaned = _KNOWN_SECRET_TOKEN_RE.sub(_REDACTED, cleaned)
+    cleaned = _EMAIL_RE.sub(_REDACTED, cleaned)
+    cleaned = _IP_RE.sub(_redact_ip_match, cleaned)
+    cleaned = _CN_PHONE_RE.sub(_redact_phone_match, cleaned)
+    cleaned = _INTL_PHONE_RE.sub(_redact_phone_match, cleaned)
+    if collapse_whitespace:
+        cleaned = re.sub(r"\s+", " ", cleaned).strip()
+    if max_length > 0 and len(cleaned) > max_length:
+        if max_length == 1:
+            return cleaned[:1]
+        return cleaned[: max_length - 1].rstrip() + "…"
+    return cleaned
+
+
+def _redact_trace_value(value: Any, *, depth: int = 0, max_depth: int = 8, max_str: int = 8_000) -> Any:
+    """对 LangSmith inputs/outputs 做递归脱敏与体积约束，保留消息角色、工具名与结构可读性。"""
+    if depth >= max_depth:
         return "[TRUNCATED]"
     if value is None or isinstance(value, (bool, int, float)):
         return value
     if isinstance(value, str):
-        return sanitize_feedback_comment(value, max_length=2000) or ""
+        return sanitize_trace_text(value, max_length=max_str)
     if isinstance(value, Mapping):
         safe: dict[str, Any] = {}
-        for key, item in list(value.items())[:32]:
+        for key, item in list(value.items())[:64]:
             name = str(key).strip()
             if not name:
                 continue
@@ -144,11 +190,11 @@ def _redact_trace_value(value: Any, *, depth: int = 0) -> Any:
             if any(fragment in lowered for fragment in _FORBIDDEN_METADATA_FRAGMENTS):
                 safe[name] = _REDACTED
             else:
-                safe[name] = _redact_trace_value(item, depth=depth + 1)
+                safe[name] = _redact_trace_value(item, depth=depth + 1, max_depth=max_depth, max_str=max_str)
         return safe
     if isinstance(value, (list, tuple)):
-        return [_redact_trace_value(item, depth=depth + 1) for item in list(value)[:32]]
-    return sanitize_feedback_comment(str(value), max_length=500) or ""
+        return [_redact_trace_value(item, depth=depth + 1, max_depth=max_depth, max_str=max_str) for item in list(value)[:64]]
+    return sanitize_trace_text(str(value), max_length=min(max_str, 1_000))
 
 
 def sanitize_trace_inputs(inputs: Mapping[str, Any] | None) -> dict[str, Any] | None:
@@ -156,6 +202,78 @@ def sanitize_trace_inputs(inputs: Mapping[str, Any] | None) -> dict[str, Any] | 
         return None
     sanitized = _redact_trace_value(inputs)
     return sanitized if isinstance(sanitized, dict) else {}
+
+
+def sanitize_trace_outputs(outputs: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    if outputs is None:
+        return None
+    sanitized = _redact_trace_value(outputs)
+    return sanitized if isinstance(sanitized, dict) else {}
+
+
+def _sanitize_trace_extra(extra: Mapping[str, Any] | None) -> dict[str, Any] | None:
+    if extra is None:
+        return None
+    sanitized = dict(extra)
+    if isinstance(sanitized.get("metadata"), Mapping):
+        # 保留结构化的安全 ID（如 chat_session_id / run_id），同时清洗 metadata 内潜在敏感值。
+        sanitized["metadata"] = sanitize_trace_metadata(sanitized["metadata"])
+    if isinstance(sanitized.get("invocation_params"), Mapping):
+        sanitized["invocation_params"] = _redact_trace_value(sanitized["invocation_params"])
+    return sanitized
+
+
+class _SanitizingTraceClient:
+    """LangSmith Client 轻量代理：在回调/上报出口统一脱敏 inputs/outputs/error/extra，保留排查可读性。"""
+
+    def __init__(self, inner: Client) -> None:
+        self._inner = inner
+
+    def create_run(self, name: str, inputs: dict[str, Any], run_type: RunType, **kwargs: Any) -> Any:
+        safe_inputs = sanitize_trace_inputs(inputs) if isinstance(inputs, Mapping) else {}
+        if "outputs" in kwargs and isinstance(kwargs["outputs"], Mapping):
+            kwargs["outputs"] = sanitize_trace_outputs(kwargs["outputs"])
+        if "error" in kwargs and isinstance(kwargs["error"], str):
+            kwargs["error"] = sanitize_trace_text(kwargs["error"], max_length=2_000)
+        if "extra" in kwargs and isinstance(kwargs["extra"], Mapping):
+            kwargs["extra"] = _sanitize_trace_extra(kwargs["extra"])
+        return self._inner.create_run(name, safe_inputs or {}, run_type, **kwargs)
+
+    def update_run(self, run_id: Any, **kwargs: Any) -> Any:
+        if "inputs" in kwargs and isinstance(kwargs["inputs"], Mapping):
+            kwargs["inputs"] = sanitize_trace_inputs(kwargs["inputs"])
+        if "outputs" in kwargs and isinstance(kwargs["outputs"], Mapping):
+            kwargs["outputs"] = sanitize_trace_outputs(kwargs["outputs"])
+        if "error" in kwargs and isinstance(kwargs["error"], str):
+            kwargs["error"] = sanitize_trace_text(kwargs["error"], max_length=2_000)
+        if "extra" in kwargs and isinstance(kwargs["extra"], Mapping):
+            kwargs["extra"] = _sanitize_trace_extra(kwargs["extra"])
+        return self._inner.update_run(run_id, **kwargs)
+
+    def __getattr__(self, item: str) -> Any:
+        return getattr(self._inner, item)
+
+
+_DEFAULT_SANITIZED_CLIENT: _SanitizingTraceClient | None = None
+
+
+def _get_sanitizing_trace_client() -> _SanitizingTraceClient:
+    """包装当前追踪上下文里的 LangSmith Client；未注入时懒加载默认脱敏客户端。"""
+    global _DEFAULT_SANITIZED_CLIENT
+    ctx_client = get_tracing_context().get("client")
+    if isinstance(ctx_client, _SanitizingTraceClient):
+        return ctx_client
+    if ctx_client is not None:
+        return _SanitizingTraceClient(ctx_client)
+    if _DEFAULT_SANITIZED_CLIENT is None:
+        _DEFAULT_SANITIZED_CLIENT = _SanitizingTraceClient(
+            Client(
+                hide_inputs=lambda d: sanitize_trace_inputs(d) or {},
+                hide_outputs=lambda d: sanitize_trace_outputs(d) or {},
+                hide_metadata=sanitize_trace_metadata,
+            )
+        )
+    return _DEFAULT_SANITIZED_CLIENT
 
 
 @asynccontextmanager
@@ -175,15 +293,18 @@ async def ai_trace(
     safe_inputs = sanitize_trace_inputs(inputs)
     safe_tags = _normalize_tags(tags)
     safe_metadata = sanitize_trace_metadata(metadata)
+    sanitized_client = cast(Client, _get_sanitizing_trace_client())
     # 严禁传 project_name / session_name / 顶层 session_id，交由 SDK 按环境变量解析 address。
-    async with langsmith.trace(
-        name,
-        run_type=run_type,
-        inputs=safe_inputs,
-        tags=safe_tags or None,
-        metadata=safe_metadata or None,
-    ) as run:
-        yield run
+    with tracing_context(client=sanitized_client):
+        async with langsmith.trace(
+            name,
+            run_type=run_type,
+            inputs=safe_inputs,
+            tags=safe_tags or None,
+            metadata=safe_metadata or None,
+            client=sanitized_client,
+        ) as run:
+            yield run
 
 
 @contextmanager
@@ -193,10 +314,11 @@ def llm_trace_config(
     tags: Sequence[str] | None = None,
     metadata: Mapping[str, Any] | None = None,
 ) -> Generator[None, None, None]:
-    """为作用域内的下一次 LangChain 模型调用设置清晰的 run_name 与 tags。"""
+    """为作用域内的下一次 LangChain 模型调用设置清晰的 run_name 与 tags，并在出口统一脱敏上报。"""
     if not tracing_is_enabled():
         yield
         return
+    sanitized_client = cast(Client, _get_sanitizing_trace_client())
     token = _llm_trace_spec.set(
         _LlmTraceSpec(
             run_name=run_name,
@@ -205,7 +327,8 @@ def llm_trace_config(
         )
     )
     try:
-        yield
+        with tracing_context(client=sanitized_client):
+            yield
     finally:
         _llm_trace_spec.reset(token)
 
@@ -273,29 +396,14 @@ def sanitize_feedback_comment(
     *,
     max_length: int = MAX_FEEDBACK_COMMENT_CHARS,
 ) -> str | None:
-    """清洗并截断反馈备注，移除潜在密钥、认证头、邮箱与手机号。"""
+    """清洗并截断反馈备注，移除潜在密钥、凭据 URL、认证头、session、IP、邮箱与手机号。"""
     if not comment:
         return None
     cleaned = str(comment).strip()
     if not cleaned:
         return None
-    cleaned = _PRIVATE_KEY_RE.sub(_REDACTED, cleaned)
-    cleaned = _SENSITIVE_HEADER_RE.sub(lambda match: match[1] + _REDACTED, cleaned)
-    cleaned = _SENSITIVE_KV_RE.sub(lambda match: match[1] + _REDACTED, cleaned)
-    cleaned = _AUTH_SCHEME_RE.sub(_REDACTED, cleaned)
-    cleaned = _JWT_RE.sub(_REDACTED, cleaned)
-    cleaned = _KNOWN_SECRET_TOKEN_RE.sub(_REDACTED, cleaned)
-    cleaned = _EMAIL_RE.sub(_REDACTED, cleaned)
-    cleaned = _CN_PHONE_RE.sub(_REDACTED, cleaned)
-    cleaned = _INTL_PHONE_RE.sub(_REDACTED, cleaned)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip()
-    if not cleaned:
-        return None
-    if max_length > 0 and len(cleaned) > max_length:
-        if max_length == 1:
-            return cleaned[:1]
-        return cleaned[: max_length - 1].rstrip() + "…"
-    return cleaned
+    result = sanitize_trace_text(cleaned, max_length=max_length, collapse_whitespace=True)
+    return result or None
 
 
 def _sync_feedback_blocking(

@@ -104,7 +104,9 @@ export const AiChatAPI = {
     });
   },
   getRuntimeLogStatus() {
-    return request<ApiResponse<{ can_query: boolean; enabled: boolean }>>({
+    return request<
+      ApiResponse<{ can_query: boolean; enabled: boolean; can_write_tools?: boolean }>
+    >({
       url: `${API_PATH}/runtime-logs/status`,
       method: "get",
       showSuccessMessage: false,

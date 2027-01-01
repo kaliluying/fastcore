@@ -17,6 +17,7 @@ export interface UseChatStreamOptions {
   switchingSession: Ref<boolean>;
   restoreRequired: Ref<boolean>;
   selectedKnowledgeBaseIds: Ref<number[]>;
+  allowWriteTools?: Ref<boolean>;
   evidenceMessageId: Ref<string | null>;
   isCurrentLogin: () => boolean;
   generateId: () => string;
@@ -47,6 +48,7 @@ export function useChatStream(options: UseChatStreamOptions) {
     switchingSession,
     restoreRequired,
     selectedKnowledgeBaseIds,
+    allowWriteTools,
     evidenceMessageId,
     isCurrentLogin,
     generateId,
@@ -271,6 +273,7 @@ export function useChatStream(options: UseChatStreamOptions) {
       message: question,
       session_id: currentSessionId.value,
       knowledge_base_ids: knowledgeBaseIds,
+      allow_write_tools: Boolean(allowWriteTools?.value),
       files: files?.map((file) => ({
         name: file.name,
         type: file.type,

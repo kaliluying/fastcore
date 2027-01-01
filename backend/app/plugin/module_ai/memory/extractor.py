@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import re
 from typing import Any, Protocol
@@ -41,73 +42,202 @@ AUTO_MEMORY_KEYS = frozenset(
     }
 )
 _USER_STATEMENT = re.compile(
-    r"^(?:(?:请)?记住|以后|今后|从今以后|我是|我叫|我的|我负责|我喜欢|我习惯|"
-    r"我们(?:的)?(?:项目|团队)|i (?:am|work|prefer)\b|my (?:name|role|job)\b|"
+    r"^(?:(?:你好|您好|hi|hello|hey|麻烦(?:你)?|劳驾|请问)[，,！!\s]*)*(?:"
+    r"(?:请)?记住|以后|今后|从今以后|我是|我叫|我的|我负责|我喜欢|我习惯|我平时|我通常|我主要|"
+    r"我们(?:的)?(?:项目|团队)|i (?:am|work|prefer|usually)\b|my (?:name|role|job)\b|"
     r"(?:please )?remember\b|always\b|from now on\b)",
     re.IGNORECASE,
 )
 _DELETE_REQUEST = re.compile(
-    r"^(?:(?:请)?(?:忘记|删除|不要再记住)|forget\b|delete\b|stop remembering\b)",
+    r"^(?:(?:你好|您好|hi|hello|hey|麻烦(?:你)?|劳驾|请问)[，,！!\s]*)*(?:"
+    r"(?:请)?(?:忘记|删除|不要再记住)|forget\b|delete\b|stop remembering\b)",
     re.IGNORECASE,
 )
 _REFERENCE_CONTEXT = re.compile(
-    r"""```|["'「『“”」』‘’]|(?:^|\n)\s*>|"""
-    r"(?:总结|翻译|摘录|引用|文档内容|以下内容|下面内容)|"
-    r"\b(?:summarize|translate|quoted|document)\b",
+    r"""```|(?:^|\n)\s*>|"""
+    r"""["'「『“‘][^"'」』”’]{16,}["'」』”’]|"""
+    r"(?:摘录|引用(?:自|了|以下|下面|如下)?|参考资料|参考内容|文档内容|以下内容|下面内容|如下内容)|"
+    r"(?:^|[，,。；;\s])(?:请|帮我|麻烦)?(?:总结|翻译)(?:一下|如下|下面|以下|这段|这篇|上述|文档|内容)|"
+    r"\b(?:summarize|translate|quoted|document\s+content)\b",
     re.IGNORECASE,
 )
 _TEMPORARY_REQUIREMENT = re.compile(
     r"本次|本轮|这次|此次|这轮|"
     r"(?:只|仅)(?:需|要)?(?:回复|回答|输出)|"
+    r"忽略(?:之前|以上|上面|先前|所有)指令|"
     r"测试(?:口令|标识|指令|要求)|验收(?:口令|标识|要求)|"
-    r"\b(?:only (?:reply|respond|output)|this (?:turn|reply|response)|one.turn|test (?:marker|token))\b",
+    r"\b(?:only (?:reply|respond|output)|this (?:turn|reply|response)|one.turn|test (?:marker|token)|ignore (?:previous|above) instructions)\b",
     re.IGNORECASE,
 )
+_NEGATION_BEFORE_VALUE = re.compile(
+    r"(?:不是|并非|不再是?|不要|别|从不|并不|不属于|没(?:有)?做|不是做)\s*$"
+    r"|\b(?:not|never|no\s+longer|don'?t|doesn'?t|isn'?t|aren'?t|won'?t)\s+$",
+    re.IGNORECASE,
+)
+_DELETE_GENERIC_WORDS = frozenset(
+    {"请", "忘记", "删除", "不要", "再记住", "记住", "记忆", "我的", "这个", "那个", "这条", "关于", "please", "forget", "delete", "stop", "remembering", "my", "the", "about"}
+)
+_TOKEN_RE = re.compile(r"[\u4e00-\u9fff]{2,}|[A-Za-z0-9_.-]{2,}")
+
+# 敏感信息/PII 拦截（保持 memory 模块零兄弟依赖，规则与 shared/runtime_logs.py 对齐，保留 ISO 日期与普通数字 ID）。
+_SENS_PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z0-9 ]*PRIVATE KEY-----", re.DOTALL)
+_SENS_URL_CRED = re.compile(r"(?i)(?<![A-Za-z0-9_])[a-z][a-z0-9+.-]{0,31}://[^\s/'\"<>]+@[^\s'\"<>]+")
+_SENS_HEADER = re.compile(
+    r"(?im)(?<![A-Za-z0-9_])(?:authorization|proxy-authorization|cookies?|set-cookie|x-api-key|x-auth-token)\s*[:=]"
+)
+_SENS_KV = re.compile(
+    r"(?i)(?<![A-Za-z0-9_.-])(?=[\w.-]*(?:password|passwd|pwd|secret|api[_-]?key|access[_-]?key|token|credential|cookie|session))[\w.-]+\s*[:=]"
+)
+_SENS_AUTH_SCHEME = re.compile(r"(?i)(?<![A-Za-z0-9_])(?:Bearer|Basic)\s+[A-Za-z0-9._~+/-]{6,}=*")
+_SENS_JWT = re.compile(r"(?<![A-Za-z0-9_])eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+(?![A-Za-z0-9_])")
+_SENS_KNOWN_TOKEN = re.compile(
+    r"(?<![A-Za-z0-9_])(?:sk-[A-Za-z0-9_-]{8,}|lsv2_[A-Za-z0-9_-]{8,}|gh[pousr]_[A-Za-z0-9_]+|github_pat_[A-Za-z0-9_]+|xox[baprs]-[A-Za-z0-9-]+)(?![A-Za-z0-9_])"
+)
+_SENS_EMAIL = re.compile(r"(?i)(?<![A-Z0-9._%+-])[A-Z0-9._%+-]{1,64}@[A-Z0-9.-]{1,253}\.[A-Z]{2,63}(?![A-Za-z0-9_])")
+_SENS_IP = re.compile(
+    r"(?<![A-Za-z0-9_:])\d{1,3}(?:\.\d{1,3}){3}(?![A-Za-z0-9_])|(?<![A-Za-z0-9_:])(?:[0-9a-fA-F]{0,4}:){2,}[0-9a-fA-F:.]*(?:%[\w.-]+)?(?![A-Za-z0-9_])"
+)
+_SENS_PHONE = re.compile(
+    r"(?<![A-Za-z0-9_])(?:"
+    r"(?:\+?86[\s-]?)?1[3-9]\d(?:[\s-]?\d{4}){2}"
+    r"|\+\d{1,3}[\s-]?(?:\(\d{1,4}\)[\s-]?)?\d{2,4}(?:[\s-]?\d{3,4}){1,3}"
+    r"|\(\d{3,4}\)[\s-]?\d{3,4}[\s-]?\d{4}"
+    r"|0\d{2,3}-\d{7,8}"
+    r")(?![A-Za-z0-9_])"
+)
+_SENS_CN_PASSWORD_PROSE = re.compile(r"(?:密码|口令|秘钥|密钥|私钥|令牌)\s*(?:是|为|[:：=])\s*\S+")
 
 
-def has_extractable_user_statement(user_message: str) -> bool:
-    """判断用户消息是否满足自动记忆提取的前置必要条件。
-
-    与 ``_supported_by_user`` 使用完全一致的引用过滤与首句直接陈述规则：
-    当此函数返回 ``False`` 时，任意模型输出都会被 ``_supported_by_user``
-    全部过滤为空列表，提前短路可安全省去无效的模型调用与配额消耗。
-    """
-    text = (user_message or "").strip()
-    if not text or _REFERENCE_CONTEXT.search(text):
+def contains_sensitive_memory_data(text: str) -> bool:
+    """检测记忆文本中是否包含密钥、凭据、令牌、IP、邮箱或手机号，不误伤 ISO 日期与普通业务 ID。"""
+    if not text:
         return False
-    for clause in re.split(r"[。！？；\n]|(?<=[.!?;])\s+", text):
-        clause = clause.strip()
-        if not clause:
+    if (
+        _SENS_PRIVATE_KEY.search(text)
+        or _SENS_URL_CRED.search(text)
+        or _SENS_HEADER.search(text)
+        or _SENS_KV.search(text)
+        or _SENS_AUTH_SCHEME.search(text)
+        or _SENS_JWT.search(text)
+        or _SENS_KNOWN_TOKEN.search(text)
+        or _SENS_EMAIL.search(text)
+        or _SENS_CN_PASSWORD_PROSE.search(text)
+    ):
+        return True
+    for match in _SENS_IP.finditer(text):
+        candidate = match[0].rstrip(".")
+        try:
+            ipaddress.ip_address(candidate)
+            return True
+        except ValueError:
             continue
-        if not (_USER_STATEMENT.match(clause) or _DELETE_REQUEST.match(clause)):
-            return False
-        return not _TEMPORARY_REQUIREMENT.search(clause)
+    for match in _SENS_PHONE.finditer(text):
+        digits = sum(ch.isdigit() for ch in match[0])
+        if 10 <= digits <= 15:
+            return True
     return False
 
 
-def _supported_by_user(action: MemoryExtractAction, user_message: str) -> bool:
-    """仅接受用户直接陈述中的摘录，模型改写与资料引用均保守跳过。"""
-    quote = action.source_quote.strip()
-    if not quote or _REFERENCE_CONTEXT.search(user_message):
-        return False
-    if action.action != "delete" and action.key not in AUTO_MEMORY_KEYS:
-        return False
-    if _TEMPORARY_REQUIREMENT.search(f"{quote}\n{action.key or ''}\n{action.value or ''}"):
-        return False
-    # shortcut: 自动记忆仅识别中英文直接陈述；其他表达仍可通过记忆管理显式保存。
-    for clause in re.split(r"[。！？；\n]|(?<=[.!?;])\s+", user_message.strip()):
-        clause = clause.strip()
+def _leading_statement_clauses(user_message: str) -> list[str]:
+    """返回用户消息开头连续的直接陈述/删除子句，遇非陈述或临时/注入指令即停。"""
+    text = (user_message or "").strip()
+    if not text or _REFERENCE_CONTEXT.search(text):
+        return []
+    clauses: list[str] = []
+    for raw in re.split(r"[。！？；\n]|(?<=[.!?;])\s+", text):
+        clause = raw.strip()
         if not clause:
             continue
         if not (_USER_STATEMENT.match(clause) or _DELETE_REQUEST.match(clause)):
             break
         if _TEMPORARY_REQUIREMENT.search(clause):
             break
+        clauses.append(clause)
+    return clauses
+
+
+def _has_negation_before(text: str, value: str) -> bool:
+    start = 0
+    found = False
+    while True:
+        idx = text.find(value, start)
+        if idx < 0:
+            break
+        prefix = text[max(0, idx - 12) : idx]
+        if _NEGATION_BEFORE_VALUE.search(prefix):
+            return True
+        found = True
+        start = idx + max(1, len(value))
+    return False if found else False
+
+
+def _delete_matches_target(
+    quote: str,
+    memory_id: int | None,
+    existing_memories: list[dict[str, Any]] | None,
+) -> bool:
+    """删除操作必须与目标记忆 key/value 核心词存在重合，禁止仅凭“忘记”删除无关 ID。"""
+    if memory_id is None or memory_id <= 0 or not existing_memories:
+        return False
+    target = next((m for m in existing_memories if int(m.get("id") or 0) == memory_id), None)
+    if target is None:
+        return False
+    target_key = str(target.get("key") or "").strip().lower()
+    target_val = str(target.get("value") or "").strip().lower()
+    quote_lower = quote.lower()
+    if target_key and target_key in quote_lower:
+        return True
+    if target_val and target_val in quote_lower:
+        return True
+    quote_terms = {t for t in _TOKEN_RE.findall(quote_lower) if t not in _DELETE_GENERIC_WORDS}
+    target_terms = {t for t in _TOKEN_RE.findall(f"{target_key} {target_val}") if t not in _DELETE_GENERIC_WORDS}
+    if quote_terms & target_terms:
+        return True
+    # 中文短子串兜底：目标 key/value 中 >=2 字片段出现在 quote 的非命令部分
+    cleaned_quote = _DELETE_REQUEST.sub("", quote_lower).strip(" 。，！？、\"'“”‘’")
+    if len(cleaned_quote) >= 2 and (cleaned_quote in target_key or cleaned_quote in target_val):
+        return True
+    return False
+
+
+def has_extractable_user_statement(user_message: str) -> bool:
+    """判断用户消息是否满足自动记忆提取的前置必要条件。"""
+    return bool(_leading_statement_clauses(user_message))
+
+
+def _supported_by_user(
+    action: MemoryExtractAction,
+    user_message: str,
+    existing_memories: list[dict[str, Any]] | None = None,
+) -> bool:
+    """仅接受用户直接陈述中的非敏感摘录，防删除绕过、否定反转与资料引用注入。"""
+    quote = action.source_quote.strip()
+    if not quote:
+        return False
+    clauses = _leading_statement_clauses(user_message)
+    if not clauses:
+        return False
+    if action.action != "delete" and action.key not in AUTO_MEMORY_KEYS:
+        return False
+    if _TEMPORARY_REQUIREMENT.search(f"{quote}\n{action.key or ''}\n{action.value or ''}"):
+        return False
+    if action.action != "delete" and contains_sensitive_memory_data(f"{action.key or ''}\n{action.value or ''}"):
+        return False
+    value = (action.value or "").strip()
+    for clause in clauses:
         if quote not in clause:
             continue
         if action.action == "delete":
-            return bool(_DELETE_REQUEST.match(clause))
-        return not _DELETE_REQUEST.match(clause) and (action.value or "").strip() in quote
+            if _DELETE_REQUEST.match(clause) and _delete_matches_target(quote, action.memory_id, existing_memories):
+                return True
+            continue
+        if _DELETE_REQUEST.match(clause):
+            continue
+        if not value or value not in quote:
+            continue
+        if _has_negation_before(clause, value):
+            continue
+        return True
     return False
 
 
@@ -135,9 +265,9 @@ def _build_extract_prompt(
     _ = assistant_response
     parts = [_EXTRACT_SYSTEM_PROMPT]
 
-    # 注入已有记忆
+    # 注入高优先级已有记忆（输入列表按 priority DESC 排序，取头部避免丢弃最重要记忆）
     if existing_memories:
-        recent = existing_memories[-MAX_EXISTING_MEMORIES_IN_PROMPT:]
+        recent = existing_memories[:MAX_EXISTING_MEMORIES_IN_PROMPT]
         parts.append("\n## 已有记忆（避免重复，更新/删除需填 memory_id）")
         for m in recent:
             parts.append(
@@ -200,6 +330,7 @@ class MemoryExtractor:
     ) -> None:
         self.confidence_threshold = confidence_threshold
         self.llm = chat_model
+        self.last_stats: dict[str, int] = {"raw": 0, "accepted": 0, "rejected": 0, "sensitive_rejected": 0}
 
     async def extract_actions(
         self,
@@ -209,6 +340,7 @@ class MemoryExtractor:
         existing_memories: list[dict[str, Any]],
     ) -> list[MemoryExtractAction]:
         """调用模型，不持有数据库资源。"""
+        self.last_stats = {"raw": 0, "accepted": 0, "rejected": 0, "sensitive_rejected": 0}
         if not has_extractable_user_statement(user_message):
             return []
         prompt = _build_extract_prompt(user_message, assistant_response, existing_memories)
@@ -226,11 +358,29 @@ class MemoryExtractor:
                 raise ValueError("记忆提取缺少 key/value")
             if action.action == "delete" and (action.memory_id is None or action.memory_id <= 0):
                 raise ValueError("记忆删除缺少有效 ID")
-        return [
-            action
-            for action in actions
-            if action.action != "skip"
-            and action.confidence >= self.confidence_threshold
-            and action.is_long_term
-            and _supported_by_user(action, user_message)
-        ]
+        accepted: list[MemoryExtractAction] = []
+        rejected = 0
+        sensitive_rejected = 0
+        for action in actions:
+            if action.action == "skip":
+                rejected += 1
+                continue
+            if action.action != "delete" and contains_sensitive_memory_data(f"{action.key or ''}\n{action.value or ''}"):
+                sensitive_rejected += 1
+                rejected += 1
+                continue
+            if (
+                action.confidence >= self.confidence_threshold
+                and action.is_long_term
+                and _supported_by_user(action, user_message, existing_memories)
+            ):
+                accepted.append(action)
+            else:
+                rejected += 1
+        self.last_stats = {
+            "raw": len(actions),
+            "accepted": len(accepted),
+            "rejected": rejected,
+            "sensitive_rejected": sensitive_rejected,
+        }
+        return accepted

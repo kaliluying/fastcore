@@ -206,6 +206,8 @@ async def execute_run_with_deps(
             kwargs["on_event"] = on_event
         return kwargs
 
+    initial_checkpoint_chars = len(json.dumps(run.messages, ensure_ascii=False)) if run.messages else 0
+    initial_message_count = len(run.messages) if run.messages else 0
     async with ai_trace(
         root_span_name,
         run_type="chain",
@@ -215,10 +217,21 @@ async def execute_run_with_deps(
             "resuming": resuming,
             "goal_chars": len(run.goal),
             "use_runtime_logs": bool(run.use_runtime_logs),
+            "allow_write_tools": effective_write,
             "kb_count": len(run.knowledge_base_ids or []),
+            "message_count": initial_message_count,
+            "checkpoint_chars": initial_checkpoint_chars,
         },
         tags=root_tags,
-        metadata=_trace_metadata(run, resuming=resuming),
+        metadata=_trace_metadata(
+            run,
+            resuming=resuming,
+            extra={
+                "allow_write_tools": effective_write,
+                "initial_message_count": initial_message_count,
+                "initial_checkpoint_chars": initial_checkpoint_chars,
+            },
+        ),
     ) as root_span:
         trace_run_id = get_current_trace_run_id()
         start_changes: dict[str, Any] = _record_kwargs()

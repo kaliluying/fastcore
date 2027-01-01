@@ -73,6 +73,8 @@
             </p>
             <FaChatInput
               ref="chatInputRef"
+              v-model:allow-write-tools="allowWriteTools"
+              :can-write-tools="canWriteTools"
               :disabled="switchingSession || restoreRequired"
               :sending="sending"
               :blocked-reason="hasPendingApproval ? t('ai.chatPage.pendingApprovalBlocked') : ''"
@@ -226,6 +228,8 @@ const evidencePanelSize = ref<number | string>(260);
 const knowledgeBases = ref<KnowledgeBase[]>([]);
 const selectedKnowledgeBaseIds = ref<number[]>([]);
 const logAvailability = ref<"hidden" | "enabled" | "error">("hidden");
+const canWriteTools = ref(false);
+const allowWriteTools = ref(false);
 let runtimeLogStatusRequest = 0;
 
 // 响应式引用
@@ -300,31 +304,27 @@ const scrollToBottom = () => chatMessagesRef.value?.scrollToBottom();
 const clearDraft = (sentMessage: string) => chatInputRef.value?.clearDraft(sentMessage);
 
 // 组合流式对话、Agent 审批/取消、会话切换与恢复逻辑
-const {
-  haltActiveTurn,
-  stopGeneration,
-  resumeAgentRunStream,
-  handleSendMessage,
-  retryMessage,
-} = useChatStream({
-  messages,
-  turnState,
-  error,
-  currentSessionId,
-  setCurrentSession,
-  sessionHasPendingApproval,
-  hasPendingApproval,
-  switchingSession,
-  restoreRequired,
-  selectedKnowledgeBaseIds,
-  evidenceMessageId,
-  isCurrentLogin,
-  generateId,
-  addMessage,
-  refreshSidebars,
-  scrollToBottom,
-  clearDraft,
-});
+const { haltActiveTurn, stopGeneration, resumeAgentRunStream, handleSendMessage, retryMessage } =
+  useChatStream({
+    messages,
+    turnState,
+    error,
+    currentSessionId,
+    setCurrentSession,
+    sessionHasPendingApproval,
+    hasPendingApproval,
+    switchingSession,
+    restoreRequired,
+    selectedKnowledgeBaseIds,
+    allowWriteTools,
+    evidenceMessageId,
+    isCurrentLogin,
+    generateId,
+    addMessage,
+    refreshSidebars,
+    scrollToBottom,
+    clearDraft,
+  });
 
 const { handleDecideApproval, handleCancelAgentRun } = useChatAgentActions({
   messages,
@@ -395,6 +395,8 @@ const loadRuntimeLogStatus = async () => {
     if (requestId !== runtimeLogStatusRequest) return;
     const status = response.data.data;
     logAvailability.value = status?.can_query ? "enabled" : "hidden";
+    canWriteTools.value = Boolean(status?.can_write_tools);
+    if (!canWriteTools.value) allowWriteTools.value = false;
   } catch {
     if (requestId !== runtimeLogStatusRequest) return;
     logAvailability.value = "error";

@@ -7,11 +7,10 @@ from pydantic import ValidationError
 from sqlalchemy.ext.asyncio import async_sessionmaker, create_async_engine
 
 from app.plugin.module_ai.chat import service as chat_service
-from app.plugin.module_ai.memory import service as memory_service
 from app.plugin.module_ai.memory.crud import MemoryCRUD
 from app.plugin.module_ai.memory.model import AiMemoryModel
 from app.plugin.module_ai.memory.schema import MemoryCreateSchema, MemoryExtractAction, MemoryUpdateSchema
-from app.plugin.module_ai.memory.service import MemoryService, extract_conversation_in_background
+from app.plugin.module_ai.memory.service import MemoryService
 
 
 @pytest.fixture
@@ -20,7 +19,6 @@ async def memory_sessions(tmp_path, monkeypatch):
     async with engine.begin() as connection:
         await connection.run_sync(AiMemoryModel.__table__.create)
     sessions = async_sessionmaker(engine, expire_on_commit=False)
-    monkeypatch.setattr(memory_service, "async_db_session", sessions)
     try:
         yield sessions
     finally:
@@ -84,8 +82,8 @@ async def test_extraction_respects_confidence_and_user_ownership(memory_sessions
         saved = await own.extract_from_conversation(
             user_message="我的职责是 OWN_UPDATED。忘记原职责", assistant_response="已了解", chat_model=model
         )
-        # The existing extractor counts a successful idempotent delete as an action.
-        assert saved == 2
+        # 删除他人记忆 ID 实际受影响行数为 0，仅计入本人 update。
+        assert saved == 1
         await db.commit()
         assert [item["value"] for item in await own.get_active_memories()] == ["OWN_UPDATED"]
         assert [item["value"] for item in await MemoryService.for_user(db, 2).get_active_memories()] == [
@@ -95,44 +93,15 @@ async def test_extraction_respects_confidence_and_user_ownership(memory_sessions
         assert "FOREIGN_SECRET" not in model.complete.call_args.args[0]
 
 
-async def test_background_extraction_commits_independently_of_chat_session(memory_sessions):
-    model = SimpleNamespace(
-        complete=AsyncMock(
-            return_value=json.dumps(
-                {
-                    "actions": [
-                        {
-                            "action": "create",
-                            "key": "职责",
-                            "value": "BACKGROUND_MEMORY",
-                            "confidence": 0.9,
-                            "is_long_term": True,
-                            "source_quote": "我的职责是 BACKGROUND_MEMORY",
-                        },
-                    ]
-                }
-            )
+async def test_extract_from_conversation_handles_invalid_model_nonfatally(memory_sessions):
+    async with memory_sessions() as db:
+        own = MemoryService.for_user(db, 1)
+        saved = await own.extract_from_conversation(
+            user_message="我是工程师",
+            assistant_response="已了解",
+            chat_model=SimpleNamespace(complete=AsyncMock(side_effect=RuntimeError("provider down"))),
         )
-    )
-    async with memory_sessions() as request_db:
-        await extract_conversation_in_background(
-            user_id=1, user_message="我的职责是 BACKGROUND_MEMORY", assistant_response="已了解", chat_model=model
-        )
-        await request_db.rollback()
-    async with memory_sessions() as observer:
-        assert [item["value"] for item in await MemoryService.for_user(observer, 1).get_active_memories()] == [
-            "BACKGROUND_MEMORY"
-        ]
-
-
-async def test_background_database_failure_is_nonfatal(monkeypatch):
-    def unavailable_database():
-        raise RuntimeError("database unavailable")
-
-    monkeypatch.setattr(memory_service, "async_db_session", unavailable_database)
-    await extract_conversation_in_background(
-        user_id=1, user_message="问题", assistant_response="回答", chat_model=SimpleNamespace(complete=AsyncMock())
-    )
+        assert saved == 0
 
 
 @pytest.mark.parametrize("target", ["own", "foreign", "missing", "absent"])
@@ -154,12 +123,13 @@ async def test_extracted_update_targets_owned_id_without_creating_memory(memory_
             ]
         )
         await db.commit()
-        assert saved == (1 if target == "own" else 0)
+        expected_saved = 1 if (target == "own" and active) else 0
+        assert saved == expected_saved
         memories = [entry.to_dict() for entry in await MemoryCRUD(own.auth).list_crud()]
         assert len(memories) == 1
         assert memories[0]["id"] == original["id"]
-        assert memories[0]["key"] == ("用户身份" if target == "own" else "职业")
-        assert memories[0]["value"] == ("后端工程师" if target == "own" else "律师")
+        assert memories[0]["key"] == ("用户身份" if expected_saved else "职业")
+        assert memories[0]["value"] == ("后端工程师" if expected_saved else "律师")
         assert memories[0]["category"] == "profile"
         assert memories[0]["is_active"] is active
         assert [entry["value"] for entry in await MemoryService.for_user(db, 2).get_active_memories()] == ["FOREIGN"]

@@ -117,8 +117,8 @@ class LangChainChatModel(BaseLangChainChatModel):
 
 @lru_cache(maxsize=4)
 def _cached_chat_model(config: Any, factory: Any) -> ToolChatModel:
-    """按运行配置和工厂对象标识缓存模型客户端。"""
-    return factory()
+    """按运行配置和工厂对象标识缓存模型客户端，并将配置显式传入工厂避免并发读错全局快照。"""
+    return factory(config)
 
 
 def get_cached_chat_model() -> ToolChatModel:
