@@ -26,8 +26,10 @@ from app.core.dependencies import schedule_after_commit
 from app.core.exceptions import CustomException
 from app.core.logger import logger
 from app.plugin.module_ai.config import settings as ai_settings
-from app.plugin.module_ai.knowledge.model import KnowledgeBaseModel
-from app.plugin.module_ai.knowledge.public import accessible_knowledge_base_ids
+from app.plugin.module_ai.knowledge.public import (
+    accessible_knowledge_base_ids,
+    get_enabled_knowledge_base_summaries,
+)
 from app.plugin.module_ai.memory.public import MemoryService
 from app.plugin.module_ai.shared.log_auth import authorize_runtime_log_access
 from app.plugin.module_ai.shared.runtime_logs import redact_log_text
@@ -213,20 +215,10 @@ async def _load_bound_knowledge_bases(auth: AuthSchema, kb_ids: list[int]) -> li
     if not kb_ids or auth.db is None:
         return []
     try:
-        rows = (
-            await auth.db.execute(
-                select(KnowledgeBaseModel.id, KnowledgeBaseModel.name, KnowledgeBaseModel.description).where(
-                    KnowledgeBaseModel.id.in_(kb_ids),
-                    KnowledgeBaseModel.is_deleted.is_(False),
-                    KnowledgeBaseModel.is_enabled.is_(True),
-                )
-            )
-        ).all()
+        return await get_enabled_knowledge_base_summaries(auth, kb_ids)
     except Exception as exc:
         logger.warning("chat_agent 加载已绑定知识库摘要失败（已忽略）: error_type={}", type(exc).__name__)
         return []
-    by_id = {int(row[0]): {"id": int(row[0]), "name": row[1], "description": row[2]} for row in rows if len(row) >= 3}
-    return [by_id[kb_id] for kb_id in kb_ids if kb_id in by_id]
 
 
 def _build_chat_agent_messages(

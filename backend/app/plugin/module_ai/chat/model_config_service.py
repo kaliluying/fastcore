@@ -7,7 +7,7 @@ from urllib.parse import urlsplit
 
 import httpx
 from cryptography.fernet import Fernet, InvalidToken
-from sqlalchemy import func, or_, select
+from sqlalchemy import select
 
 from app.api.v1.module_system.user.model import UserModel  # noqa: F401
 from app.config.setting import settings as core_settings
@@ -16,9 +16,9 @@ from app.core.database import async_db_session
 from app.core.exceptions import CustomException
 from app.core.logger import logger
 from app.plugin.module_ai.config import async_validate_model_base_url, settings, validate_model_base_url
-from app.plugin.module_ai.knowledge.model import KnowledgeBaseModel, KnowledgeDocumentModel
 from app.plugin.module_ai.knowledge.public import (
     EmbeddingModelRuntimeConfig,
+    count_drifted_indexed_documents,
     get_active_embedding_config,
     get_embedding_config_identity,
     get_environment_embedding_config,
@@ -317,36 +317,8 @@ async def update_model_config(
 
 async def _count_drifted_documents(auth: AuthSchema, *, provider: str, model_name: str) -> int:
     """统计有效知识库中已成功索引但向量模型元数据与新配置不一致的文档数量。"""
-    db = getattr(auth, "db", None)
-    if db is None or not hasattr(db, "execute"):
-        return 0
-    stmt = (
-        select(func.count(KnowledgeDocumentModel.id))
-        .join(KnowledgeBaseModel, KnowledgeBaseModel.id == KnowledgeDocumentModel.knowledge_base_id)
-        .where(
-            KnowledgeBaseModel.is_deleted.is_(False),
-            KnowledgeDocumentModel.is_deleted.is_(False),
-            KnowledgeDocumentModel.index_status == "success",
-            or_(
-                KnowledgeDocumentModel.embedding_provider.is_(None),
-                KnowledgeDocumentModel.embedding_provider != provider,
-                KnowledgeDocumentModel.embedding_model.is_(None),
-                KnowledgeDocumentModel.embedding_model != model_name,
-            ),
-        )
-    )
     try:
-        begin_nested = getattr(db, "begin_nested", None)
-        if callable(begin_nested):
-            async with begin_nested():
-                result = await db.execute(stmt)
-        else:
-            result = await db.execute(stmt)
-        scalar_fn = getattr(result, "scalar_one_or_none", None)
-        if not callable(scalar_fn):
-            return 0
-        count = scalar_fn()
-        return int(count or 0)
+        return await count_drifted_indexed_documents(auth, provider=provider, model_name=model_name)
     except Exception:
         return 0
 

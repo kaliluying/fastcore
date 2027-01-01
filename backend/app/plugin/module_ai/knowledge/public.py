@@ -7,6 +7,7 @@ from tempfile import TemporaryDirectory
 from typing import Any, Protocol
 
 from fastapi import UploadFile
+from sqlalchemy import func, or_, select
 
 from app.core.exceptions import CustomException
 
@@ -26,6 +27,7 @@ from .embedding import (
 )
 from .extractors import DOCUMENT_FORMAT_LABEL, extract_text, is_supported_document
 from .jieba_analyzer import cut_chinese_tokens
+from .model import KnowledgeBaseModel, KnowledgeDocumentModel
 from .query_analyzer import QueryAnalysis, QueryAnalyzer
 from .query_rewriter import QueryRewriteResult, rewrite_followup_query
 from .reranker import RemoteCompatibleReranker, RerankerProtocol, RerankError, RerankResult
@@ -65,6 +67,58 @@ async def accessible_knowledge_base_ids(auth: Any, ids: list[int]) -> list[int]:
     if visible_ids != set(normalized):
         raise CustomException(msg="知识库不存在或无权访问", status_code=403)
     return normalized
+
+
+async def get_enabled_knowledge_base_summaries(auth: Any, ids: list[int]) -> list[dict[str, Any]]:
+    """按请求 ID 顺序返回未删除且已启用的知识库摘要（id / name / description）。"""
+    normalized = list(dict.fromkeys(ids))
+    db = getattr(auth, "db", None)
+    if not normalized or db is None:
+        return []
+    rows = (
+        await db.execute(
+            select(KnowledgeBaseModel.id, KnowledgeBaseModel.name, KnowledgeBaseModel.description).where(
+                KnowledgeBaseModel.id.in_(normalized),
+                KnowledgeBaseModel.is_deleted.is_(False),
+                KnowledgeBaseModel.is_enabled.is_(True),
+            )
+        )
+    ).all()
+    by_id = {int(row[0]): {"id": int(row[0]), "name": row[1], "description": row[2]} for row in rows if len(row) >= 3}
+    return [by_id[kb_id] for kb_id in normalized if kb_id in by_id]
+
+
+async def count_drifted_indexed_documents(auth: Any, *, provider: str, model_name: str) -> int:
+    """统计有效知识库中已成功索引但向量模型元数据与指定配置不一致的文档数量。"""
+    db = getattr(auth, "db", None)
+    if db is None or not hasattr(db, "execute"):
+        return 0
+    stmt = (
+        select(func.count(KnowledgeDocumentModel.id))
+        .join(KnowledgeBaseModel, KnowledgeBaseModel.id == KnowledgeDocumentModel.knowledge_base_id)
+        .where(
+            KnowledgeBaseModel.is_deleted.is_(False),
+            KnowledgeDocumentModel.is_deleted.is_(False),
+            KnowledgeDocumentModel.index_status == "success",
+            or_(
+                KnowledgeDocumentModel.embedding_provider.is_(None),
+                KnowledgeDocumentModel.embedding_provider != provider,
+                KnowledgeDocumentModel.embedding_model.is_(None),
+                KnowledgeDocumentModel.embedding_model != model_name,
+            ),
+        )
+    )
+    begin_nested = getattr(db, "begin_nested", None)
+    if callable(begin_nested):
+        async with begin_nested():
+            result = await db.execute(stmt)
+    else:
+        result = await db.execute(stmt)
+    scalar_fn = getattr(result, "scalar_one_or_none", None)
+    if not callable(scalar_fn):
+        return 0
+    count = scalar_fn()
+    return int(count or 0)
 
 
 async def validate_document_scope(auth: Any, document_ids: set[int], knowledge_base_ids: list[int]) -> None:
@@ -118,12 +172,14 @@ __all__ = [
     "RerankerProtocol",
     "RetrievalMode",
     "accessible_knowledge_base_ids",
+    "count_drifted_indexed_documents",
     "create_embedding_client",
     "cut_chinese_tokens",
     "derive_chunker_version",
     "extract_chat_attachment",
     "get_active_embedding_config",
     "get_embedding_config_identity",
+    "get_enabled_knowledge_base_summaries",
     "get_environment_embedding_config",
     "infer_embedding_dim",
     "preload_embedding_client",

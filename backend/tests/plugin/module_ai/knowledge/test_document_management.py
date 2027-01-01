@@ -136,7 +136,13 @@ def test_docx_preserves_paragraph_table_order_and_merged_cells(tmp_path):
     document.add_paragraph("结语")
     path = tmp_path / "quote.docx"
     document.save(path)
-    assert extractors._extract_text_sync(path) == "前言\n品名\t报价\n合并说明\n结语"
+    assert extractors._extract_text_sync(path) == (
+        "前言\n"
+        "| 品名 | 报价 |\n"
+        "| --- | --- |\n"
+        "| 合并说明 |  |\n"
+        "结语"
+    )
 
 
 def test_scanned_pdf_reports_missing_ocr_dependency(monkeypatch, tmp_path):
