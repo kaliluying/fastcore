@@ -13,6 +13,9 @@ def upgrade() -> None:
     inspector = sa.inspect(op.get_bind())
     table_names = set(inspector.get_table_names())
 
+    if not {"sys_user", "ai_knowledge_base", "ai_knowledge_document"}.issubset(table_names):
+        return
+
     if "ai_knowledge_parent_chunk" not in table_names:
         op.create_table(
             "ai_knowledge_parent_chunk",
